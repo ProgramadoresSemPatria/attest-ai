@@ -1,0 +1,38 @@
+# Architecture Decision Records
+
+An ADR records one decision that a reader of the code would otherwise question or undo: what was observed, what was chosen, what was turned down and what it costs. Requirements live in [docs/PRD.md](../PRD.md); rules for working on the code live in [AGENTS.md](../../AGENTS.md).
+
+## When to write one
+
+Only when all three hold:
+
+1. **Contested or surprising.** A reasonable person would try the other thing.
+2. **Expensive or quiet to get wrong.** Undoing it costs a migration, a rewrite, money or user data, or the mistake would go unnoticed.
+3. **Settled.** If it is still being argued, it is an open decision in the PRD, not an ADR.
+
+A conventional choice with no real rejected alternative is a rule and goes in AGENTS.md. A product behaviour is a requirement in the PRD. Most features need no ADR; the ones that touch an existing decision amend it.
+
+## Shape
+
+Sections, in this order, followed only by amendments:
+
+- **Context:** what was observed, with evidence a reader can check, and why the obvious option fails here.
+- **Decision:** in the imperative, naming the file or setting that carries it.
+- **Alternatives** (optional): options that stay viable, each with the concrete trigger that would make us switch and what switching costs.
+- **Rejected alternatives:** at least one; why it was tempting, then what rules it out.
+- **Consequences:** what it costs, what it makes harder, and how it fails (loudly or quietly; grants access or denies it; loses data or keeps it).
+
+Create one with `project_docs.py adr <project> --title "<decision>"`; it takes the next number and adds a row to the index below.
+
+## Amendments, not new ADRs
+
+When a decision is revisited, append `## Amendment (<what prompted it>)` at the end of the same ADR. If the original claim turned out wrong, the amendment says so. The original sections are not edited, so a reader sees what was believed and why it changed. Numbers are never reused.
+
+## Index
+
+| ADR | Decision |
+| --- | --- |
+| [0001](0001-dual-ai-gemini-generates-and-grades-groq-interviews.md) | Dual-AI: Gemini generates and grades, Groq runs the interview with Gemini as fallback |
+| [0002](0002-candidate-sql-runs-in-in-memory-duckdb.md) | Candidate SQL runs in an in-memory DuckDB, one database per execution, with no external access |
+| [0003](0003-layered-api-domain-application-infrastructure-presentation.md) | Layered API: domain, application, infrastructure and presentation |
+| [0004](0004-certificate-id-is-a-salted-sha-256-hash.md) | The certificate is identified by a salted SHA-256 hash of its record |
