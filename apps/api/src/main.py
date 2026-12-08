@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from src.application.ports.auth import Mailer
 from src.application.use_cases.auth import AuthUseCases
 from src.config import Settings, get_settings
 from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL
@@ -11,6 +12,7 @@ from src.infrastructure.cryptography.access_tokens import JwtAccessTokens
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher
 from src.infrastructure.database.account_repository import SqlAccountRepository
 from src.infrastructure.database.engine import create_engine, create_session_factory
+from src.infrastructure.email.resend import ResendMailer
 from src.infrastructure.email.senders import ConsoleMailer
 from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
 from src.infrastructure.redis.client import create_redis
@@ -26,9 +28,20 @@ Closer = Callable[[], Awaitable[None]]
 def build_auth(settings: Settings) -> tuple[AuthUseCases | None, list[Closer]]:
     """Wire the auth use cases; None (routes answer 503) without a database, Redis or a mailer.
 
-    Prod has no mailer until the e-mail provider is chosen (D-07): the console one would log codes.
+    Resend (D-07) is used whenever it is configured. Otherwise only outside prod the console mailer stands
+    in; prod without Resend has no mailer, since the console one would log codes.
     """
-    if not settings.database_url or not settings.redis_url or settings.is_prod:
+    if not settings.database_url or not settings.redis_url:
+        return None, []
+    closers: list[Closer] = []
+    mailer: Mailer
+    if settings.resend_configured:
+        resend = ResendMailer(settings.resend_api_key.get_secret_value(), settings.email_from)
+        mailer = resend
+        closers.append(resend.aclose)
+    elif not settings.is_prod:
+        mailer = ConsoleMailer()
+    else:
         return None, []
     engine = create_engine(settings.database_url)
     redis = create_redis(settings.redis_url)
@@ -41,9 +54,9 @@ def build_auth(settings: Settings) -> tuple[AuthUseCases | None, list[Closer]]:
         refresh_tokens=RedisRefreshTokenStore(redis),
         codes=RedisCodeStore(redis, secret),
         attempts=RedisAttemptCounter(redis),
-        mailer=ConsoleMailer(),
+        mailer=mailer,
     )
-    return auth, [redis.aclose, engine.dispose]
+    return auth, [*closers, redis.aclose, engine.dispose]
 
 
 def create_app(settings: Settings | None = None, *, auth: AuthUseCases | None = None) -> FastAPI:

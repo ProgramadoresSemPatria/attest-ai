@@ -1,11 +1,12 @@
-import { API_PREFIX, apiBaseUrl, forwardedHeaders, REQUEST_TIMEOUT_MS } from "@/services/api/config";
+import { ERROR_CODES } from "@/constants/errorCodes";
+import { API_PREFIX, apiBaseUrl, forwardedHeaders, REQUEST_TIMEOUT_MS } from "@/server/utils/fastapi/config";
 import {
   type ApiError,
   type ApiErrorBody,
   isTimeout,
   TIMED_OUT,
   UNAVAILABLE,
-} from "@/services/api/errors";
+} from "@/server/utils/fastapi/errors";
 
 /**
  * Same-origin pass-through to FastAPI's `/api/v1` for what tRPC does not cover (ADR 0005). The
@@ -33,7 +34,7 @@ const DROPPED_RESPONSE_HEADERS = new Set([
 async function proxy(req: Request, ctx: RouteContext<"/api/v1/[...path]">): Promise<Response> {
   const { path } = await ctx.params;
   if (!path.every((segment) => SAFE_SEGMENT.test(segment))) {
-    return errorResponse(404, "NOT_FOUND", "Not found.");
+    return errorResponse(404, ERROR_CODES.NOT_FOUND, "Not found.");
   }
   const base = apiBaseUrl();
   if (!base) {
@@ -45,7 +46,7 @@ async function proxy(req: Request, ctx: RouteContext<"/api/v1/[...path]">): Prom
   if (req.method !== "GET" && req.method !== "HEAD") {
     body = await req.arrayBuffer();
     if (body.byteLength > MAX_BODY_BYTES) {
-      return errorResponse(413, "PAYLOAD_TOO_LARGE", "The request is too large.");
+      return errorResponse(413, ERROR_CODES.PAYLOAD_TOO_LARGE, "The request is too large.");
     }
   }
 

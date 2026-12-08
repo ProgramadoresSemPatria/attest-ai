@@ -12,8 +12,8 @@ The web needs typed calls to the API, and some calls will carry data the browser
 
 ## Decision
 
-- The browser calls only tRPC procedures at `/api/trpc` (`apps/web/src/app/api/trpc/[trpc]/route.ts`), through TanStack Query (`apps/web/src/services/trpc/client.tsx`).
-- Procedures live in `apps/web/src/services/trpc/routers/` and call FastAPI through `apps/web/src/services/api.ts`, which is server-only, reads `API_URL` from the environment and sets a timeout.
+- The browser calls only tRPC procedures at `/api/trpc` (`apps/web/src/app/api/trpc/[trpc]/route.ts`), through TanStack Query (`apps/web/src/trpc/client.tsx`).
+- Procedures live in `apps/web/src/server/api/routers/` and call FastAPI through `apps/web/src/server/utils/fastapi/client.ts`, which is server-only, reads `API_URL` from the environment and sets a timeout.
 - Every FastAPI response is parsed with a zod schema before a procedure returns it; the error detail is logged on the server and never forwarded.
 
 ## Rejected alternatives
@@ -37,10 +37,10 @@ Revisit when candidate login arrives (D-02) or the front end needs a secret. Unt
 
 Login arrived (BR-011 to BR-013, ADR 0006), which is the trigger the amendment above named. The web is now a BFF in front of FastAPI and this ADR is accepted, with these changes to the decision:
 
-- **FastAPI stays the only owner of auth.** Next never reads, stores or signs a token: it forwards the session cookies to FastAPI and copies FastAPI's `Set-Cookie` headers back. When FastAPI answers 401 `UNAUTHENTICATED`, the server-side client calls the refresh route once and retries (`apps/web/src/services/api/client.ts`). Concurrent calls holding the same refresh token share one refresh inside a web instance, because a reused token ends the login family.
-- **Allowlisted headers only** go to FastAPI (`apps/web/src/services/api/config.ts`): cookie, origin (FastAPI's origin check still applies to writes), accept, content type, language, user agent and the forwarded client IP.
+- **FastAPI stays the only owner of auth.** Next never reads, stores or signs a token: it forwards the session cookies to FastAPI and copies FastAPI's `Set-Cookie` headers back. When FastAPI answers 401 `UNAUTHENTICATED`, the server-side client calls the refresh route once and retries (`apps/web/src/server/utils/fastapi/client.ts`). Concurrent calls holding the same refresh token share one refresh inside a web instance, because a reused token ends the login family.
+- **Allowlisted headers only** go to FastAPI (`apps/web/src/server/utils/fastapi/config.ts`): cookie, origin (FastAPI's origin check still applies to writes), accept, content type, language, user agent and the forwarded client IP.
 - **Proxy for what tRPC does not cover.** `/api/v1/*` on the web forwards to FastAPI's `/api/v1/*` with the same header allowlist, no redirects followed, a timeout, a body cap and `Cache-Control: private, no-store` (`apps/web/src/app/api/v1/[...path]/route.ts`). The browser never learns the API's address.
-- **Server cache in Redis, not in Next.** Public answers that are the same for every visitor (health now, the certificate summary later) are cached in Redis with a TTL, under keys that start with `web:` (`apps/web/src/services/api/cache.ts`). The cached call goes out with no cookie, so a logged-in answer can never be stored. It fails open: the data is public and not critical. Shared by every web instance, unlike Next's in-memory `use cache`.
+- **Server cache in Redis, not in Next.** Public answers that are the same for every visitor (health now, the certificate summary later) are cached in Redis with a TTL, under keys that start with `web:` (`apps/web/src/server/utils/fastapi/cache.ts`). The cached call goes out with no cookie, so a logged-in answer can never be stored. It fails open: the data is public and not critical. Shared by every web instance, unlike Next's in-memory `use cache`.
 - **Schemas:** every input and FastAPI answer has a zod schema named `XxxSchema`, with its type exported as `type Xxx = z.infer<typeof XxxSchema>`.
 
 ### Rejected in this amendment

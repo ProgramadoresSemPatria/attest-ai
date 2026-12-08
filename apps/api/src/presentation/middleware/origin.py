@@ -1,9 +1,9 @@
 from collections.abc import Awaitable, Callable
 
-from fastapi import Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi import Request, Response
 
-from src.presentation.api.errors import error_body
+from src.domain.exceptions.errors import ErrorCode
+from src.presentation.api.errors import error_response
 
 _UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
@@ -20,10 +20,7 @@ def origin_guard(
     async def guard(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         origin = request.headers.get("origin")
         if request.method in _UNSAFE_METHODS and origin is not None and origin not in allowed:
-            return JSONResponse(
-                status_code=status.HTTP_403_FORBIDDEN,
-                content=error_body("FORBIDDEN_ORIGIN", "Request refused."),
-            )
+            return error_response(ErrorCode.FORBIDDEN_ORIGIN)
         return await call_next(request)
 
     return guard

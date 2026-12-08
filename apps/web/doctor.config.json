@@ -3,7 +3,7 @@
     "overrides": [
       {
         "files": ["src/components/ui/**"],
-        "rules": ["react-doctor/only-export-components"]
+        "rules": ["react-doctor/only-export-components", "react-doctor/no-array-index-as-key"]
       }
     ]
   }
