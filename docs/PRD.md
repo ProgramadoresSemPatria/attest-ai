@@ -131,6 +131,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Initial docs: AGENTS.md, CLAUDE.md, PRD, CONTEXT.md, ADRs 0001 to 0004
 - [x] Web folders per AGENTS.md: routes `(public)`, `assessment/[sessionId]`, `results`, `verify/[certificateId]`, plus `features/`, `components/`, `hooks/`, `lib/`, `services/`, `types/`, `tests/`
 - [x] Web scripts `typecheck` and `check` (lint + typecheck + build)
+- [x] TanStack Query in the web, with its provider in the root layout
+- [ ] Decide D-06 (how the web calls FastAPI)
 - [x] FastAPI installed in `apps/api` in the ADR 0003 layers, with environment-based config and `GET /health`
 - [x] API tooling: ruff, mypy (strict), pytest, pip-audit; dependencies locked with hashes
 - [ ] Dockerfiles for API and web written; not built yet (Docker is not installed on the dev machine)
@@ -204,3 +206,4 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - **D-03: Score weights, Independence Score formula and minimum score to certify.** Initial proposal for discussion: final score = 40% technical competence + 30% reasoning + 30% Independence Score; certificate only with all tests passing and final score ≥ 70. Owner: product owner, before step 4.
 - **D-04: Hosting and certificate database.** FastAPI does not run on Hostinger shared hosting. Options: Railway for web and API, Vercel + Railway, or a VPS. Certificates in SQLite need a persistent volume; PostgreSQL does not. Owner: product owner, before publishing the demo.
 - **D-05: The 6th API route.** The original description mentions 6 essential routes and lists 5. Candidates: request a hint (the Independence Score uses the hint history, but no route serves hints) and run without submitting (the candidate tests before the final submission). `GET /health` does not count: it is infrastructure. Owner: product owner, before step 2.
+- **D-06: How the web calls FastAPI.** Options: the browser calls FastAPI directly, with CORS limited to the web origin and TypeScript types generated from FastAPI's OpenAPI; or a Next BFF with tRPC (ADR 0005, proposed, tried and removed). Recommendation: direct calls for the hackathon; the BFF only once login (D-02) or a front-end secret exists. Owner: product owner, before step 2.

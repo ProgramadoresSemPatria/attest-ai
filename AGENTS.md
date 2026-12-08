@@ -8,7 +8,7 @@ attest.ai is a proof of concept for evidence-based technical certification. The 
 
 Who decides what: the server generates the challenge, runs the code, computes scores and issues the certificate. The browser only shows the challenge and sends code, answers and telemetry. The AI proposes questions and scores, but its output counts only after the server validates it.
 
-Stack: Next.js 16 + React 19 + TypeScript + Tailwind CSS + Monaco Editor (`apps/web`, pnpm); FastAPI + Pydantic + DuckDB (`apps/api`, Python 3.14); AI: Gemini (Google AI Studio) and Groq (ADR 0001). Certificate database and hosting are open (D-04 in the PRD).
+Stack: Next.js 16 + React 19 + TypeScript + Tailwind CSS + TanStack Query 5 + Monaco Editor (`apps/web`, pnpm; how it calls FastAPI is open, see D-06 in the PRD); FastAPI + Pydantic + DuckDB (`apps/api`, Python 3.14); AI: Gemini (Google AI Studio) and Groq (ADR 0001). Certificate database and hosting are open (D-04 in the PRD).
 
 ## Where things are written down
 
@@ -76,7 +76,8 @@ apps/web/src/
 │                        # each flow's components, hooks and calls live in its feature
 ├── components/          # visual components shared across features
 ├── services/            # HTTP client for the API
-└── lib/, hooks/, types/
+├── lib/                 # query-client.ts and query-provider.tsx (TanStack Query, wired in app/layout.tsx)
+└── hooks/, types/
 ```
 
 ## Rules
