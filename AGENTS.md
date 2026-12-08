@@ -8,7 +8,7 @@ attest.ai is a proof of concept for evidence-based technical certification. The 
 
 Who decides what: the server generates the challenge, runs the code, computes scores and issues the certificate. The browser only shows the challenge and sends code, answers and telemetry. The AI proposes questions and scores, but its output counts only after the server validates it.
 
-Stack: Next.js 16 + React 19 + TypeScript + Tailwind CSS + shadcn/ui (Base UI primitives) + TanStack Query 5 + Monaco Editor (`apps/web`, pnpm; a BFF: the browser calls tRPC 11 and a `/api/v1` proxy, only the web server calls FastAPI, public reads cached in Redis with ioredis, schemas in zod; ADR 0005); FastAPI + Pydantic + DuckDB for candidate SQL (`apps/api`, Python 3.14); PostgreSQL (SQLAlchemy async + Alembic) for accounts and Redis for refresh tokens, e-mail codes and rate limits; login is a 60-minute JWT access token plus a rotating refresh token (ADR 0006); e-mail provider open (D-07); AI: Gemini (Google AI Studio) and Groq (ADR 0001). Hosting is open (D-04 in the PRD).
+Stack: Next.js 16 + React 19 + TypeScript + Tailwind CSS + shadcn/ui (Base UI primitives) + TanStack Query 5 + Monaco Editor (`apps/web`, pnpm; a BFF: the browser calls tRPC 11 and a `/api/v1` proxy, only the web server calls FastAPI, public reads cached in Redis with ioredis, schemas in zod; ADR 0005); FastAPI + Pydantic + DuckDB for candidate SQL (`apps/api`, Python 3.14); PostgreSQL (SQLAlchemy async + Alembic) for accounts and Redis for refresh tokens, e-mail codes and rate limits; login is a 60-minute JWT access token plus a rotating refresh token (ADR 0006); e-mail through Resend's HTTP API, provisional (D-07); AI: Gemini (Google AI Studio) and Groq (ADR 0001). Hosting is open (D-04 in the PRD).
 
 ## Where things are written down
 
@@ -69,7 +69,7 @@ apps/api/
 │   ├── infrastructure/  # port implementations: database (PostgreSQL engine, models, repositories),
 │   │                    # redis (client, keys, one module per store), ai (Gemini, Groq), execution
 │   │                    # (DuckDB, sandbox), cryptography (bcrypt, JWT, tokens, hash, QR), email
-│   │                    # (console only until D-07), observability
+│   │                    # (console in dev, Resend in prod), observability
 │   ├── presentation/    # api/v1 (routes), schemas (request/response), middleware, dependencies
 │   ├── utils/           # standard-library helpers any layer may import (time)
 │   ├── config.py        # settings read from environment variables; refuses to boot in prod if incomplete
@@ -125,6 +125,7 @@ apps/web/src/
 - Auth answers never reveal whether an e-mail has an account: the same response for known and unknown e-mails on sign-up, resend and reset, one error for a wrong password or unknown e-mail, and the "not verified" error only after the right password (BR-011, BR-012).
 - Passwords only through `PasswordHasher` (bcrypt), refresh tokens and codes only as hashes in Redis; access tokens carry only the account id and the session start; never log a password, a token, a code or an e-mail address outside the dev console mailer.
 - The public page and `GET /certificate/{hash}` return only the BR-009 fields, listed explicitly, never the whole record.
+- Every API error code lives in `apps/api/src/domain/exceptions/errors.py` (code, status, message), and every error, 404, 405 and 500 included, answers the same `{"error": {...}}` body. A new code also needs its pt-BR message in `apps/web/src/constants/errorCodes.ts`.
 - Read the requirement in `docs/PRD.md` before changing behaviour it covers, and update it in the same change when the rule changes.
 
 ## What must never break
@@ -149,7 +150,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 
 - The API has `GET /health` and the auth routes under `/api/v1/auth`; tests cover BR-011 to BR-013 and nothing of the assessment BRs yet.
 - Tests run on SQLite and fakeredis, not PostgreSQL and Redis. There is no migration yet: tests create the tables from the models, so nothing checks the schema a real database would get. The flow was run once by hand against a local Redis (Memurai) with SQLite.
-- No e-mail provider yet (D-07): auth answers 503 in prod, and outside prod e-mails (codes included) are printed to the log.
+- Resend was never called for real (no key or verified sender domain yet); tests use a fake mailer. Prod auth answers 503 until `RESEND_API_KEY` and `EMAIL_FROM` are set; outside prod, without them, e-mails (codes included) are printed to the log.
 - The client IP is the TCP peer. Behind a proxy (Railway, Vercel), the per-IP sign-up limit sees the proxy's IP until uvicorn is started with `--proxy-headers` and the proxy's address in `--forwarded-allow-ips`.
 - On Windows, use `127.0.0.1` instead of `localhost` in `REDIS_URL`: `localhost` tries IPv6 first and times out, which the API reports as 503.
 - The web has no tests yet: its gate proves only lint, types and build. Nothing checks the BFF against a running API: the refresh-and-retry, the cookie copy, the proxy and the Redis cache were never run.

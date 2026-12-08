@@ -6,9 +6,9 @@ logger = logging.getLogger(__name__)
 
 
 class ConsoleMailer:
-    """Development only: prints the e-mail, code included, instead of sending it.
+    """Outside prod, when Resend is not configured: prints the e-mail, code included, instead of sending it.
 
-    The e-mail provider is still open (D-07 in the PRD); until it is chosen, prod has no mailer.
+    Prod never uses it: without Resend (D-07) prod has no mailer and auth stays off.
     """
 
     async def send_verification_code(self, to: str, code: str) -> None:

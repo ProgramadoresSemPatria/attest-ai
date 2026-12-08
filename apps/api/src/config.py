@@ -6,7 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # hide_input_in_errors: a boot error must not echo the input, which holds the secrets.
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     # The OpenAPI docs (/docs) are served only outside prod.
     environment: Literal["dev", "test", "prod"] = "prod"
@@ -15,6 +16,9 @@ class Settings(BaseSettings):
     secret_key: SecretStr = SecretStr("")
     frontend_origins: str = "http://localhost:3000"
     cookie_secure: bool = True
+    # Resend (D-07): both or neither. Neither means console e-mails outside prod and auth off (503) in prod.
+    resend_api_key: SecretStr = SecretStr("")
+    email_from: str = ""
 
     @property
     def is_prod(self) -> bool:
@@ -32,6 +36,20 @@ class Settings(BaseSettings):
     def refresh_cookie(self) -> str:
         # __Secure-, not __Host-: the refresh cookie is scoped to the auth routes, and __Host- needs path "/".
         return "__Secure-attest_refresh" if self.cookie_secure else "attest_refresh"
+
+    @property
+    def resend_configured(self) -> bool:
+        return bool(self.resend_api_key.get_secret_value() and self.email_from)
+
+    @model_validator(mode="after")
+    def _email_is_both_or_neither(self) -> Self:
+        # Any environment: half an e-mail setup would silently fall back to printing codes or to a 503.
+        has_key = bool(self.resend_api_key.get_secret_value())
+        if has_key and not self.email_from:
+            raise ValueError("e-mail settings incomplete: EMAIL_FROM is missing (RESEND_API_KEY is set)")
+        if self.email_from and not has_key:
+            raise ValueError("e-mail settings incomplete: RESEND_API_KEY is missing (EMAIL_FROM is set)")
+        return self
 
     @model_validator(mode="after")
     def _prod_is_complete(self) -> Self:
