@@ -179,6 +179,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] CI on push and pull request to `main`, static checks only: API (ruff, mypy) and web (eslint, typecheck)
 - [x] CI runs `next build` and React Doctor (fails on any warning); web jobs share a setup composite action; a new push cancels the run it replaces
 - [x] Local git hooks with lefthook: staged files fixed on commit (eslint, ruff), type checks on push (tsc, mypy)
+- [x] Pull request labels: type from the Conventional Commits title, size from changed lines without lockfiles; a non-conventional title gets a warning, never a failure
 - [ ] CI also runs API and web tests, `pip-audit` and `pnpm audit` (once real tests exist)
 
 ### Step 1b: Candidate accounts

@@ -1,0 +1,164 @@
+# Labels every pull request to main with a type (from the Conventional Commits prefix of the title) and a size
+# (lines added + removed, lockfiles excluded), and warns when the title is not Conventional Commits.
+#
+# pull_request_target, so PRs from forks get a token that can write labels. Safe only because nothing here checks
+# out or runs the PR's code: the title is read through env, and the diff through the API. Never add a checkout of
+# the PR head to this file. Side effect: GitHub runs this file as it is on main, so a change to it takes effect
+# only after merge.
+name: pr-labels
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, synchronize, edited]
+
+permissions: {}
+
+jobs:
+  labels:
+    name: Type and size labels
+    # An edit that touches only the description changes neither label.
+    if: >-
+      github.event.action != 'edited' ||
+      github.event.changes.title || github.event.changes.base
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+      issues: write # labels are created and applied through the issues API
+    # Every run recomputes both labels from the current state, so only the latest run matters.
+    concurrency:
+      group: pr-labels-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Apply type and size labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+
+          # Type: Conventional Commits type -> label. Only the types commitlint accepts.
+          declare -A TYPE_LABEL=(
+            [feat]=feature [fix]=bug [chore]=chore [docs]=documentation [style]=style
+            [refactor]=refactor [perf]=performance [test]=test [ci]=ci [build]=build [revert]=revert
+          )
+          TYPE_LABELS=(feature bug chore documentation style refactor performance test ci build revert)
+          SIZE_LABELS=(size/XS size/S size/M size/L size/XL)
+
+          # Color and description, used only when a label does not exist yet; existing labels are never changed.
+          declare -A COLOR=(
+            [feature]=0e8a16 [bug]=d73a4a [chore]=cfd3d7 [documentation]=0075ca [style]=f9d0c4
+            [refactor]=fbca04 [performance]=006b75 [test]=bfd4f2 [ci]=ededed [build]=c5def5 [revert]=e99695
+            [size/XS]=3cbf00 [size/S]=5fcf3f [size/M]=ffeb38 [size/L]=ff8e3c [size/XL]=e11d21
+          )
+          declare -A DESCRIPTION=(
+            [feature]="New feature (feat:)" [bug]="Bug fix (fix:)" [chore]="Maintenance (chore:)"
+            [documentation]="Documentation (docs:)" [style]="Formatting only (style:)"
+            [refactor]="Refactor without behaviour change (refactor:)" [performance]="Performance (perf:)"
+            [test]="Tests (test:)" [ci]="CI (ci:)" [build]="Build or dependencies (build:)" [revert]="Revert (revert:)"
+            [size/XS]="Under 10 changed lines" [size/S]="10 to 49 changed lines" [size/M]="50 to 249 changed lines"
+            [size/L]="250 to 999 changed lines" [size/XL]="1000 or more changed lines"
+          )
+
+          # Type label from the title: "type(scope)!: subject". No known type, no type label (the title job warns).
+          TYPE=$(printf '%s' "$PR_TITLE" \
+            | sed -nE 's/^[[:space:]]*([a-zA-Z]+)(\([^)]*\))?[[:space:]]*!?[[:space:]]*:.*/\1/p' \
+            | tr '[:upper:]' '[:lower:]')
+          TYPE_TARGET=""
+          [[ -n "$TYPE" ]] && TYPE_TARGET="${TYPE_LABEL[$TYPE]:-}" # an empty key is an error in bash
+
+          # Size label from the PR's files, without lockfiles: one dependency change would make any PR size/XL.
+          TOTAL=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" \
+            --jq '.[] | select(.filename | test("(^|/)(pnpm-lock\\.yaml|requirements[^/]*\\.txt)$") | not)
+                  | .additions + .deletions' \
+            | awk '{ sum += $1 } END { print sum + 0 }')
+          if   (( TOTAL < 10 ));   then SIZE_TARGET=size/XS
+          elif (( TOTAL < 50 ));   then SIZE_TARGET=size/S
+          elif (( TOTAL < 250 ));  then SIZE_TARGET=size/M
+          elif (( TOTAL < 1000 )); then SIZE_TARGET=size/L
+          else                          SIZE_TARGET=size/XL
+          fi
+          echo "Title type: ${TYPE:-none} -> ${TYPE_TARGET:-no label}; changed lines without lockfiles: $TOTAL -> $SIZE_TARGET"
+
+          TARGETS=("$SIZE_TARGET")
+          [[ -n "$TYPE_TARGET" ]] && TARGETS+=("$TYPE_TARGET")
+
+          # Create a target label only if the repository does not have it.
+          mapfile -t EXISTING < <(gh api --paginate "repos/$REPO/labels?per_page=100" --jq '.[].name')
+          for label in "${TARGETS[@]}"; do
+            if ! printf '%s\n' "${EXISTING[@]}" | grep -Fxq -- "$label"; then
+              gh api -X POST "repos/$REPO/labels" -f name="$label" -f color="${COLOR[$label]}" \
+                -f description="${DESCRIPTION[$label]}" > /dev/null
+            fi
+          done
+
+          # Remove the stale labels of each group; labels outside the two groups are left alone.
+          is_in() { local needle=$1; shift; printf '%s\n' "$@" | grep -Fxq -- "$needle"; }
+          mapfile -t CURRENT < <(gh api "repos/$REPO/issues/$PR_NUMBER/labels?per_page=100" --jq '.[].name')
+          for label in "${CURRENT[@]}"; do
+            [[ -z "$label" ]] && continue
+            is_in "$label" "${TARGETS[@]}" && continue
+            if is_in "$label" "${SIZE_LABELS[@]}" || { [[ -n "$TYPE_TARGET" ]] && is_in "$label" "${TYPE_LABELS[@]}"; }; then
+              encoded=$(jq -rn --arg name "$label" '$name | @uri')
+              gh api -X DELETE "repos/$REPO/issues/$PR_NUMBER/labels/$encoded" > /dev/null
+            fi
+          done
+
+          args=()
+          for label in "${TARGETS[@]}"; do args+=(-f "labels[]=$label"); done
+          gh api -X POST "repos/$REPO/issues/$PR_NUMBER/labels" "${args[@]}" > /dev/null
+
+  # Warn-only: an invalid title gets an annotation and a summary, never a red check. Its own job with no token
+  # permissions, because it runs a package downloaded from npm.
+  title:
+    name: Title follows Conventional Commits (warning only)
+    if: >-
+      github.event.action != 'edited' ||
+      github.event.changes.title || github.event.changes.base
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    concurrency:
+      group: pr-title-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Check the title with commitlint
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -uo pipefail
+          output=$(printf '%s\n' "$PR_TITLE" | npx --yes \
+            -p @commitlint/cli@21.3.0 -p @commitlint/config-conventional@21.3.0 \
+            commitlint --extends @commitlint/config-conventional 2>&1)
+          status=$?
+          if (( status == 0 )); then
+            echo "Title follows Conventional Commits."
+            exit 0
+          fi
+          # The output repeats the title on a line of its own; a title starting with "::" would be read as a workflow
+          # command, so command processing is off while it is printed.
+          stop=$(openssl rand -hex 16)
+          echo "::stop-commands::$stop"
+          echo "$output"
+          echo "::$stop::"
+          # Workflow-command escaping keeps the annotation on one line, whatever the title contains.
+          message=$(printf '%s' "$output" | grep -E '✖' | grep -v 'found' || printf '%s' "$output")
+          message=${message//'%'/'%25'}; message=${message//$'\r'/'%0D'}; message=${message//$'\n'/'%0A'}
+          echo "::warning title=PR title is not Conventional Commits::Expected 'type(scope): subject', at most 100 characters, type one of build, chore, ci, docs, feat, fix, perf, refactor, revert, style, test.%0A$message"
+          {
+            echo "### PR title is not Conventional Commits"
+            echo
+            echo "Expected \`type(scope): subject\`, at most 100 characters. Without a known type the PR gets no type label."
+            echo
+            echo '```'
+            echo "$output"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 0
