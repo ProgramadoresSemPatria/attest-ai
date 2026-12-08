@@ -169,6 +169,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Web folders per AGENTS.md: routes `(public)`, `assessment/[sessionId]`, `results`, `verify/[certificateId]`, plus `features/`, `components/`, `hooks/`, `lib/`, `services/`, `types/`, `tests/`
 - [x] Web scripts `typecheck` and `check` (lint + typecheck + build)
 - [x] TanStack Query in the web, with its provider in the root layout
+- [x] shadcn/ui in the web (Base UI, `base-nova` style, neutral palette, CSS variables), with the Button component
 - [x] Decide D-06 (how the web calls FastAPI): BFF with tRPC, `/api/v1` proxy and a Redis cache for public reads (ADR 0005)
 - [x] Web auth calls (session, sign-up, verification, login, logout, password reset) through tRPC; no screens yet
 - [x] FastAPI installed in `apps/api` in the ADR 0003 layers, with environment-based config and `GET /health`
