@@ -1,0 +1,103 @@
+"""Shared fixtures. The `.env` is never read in tests: it could point at real services."""
+
+import os
+
+os.environ["ENVIRONMENT"] = "test"
+
+from src.config import Settings
+
+Settings.model_config["env_file"] = None
+
+from collections.abc import AsyncIterator  # noqa: E402
+from dataclasses import dataclass, field  # noqa: E402
+
+import pytest  # noqa: E402
+from fakeredis import FakeAsyncRedis, FakeServer  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
+from sqlalchemy.pool import StaticPool  # noqa: E402
+
+from src.application.use_cases.auth import AuthUseCases  # noqa: E402
+from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL  # noqa: E402
+from src.infrastructure.cryptography.access_tokens import JwtAccessTokens  # noqa: E402
+from src.infrastructure.cryptography.passwords import BcryptPasswordHasher  # noqa: E402
+from src.infrastructure.database.account_repository import SqlAccountRepository  # noqa: E402
+from src.infrastructure.database.engine import create_session_factory  # noqa: E402
+from src.infrastructure.database.models import Base  # noqa: E402
+from src.infrastructure.redis.attempt_counter import RedisAttemptCounter  # noqa: E402
+from src.infrastructure.redis.code_store import RedisCodeStore  # noqa: E402
+from src.infrastructure.redis.refresh_token_store import RedisRefreshTokenStore  # noqa: E402
+from src.main import create_app  # noqa: E402
+
+FRONTEND_ORIGIN = "http://localhost:3000"
+SECRET = b"test-only-secret-0123456789abcdef"
+
+
+def make_settings(**overrides: object) -> Settings:
+    base: dict[str, object] = {
+        "environment": "test",
+        "cookie_secure": False,
+        "frontend_origins": FRONTEND_ORIGIN,
+    }
+    return Settings(_env_file=None, **{**base, **overrides})  # type: ignore[arg-type, call-arg]
+
+
+@dataclass
+class Outbox:
+    """Fake mailer: records what would have been sent."""
+
+    sent: list[tuple[str, str, str | None]] = field(default_factory=list)
+
+    async def send_verification_code(self, to: str, code: str) -> None:
+        self.sent.append(("verify", to, code))
+
+    async def send_reset_code(self, to: str, code: str) -> None:
+        self.sent.append(("reset", to, code))
+
+    async def send_account_exists(self, to: str) -> None:
+        self.sent.append(("exists", to, None))
+
+    def last_code(self, kind: str, to: str) -> str:
+        return next(code for k, t, code in reversed(self.sent) if k == kind and t == to and code)
+
+    def kinds(self, to: str) -> list[str]:
+        return [k for k, t, _ in self.sent if t == to]
+
+
+@pytest.fixture
+def anyio_backend() -> str:
+    return "asyncio"
+
+
+@pytest.fixture
+def redis_server() -> FakeServer:
+    """Set `redis_server.connected = False` to take Redis down."""
+    return FakeServer()
+
+
+@pytest.fixture
+def outbox() -> Outbox:
+    return Outbox()
+
+
+@pytest.fixture
+async def client(redis_server: FakeServer, outbox: Outbox) -> AsyncIterator[AsyncClient]:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    redis = FakeAsyncRedis(server=redis_server, decode_responses=True)
+    auth = AuthUseCases(
+        accounts=SqlAccountRepository(create_session_factory(engine)),
+        hasher=BcryptPasswordHasher(rounds=4),  # minimum cost: same algorithm, faster tests
+        access_tokens=JwtAccessTokens(SECRET, ACCESS_TOKEN_TTL),
+        refresh_tokens=RedisRefreshTokenStore(redis),
+        codes=RedisCodeStore(redis, SECRET),
+        attempts=RedisAttemptCounter(redis),
+        mailer=outbox,
+    )
+    app = create_app(make_settings(), auth=auth)
+    transport = ASGITransport(app=app, client=("203.0.113.7", 50000))
+    async with AsyncClient(transport=transport, base_url="http://testserver") as http:
+        yield http
+    await redis.aclose()
+    await engine.dispose()

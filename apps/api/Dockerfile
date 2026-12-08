@@ -11,6 +11,7 @@ RUN useradd --system --uid 10001 --no-create-home app
 WORKDIR /srv
 COPY --from=build /opt/venv /opt/venv
 COPY src ./src
+COPY alembic.ini ./
 COPY migrations ./migrations
 USER app
 EXPOSE 8000

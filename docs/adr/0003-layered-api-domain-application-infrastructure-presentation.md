@@ -18,7 +18,7 @@ Organize `apps/api/src/` in four layers, with dependencies pointing inward only:
 
 - `domain/`: entities, value objects, policies (scoring and issuing rules) and exceptions; imports no FastAPI, DuckDB or AI SDK.
 - `application/`: use cases (generate challenge, submit, answer interview, certify), ports (interfaces for AI, execution, hashing, repositories) and DTOs.
-- `infrastructure/`: port implementations (persistence, ai, execution, cryptography, observability).
+- `infrastructure/`: port implementations (database, redis, ai, execution, cryptography, observability).
 - `presentation/`: routes in `api/v1`, request and response schemas, middleware and FastAPI dependencies.
 
 ## Rejected alternatives

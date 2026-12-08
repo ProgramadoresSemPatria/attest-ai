@@ -8,11 +8,31 @@ This file is the shared vocabulary for docs, code, screens and conversations. Ea
 
 **Candidate**:
 The person taking the assessment. Code: `candidate`.
-_Avoid_: user, student (there is no account and no course).
+_Avoid_: user, student (there is no course).
 
 **Recruiter**:
 The person who opens the verification page to check a certificate. Has no account.
 _Avoid_: company, client.
+
+**Account**:
+The candidate's login: e-mail, password and a verified e-mail (BR-011). Code: `account`, table `accounts`.
+_Avoid_: user, profile, login (as a noun).
+
+**Login session**:
+What keeps a candidate logged in after login: an **Access token** plus a **Refresh token**, both in HttpOnly cookies (BR-012, ADR 0006). It starts at login and keeps its start time through refreshes; a password reset ends every session that started before it (BR-013). Code: `session` in the auth layer only; route `GET /api/v1/auth/session`.
+_Avoid_: using "session" for an **Assessment**; "me" for the session route.
+
+**Access token**:
+The signed, 60-minute credential sent on every request and checked against the account without Redis. Code: `access_token`, `AccessTokens`, cookie `attest_access`.
+_Avoid_: session token, bearer token.
+
+**Refresh token**:
+The opaque, 7-day, single-use credential that renews the access token; its hash lives in Redis. A **Token family** is the chain of refresh tokens of one login: reusing a spent one ends the family. Code: `refresh_token`, `RefreshTokenStore`, `family`, cookie `attest_refresh`.
+_Avoid_: renewal token, remember-me token.
+
+**Verification code** / **Reset code**:
+The 6-digit, single-use codes sent by e-mail to confirm the e-mail (BR-011) or set a new password (BR-013). Code: purposes `verify_email` and `reset_password`.
+_Avoid_: token, OTP, PIN.
 
 **Track**:
 The area assessed: Data Engineer, AI Engineer or Full Stack Engineer (BR-001). Code: `track`.
@@ -76,6 +96,7 @@ _Avoid_: validation page, lookup.
 
 ## Relationships
 
+- A **Candidate** has one **Account**, which has many **Login sessions**.
 - An **Assessment** belongs to one **Candidate** and one **Track**, and has one **Challenge**.
 - An **Assessment** has many **Executions**, one **Submission**, one **Interview** with 2 to 3 **Questions**, one **Report** and at most one **Certificate**.
 - A **Certificate** is found by its **Certificate hash** on the **Verification page**.

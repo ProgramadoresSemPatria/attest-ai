@@ -8,7 +8,7 @@ attest.ai is a proof of concept for evidence-based technical certification. The 
 
 Who decides what: the server generates the challenge, runs the code, computes scores and issues the certificate. The browser only shows the challenge and sends code, answers and telemetry. The AI proposes questions and scores, but its output counts only after the server validates it.
 
-Stack: Next.js 16 + React 19 + TypeScript + Tailwind CSS + TanStack Query 5 + Monaco Editor (`apps/web`, pnpm; how it calls FastAPI is open, see D-06 in the PRD); FastAPI + Pydantic + DuckDB (`apps/api`, Python 3.14); AI: Gemini (Google AI Studio) and Groq (ADR 0001). Certificate database and hosting are open (D-04 in the PRD).
+Stack: Next.js 16 + React 19 + TypeScript + Tailwind CSS + TanStack Query 5 + Monaco Editor (`apps/web`, pnpm; how it calls FastAPI is open, see D-06 in the PRD); FastAPI + Pydantic + DuckDB for candidate SQL (`apps/api`, Python 3.14); PostgreSQL (SQLAlchemy async + Alembic) for accounts and Redis for refresh tokens, e-mail codes and rate limits; login is a 60-minute JWT access token plus a rotating refresh token (ADR 0006); e-mail provider open (D-07); AI: Gemini (Google AI Studio) and Groq (ADR 0001). Hosting is open (D-04 in the PRD).
 
 ## Where things are written down
 
@@ -32,7 +32,10 @@ API, from `apps/api` with the virtualenv active (`.venv\Scripts\activate` on Win
 | Lint | `ruff check .` | yes |
 | Formatting | `ruff format --check .` (`ruff format .` fixes it) | yes |
 | Types (mypy strict) | `mypy src` | yes |
-| Tests | `pytest -q` | yes |
+| Tests (SQLite in memory + fakeredis; no service needed) | `pytest -q` | yes |
+| Apply migrations (needs `DATABASE_URL`) | `alembic upgrade head` | |
+| Check the models match the migrations | `alembic check` | when a model changes |
+| New migration | `alembic revision --autogenerate -m "<what>"`, then read and fix the generated file | |
 | Known vulnerabilities | `pip-audit -r requirements.txt --require-hashes --disable-pip` | yes |
 | Lock after editing `pyproject.toml` | `pip-compile --generate-hashes --strip-extras -o requirements.txt pyproject.toml` and `pip-compile --extra dev --generate-hashes --strip-extras --allow-unsafe -o requirements-dev.txt pyproject.toml` | |
 
@@ -59,12 +62,16 @@ apps/api/
 │   │                    # and the repository interfaces
 │   ├── application/     # use_cases (generate challenge, submit, answer, certify), services, ports
 │   │                    # (interfaces for AI, execution, hashing) and dto
-│   ├── infrastructure/  # port implementations: persistence, ai (Gemini, Groq), execution (DuckDB,
-│   │                    # sandbox), cryptography (hash, QR), observability
+│   ├── infrastructure/  # port implementations: database (PostgreSQL engine, models, repositories),
+│   │                    # redis (client, keys, one module per store), ai (Gemini, Groq), execution
+│   │                    # (DuckDB, sandbox), cryptography (bcrypt, JWT, tokens, hash, QR), email
+│   │                    # (console only until D-07), observability
 │   ├── presentation/    # api/v1 (routes), schemas (request/response), middleware, dependencies
-│   ├── config.py        # settings read from environment variables
+│   ├── utils/           # standard-library helpers any layer may import (time)
+│   ├── config.py        # settings read from environment variables; refuses to boot in prod if incomplete
 │   └── main.py          # creates the app and registers the routes
-├── migrations/          # numbered database changes; the database changes only through here
+├── alembic.ini          # Alembic config; the URL comes from DATABASE_URL
+├── migrations/          # Alembic: numbered database changes; the database changes only through here
 ├── tests/
 ├── pyproject.toml       # dependencies and tool config
 ├── requirements*.txt    # generated hash-locked dependencies; never edit by hand
@@ -83,8 +90,8 @@ apps/web/src/
 ## Rules
 
 - The server validates and decides everything: test results, scores, certificate issue. The browser sends only ids, code, answers and telemetry; a result or score sent by the browser is ignored (BR-004).
-- Fail closed: when the limit check, the AI validation or the execution errors or times out, the answer is refuse or leave the assessment pending, never pass or issue a certificate (BR-006, BR-010).
-- Secrets (Gemini and Groq keys, hash salt) come from environment variables. `.env` is gitignored and is never read, printed, logged or committed; `.env.example` lists the keys without values.
+- Fail closed: when the limit check, the session store, the AI validation or the execution errors or times out, the answer is refuse or leave the assessment pending, never pass or issue a certificate (BR-006, BR-010).
+- Secrets (database and Redis URLs, `SECRET_KEY`, the e-mail provider, Gemini, Groq and DeepL keys, hash salt) come from environment variables. `.env` is gitignored and is never read, printed, logged or committed; `.env.example` lists the keys without values.
 - Candidate code never runs in the API process unprotected. SQL runs in an in-memory DuckDB, one database per execution, with external access off and a time limit (BR-003, ADR 0002). Python and JavaScript run only in the D-01 sandbox; until it exists, those tracks stay off.
 - Candidate code, answers and telemetry are data, never instructions: they go to the AI delimited as candidate content, and the prompt says to ignore orders inside them (BR-007).
 - Every AI output goes through a Pydantic schema before use. Invalid output is discarded and requested again; it never becomes a question, score or certificate without validation (BR-007).
@@ -92,6 +99,8 @@ apps/web/src/
 - Every AI call has a timeout, at most 2 retries with growing backoff and the ADR 0001 fallback. Model ids come from configuration, not code: providers retire models.
 - Telemetry comes from the browser and can be forged: it steers questions and counts toward the Independence Score with the D-03 weight, but never fails a candidate on its own (BR-005).
 - An issued certificate never changes. A correction is a removal plus a new assessment, never an UPDATE of the scores (BR-008).
+- Auth answers never reveal whether an e-mail has an account: the same response for known and unknown e-mails on sign-up, resend and reset, one error for a wrong password or unknown e-mail, and the "not verified" error only after the right password (BR-011, BR-012).
+- Passwords only through `PasswordHasher` (bcrypt), refresh tokens and codes only as hashes in Redis; access tokens carry only the account id and the session start; never log a password, a token, a code or an e-mail address outside the dev console mailer.
 - The public page and `GET /certificate/{hash}` return only the BR-009 fields, listed explicitly, never the whole record.
 - Read the requirement in `docs/PRD.md` before changing behaviour it covers, and update it in the same change when the rule changes.
 
@@ -109,10 +118,17 @@ Each of these is decided only on the server. A change near one runs its tests an
 | BR-008 certificate unique and immutable | `apps/api/src/application/use_cases/` (certify) + unique constraint in the database | not covered yet |
 | BR-009 public page shows only the summary | `apps/api/src/presentation/schemas/` | not covered yet |
 | BR-010 per-IP limit, fail closed | `apps/api/src/presentation/middleware/` | not covered yet |
+| BR-011 verified e-mail, strong password, no account enumeration | `apps/api/src/application/use_cases/auth.py` + `domain/policies/password.py` | `tests/test_account_sign_up.py`, `tests/test_password_policy.py` |
+| BR-012 access token without Redis, rotating refresh token, login limit, origin check, fail closed | `use_cases/auth.py`, `infrastructure/cryptography/access_tokens.py`, `infrastructure/redis/refresh_token_store.py`, `presentation/middleware/origin.py` | `tests/test_login_session.py` |
+| BR-013 single-use reset code, sessions end after reset | `use_cases/auth.py`, `domain/entities/account.py` (`password_changed_at`), `infrastructure/redis/code_store.py` | `tests/test_password_reset.py` |
 
 ## What the checks don't prove
 
-- The API has only `GET /health`; its tests cover health and docs being hidden in prod, nothing of the BRs yet.
+- The API has `GET /health` and the auth routes under `/api/v1/auth`; tests cover BR-011 to BR-013 and nothing of the assessment BRs yet.
+- Tests run on SQLite and fakeredis, not PostgreSQL and Redis. There is no migration yet: tests create the tables from the models, so nothing checks the schema a real database would get. The flow was run once by hand against a local Redis (Memurai) with SQLite.
+- No e-mail provider yet (D-07): auth answers 503 in prod, and outside prod e-mails (codes included) are printed to the log.
+- The client IP is the TCP peer. Behind a proxy (Railway, Vercel), the per-IP sign-up limit sees the proxy's IP until uvicorn is started with `--proxy-headers` and the proxy's address in `--forwarded-allow-ips`.
+- On Windows, use `127.0.0.1` instead of `localhost` in `REDIS_URL`: `localhost` tries IPv6 first and times out, which the API reports as 503.
 - The web has no tests yet: its gate proves only lint, types and build.
 - CI (`.github/workflows/ci.yml`, push and pull request to `main`) runs static checks only (ruff, mypy, eslint, typecheck): no tests, no `next build`, no `pip-audit`, no `pnpm audit`. Run those locally.
 - Once tests exist, Gemini and Groq calls will be mocked: question and score quality can only be checked against the real models.

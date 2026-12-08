@@ -1,11 +1,16 @@
+import pytest
 from fastapi.testclient import TestClient
 
-from src.config import Settings
 from src.main import create_app
+from tests.conftest import make_settings
 
-
-def make_settings(**overrides: object) -> Settings:
-    return Settings(_env_file=None, **{"environment": "test", **overrides})  # type: ignore[arg-type, call-arg]
+PROD = {
+    "environment": "prod",
+    "cookie_secure": True,
+    "database_url": "postgresql+asyncpg://u:p@localhost/db",
+    "redis_url": "redis://localhost:6379/0",
+    "secret_key": "x" * 32,
+}
 
 
 def test_health() -> None:
@@ -16,6 +21,18 @@ def test_health() -> None:
 
 
 def test_docs_hidden_in_prod() -> None:
-    with TestClient(create_app(make_settings(environment="prod"))) as client:
+    with TestClient(create_app(make_settings(**PROD))) as client:
         assert client.get("/docs").status_code == 404
         assert client.get("/openapi.json").status_code == 404
+
+
+def test_prod_refuses_to_boot_without_its_settings() -> None:
+    with pytest.raises(ValueError, match="REDIS_URL"):
+        make_settings(**{**PROD, "redis_url": ""})
+
+
+def test_auth_is_off_in_prod_until_an_email_provider_is_chosen() -> None:
+    # D-07: the only mailer is the console one, which would print codes to the prod log.
+    with TestClient(create_app(make_settings(**PROD))) as client:
+        response = client.get("/api/v1/auth/session")
+    assert response.status_code == 503

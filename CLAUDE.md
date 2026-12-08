@@ -27,7 +27,7 @@ Web, from `apps/web`:
 - After adding a package → `pnpm audit --prod`.
 - When an API route or schema the web consumes changed → run both gates.
 
-A green gate does not cover: the BRs (no tests for them yet), the real Gemini and Groq models, DuckDB isolation
+A green gate does not cover: the assessment BRs (only BR-011 to BR-013 have tests), PostgreSQL and real Redis (tests use SQLite and fakeredis), the e-mail provider (D-07, none yet), the real Gemini and Groq models, DuckDB isolation
 (until its BR-003 test exists), the Dockerfiles (never built) and the deploy. Say which of these your change
 touches instead of reporting it as verified.
 
