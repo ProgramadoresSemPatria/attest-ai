@@ -15,7 +15,7 @@ API, from `apps/api` with the virtualenv active:
 - Types (mypy strict) → `mypy src`
 - Tests → `pytest -q`
 - Known vulnerabilities → `pip-audit -r requirements.txt --require-hashes --disable-pip`
-- After editing dependencies in `pyproject.toml` → regenerate both `requirements*.txt` with the `pip-compile`
+- After editing dependencies in `pyproject.toml` → regenerate both `requirements*.txt` with the `uv pip compile`
   lines in AGENTS.md, then reinstall and rerun the gate.
 
 Web, from `apps/web`:

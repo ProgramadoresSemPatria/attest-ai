@@ -30,8 +30,9 @@ router = APIRouter(prefix="/auth", tags=["auth"], dependencies=[Depends(_no_stor
 _CODE_SENT = MessageResponse(message="If the e-mail can receive it, a code is on its way.")
 
 
-# The refresh cookie goes only to the auth routes, never with every API call.
-_REFRESH_PATH = "/api/v1/auth"
+# The refresh cookie goes only to API calls, never with a page load. "/api", not "/api/v1/auth":
+# the web's BFF (tRPC at /api/trpc, proxy at /api/v1) forwards it, and must see it to renew.
+_REFRESH_PATH = "/api"
 
 
 def _set_session(response: Response, settings: Settings, tokens: SessionTokens) -> None:

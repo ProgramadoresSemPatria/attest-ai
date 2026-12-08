@@ -49,7 +49,7 @@ async def test_br013_reset_swaps_the_password_and_ends_old_sessions(
     assert response.status_code == 200
     client.cookies.set(ACCESS, old_access)
     assert (await client.get(f"{AUTH}/session")).status_code == 401
-    client.cookies.set(REFRESH, old_refresh, path=AUTH)
+    client.cookies.set(REFRESH, old_refresh, path="/api")
     assert (await client.post(f"{AUTH}/refresh")).status_code == 401
     client.cookies.clear()
     assert (await client.post(f"{AUTH}/login", json=creds(EMAIL, PASSWORD))).status_code == 401

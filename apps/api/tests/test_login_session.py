@@ -54,7 +54,7 @@ async def test_br012_session_cookies_are_httponly_and_samesite(client: AsyncClie
         assert "httponly" in cookie
         assert "samesite=lax" in cookie
     assert "max-age=3600" in cookies[ACCESS]
-    assert f"path={AUTH}" in cookies[REFRESH]
+    assert "path=/api;" in cookies[REFRESH] or cookies[REFRESH].endswith("path=/api")
     assert response.headers["cache-control"] == "no-store"
 
 
@@ -131,9 +131,9 @@ async def test_br012_replayed_refresh_token_ends_the_whole_login(client: AsyncCl
     current = client.cookies[REFRESH]
     client.cookies.clear()
 
-    client.cookies.set(REFRESH, stolen, path=AUTH)
+    client.cookies.set(REFRESH, stolen, path="/api")
     replay = await client.post(f"{AUTH}/refresh")
-    client.cookies.set(REFRESH, current, path=AUTH)
+    client.cookies.set(REFRESH, current, path="/api")
     after_replay = await client.post(f"{AUTH}/refresh")
 
     assert replay.status_code == 401
@@ -146,7 +146,7 @@ async def test_br012_logout_ends_the_refresh_token(client: AsyncClient, outbox: 
 
     assert (await client.post(f"{AUTH}/logout")).status_code == 204
     assert not client.cookies
-    client.cookies.set(REFRESH, old_refresh, path=AUTH)
+    client.cookies.set(REFRESH, old_refresh, path="/api")
 
     response = await client.post(f"{AUTH}/refresh")
     assert response.status_code == 401

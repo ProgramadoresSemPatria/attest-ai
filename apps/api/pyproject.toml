@@ -19,9 +19,9 @@ dev = [
     "fakeredis",
     "mypy",
     "pip-audit",
-    "pip-tools",
     "pytest",
     "ruff",
+    "uv",
 ]
 
 [tool.ruff]

@@ -94,6 +94,14 @@ _Avoid_: code, token, key.
 The public page where the recruiter checks a certificate (BR-009). Web route `verify/[certificateId]`.
 _Avoid_: validation page, lookup.
 
+**BFF**:
+The Next server between the browser and FastAPI: tRPC procedures and the `/api/v1` proxy, forwarding session cookies (ADR 0005). It owns no auth rule. Code: `apps/web/src/services/`.
+_Avoid_: gateway, middleware, backend (that is FastAPI).
+
+**Public read cache**:
+The Redis cache of FastAPI answers that are the same for every visitor, kept by the BFF (ADR 0005). Code: `getPublic`.
+_Avoid_: Next cache, CDN cache.
+
 ## Relationships
 
 - A **Candidate** has one **Account**, which has many **Login sessions**.
