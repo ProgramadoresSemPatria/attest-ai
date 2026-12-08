@@ -43,13 +43,16 @@ Web, from `apps/web`:
 
 | What | Command | Gate |
 |---|---|---|
-| Install | `pnpm install --frozen-lockfile` | |
+| Install (its `prepare` script also installs the lefthook git hooks from the root `lefthook.yml`) | `pnpm install --frozen-lockfile` | |
 | Dev server | `pnpm dev` | |
 | Lint | `pnpm lint` | yes (in `check`) |
 | Types | `pnpm typecheck` | yes (in `check`) |
+| React Doctor (fails on any warning; offline: no score API, crash reports or supply-chain scan). Not `pnpm doctor`: that is pnpm's own command | `pnpm run react-doctor` | yes (in `check`) |
 | Build | `pnpm build` | yes (in `check`) |
-| All three | `pnpm check` | yes |
+| All four | `pnpm check` | yes |
 | Known vulnerabilities | `pnpm audit --prod` | when adding a package |
+
+Git hooks (lefthook, `lefthook.yml` at the root): pre-commit fixes only the staged files (web `eslint --fix`, API `ruff check --fix` + `ruff format`) and stages the result; pre-push runs `pnpm typecheck` and `mypy src`. The API hooks use `apps/api/.venv` without activating it. Skip once with `LEFTHOOK=0`. Hooks are a convenience: CI is the gate.
 
 ## Layout
 
@@ -132,7 +135,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 - On Windows, use `127.0.0.1` instead of `localhost` in `REDIS_URL`: `localhost` tries IPv6 first and times out, which the API reports as 503.
 - The web has no tests yet: its gate proves only lint, types and build. Nothing checks the BFF against a running API: the refresh-and-retry, the cookie copy, the proxy and the Redis cache were never run.
 - The refresh dedupe is per web instance: two instances refreshing the same token at once end that login (ADR 0005).
-- CI (`.github/workflows/ci.yml`, push and pull request to `main`) runs static checks only (ruff, mypy, eslint, typecheck): no tests, no `next build`, no `pip-audit`, no `pnpm audit`. Run those locally.
+- CI (`.github/workflows/ci.yml`, push and pull request to `main`) runs ruff, mypy, eslint, typecheck, React Doctor and `next build`; web jobs share the `.github/actions/setup-web` composite action. No tests, no `pip-audit`, no `pnpm audit`: run those locally. The React Doctor and `next build` jobs and the composite action were run locally only, not yet on GitHub.
 - Once tests exist, Gemini and Groq calls will be mocked: question and score quality can only be checked against the real models.
 - DuckDB isolation needs a test that tries to read a file and reach a URL; without it, a green gate says nothing about BR-003.
 - The Dockerfiles were never built (no Docker on the dev machine) and the deploy was never tested (D-04).

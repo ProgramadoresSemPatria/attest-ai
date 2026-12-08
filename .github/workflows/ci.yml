@@ -1,6 +1,6 @@
-# Checks every push and pull request to main. API and web run as two parallel jobs; each step is one check, so the
+# Checks every push and pull request to main. API and web run as parallel jobs; each step is one check, so the
 # Actions page shows which one failed. No secrets and no .env.
-# Only static checks for now (lint, format, types). Not here yet: API and web tests, next build, pip-audit and pnpm audit.
+# Not here yet: API and web tests, pip-audit and pnpm audit (see the PRD Tasks).
 name: ci
 
 on:
@@ -8,9 +8,15 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+# A new push to the same PR (or branch) cancels the run it replaces.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   api:
@@ -53,21 +59,54 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 12.16.1 # same as packageManager in apps/web/package.json
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-          cache: pnpm
-          cache-dependency-path: apps/web/pnpm-lock.yaml
-
-      - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-web
 
       - name: Lint (eslint)
         run: pnpm lint
 
       - name: Types (next typegen + tsc)
         run: pnpm typecheck
+
+  # React Doctor (lint, dead code, design) over the whole web app. The app has no findings today, so any warning
+  # fails the job: it can only start clean. A false positive is silenced inline, with the reason, in the PR diff.
+  # --no-score and --no-supply-chain keep the scan offline (no score API, crash reports or Socket.dev calls).
+  web-doctor:
+    name: web (React Doctor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-web
+
+      - name: React Doctor (fails on warnings)
+        run: pnpm run react-doctor
+
+  # next build checks types again and prerenders the routes. It needs no env: API_URL and REDIS_URL are read per
+  # request, not at build time.
+  web-build:
+    name: web (next build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/web
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-web
+
+      - uses: actions/cache@v6
+        with:
+          path: apps/web/.next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('apps/web/pnpm-lock.yaml') }}-${{ hashFiles('apps/web/src/**/*.{ts,tsx,js,jsx,css}') }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('apps/web/pnpm-lock.yaml') }}-
+
+      - name: Build (next build)
+        run: pnpm build

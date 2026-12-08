@@ -22,8 +22,9 @@ Web, from `apps/web`:
 
 - Lint → `pnpm lint`
 - Types → `pnpm typecheck` (`next typegen` + `tsc --noEmit`)
+- React Doctor → `pnpm run react-doctor` (not `pnpm doctor`, which is pnpm's own command)
 - Build → `pnpm build`
-- All three at once → `pnpm check`. Run it after any change in `apps/web` and report its output.
+- All four at once → `pnpm check`. Run it after any change in `apps/web` and report its output.
 - After adding a package → `pnpm audit --prod`.
 - When an API route or schema the web consumes changed → run both gates.
 

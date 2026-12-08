@@ -177,7 +177,9 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Web test runner (Vitest) in `apps/web/tests`
 - [ ] API `.env.example` with key names, no values (done for database and Redis; Gemini, Groq and the D-07 e-mail provider still missing)
 - [x] CI on push and pull request to `main`, static checks only: API (ruff, mypy) and web (eslint, typecheck)
-- [ ] CI also runs API and web tests, `next build`, `pip-audit` and `pnpm audit` (once real tests exist)
+- [x] CI runs `next build` and React Doctor (fails on any warning); web jobs share a setup composite action; a new push cancels the run it replaces
+- [x] Local git hooks with lefthook: staged files fixed on commit (eslint, ruff), type checks on push (tsc, mypy)
+- [ ] CI also runs API and web tests, `pip-audit` and `pnpm audit` (once real tests exist)
 
 ### Step 1b: Candidate accounts
 

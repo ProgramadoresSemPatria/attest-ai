@@ -1,0 +1,23 @@
+# Shared setup for every web job: pnpm (version read from packageManager in apps/web/package.json), Node with
+# the pnpm store cached, and a frozen-lockfile install in apps/web. The repo is a monorepo with no root
+# package.json, so every path points at apps/web.
+name: Setup web (Node + pnpm)
+description: Installs pnpm and Node, restores the pnpm store cache and runs pnpm install --frozen-lockfile in apps/web.
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        package_json_file: apps/web/package.json
+
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 24 # same as the web Dockerfile
+        cache: pnpm
+        cache-dependency-path: apps/web/pnpm-lock.yaml
+
+    - name: Install locked dependencies
+      shell: bash
+      working-directory: apps/web
+      run: pnpm install --frozen-lockfile

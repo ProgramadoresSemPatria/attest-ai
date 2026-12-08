@@ -1,0 +1,45 @@
+# Local git hooks for the monorepo. Installed by `pnpm install` in apps/web (its `prepare` script runs
+# `lefthook install`); there is no root package.json. Skip once with `LEFTHOOK=0 git commit ...`.
+#
+# pre-commit: fixes only the staged files and stages the result. Web: eslint --fix. API: ruff check --fix and
+#   ruff format.
+# pre-push: whole-project type checks (types need the full graph). Web: next typegen + tsc. API: mypy strict.
+#
+# The API commands use apps/api/.venv (bin/ on Linux and macOS, Scripts/ on Windows), so they work without an
+# activated virtualenv; without a .venv they fall back to the ruff/mypy on PATH.
+# `--config.verify-deps-before-run=false`: with no TTY in a hook, pnpm may try to reinstall and abort the commit.
+colors: false
+
+output:
+  - failure
+  - execution_out
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: web eslint
+      root: apps/web/
+      glob: "*.{js,jsx,mjs,cjs,ts,tsx}"
+      run: pnpm --config.verify-deps-before-run=false exec eslint --fix --no-warn-ignored {staged_files}
+      stage_fixed: true
+
+    - name: api ruff
+      root: apps/api/
+      glob: "*.py"
+      run: |
+        bin=.venv/bin; [ -d "$bin" ] || bin=.venv/Scripts; [ -d "$bin" ] || bin=
+        ${bin:+$bin/}ruff check --fix {staged_files} && ${bin:+$bin/}ruff format {staged_files}
+      stage_fixed: true
+
+pre-push:
+  parallel: true
+  jobs:
+    - name: web typecheck
+      root: apps/web/
+      run: pnpm --config.verify-deps-before-run=false typecheck
+
+    - name: api mypy
+      root: apps/api/
+      run: |
+        bin=.venv/bin; [ -d "$bin" ] || bin=.venv/Scripts; [ -d "$bin" ] || bin=
+        ${bin:+$bin/}mypy src

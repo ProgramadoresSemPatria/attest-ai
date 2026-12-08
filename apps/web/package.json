@@ -8,7 +8,9 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
-    "check": "pnpm lint && pnpm typecheck && pnpm build"
+    "react-doctor": "react-doctor --no-score --no-supply-chain --blocking warning --yes .",
+    "check": "pnpm lint && pnpm typecheck && pnpm run react-doctor && pnpm build",
+    "prepare": "lefthook install"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.6",
@@ -29,6 +31,8 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "lefthook": "2.2.4",
+    "react-doctor": "0.9.23",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   },
