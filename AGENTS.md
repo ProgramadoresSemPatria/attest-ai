@@ -114,6 +114,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 
 - The API has only `GET /health`; its tests cover health and docs being hidden in prod, nothing of the BRs yet.
 - The web has no tests yet: its gate proves only lint, types and build.
+- CI (`.github/workflows/ci.yml`, push and pull request to `main`) runs static checks only (ruff, mypy, eslint, typecheck): no tests, no `next build`, no `pip-audit`, no `pnpm audit`. Run those locally.
 - Once tests exist, Gemini and Groq calls will be mocked: question and score quality can only be checked against the real models.
 - DuckDB isolation needs a test that tries to read a file and reach a URL; without it, a green gate says nothing about BR-003.
 - The Dockerfiles were never built (no Docker on the dev machine) and the deploy was never tested (D-04).

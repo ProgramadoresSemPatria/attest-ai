@@ -1,0 +1,73 @@
+# Checks every push and pull request to main. API and web run as two parallel jobs; each step is one check, so the
+# Actions page shows which one failed. No secrets and no .env.
+# Only static checks for now (lint, format, types). Not here yet: API and web tests, next build, pip-audit and pnpm audit.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: api (ruff, mypy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14" # same as the Dockerfile
+          cache: pip
+          cache-dependency-path: apps/api/requirements-dev.txt
+
+      - name: Install locked dependencies
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      - name: Lint (ruff check)
+        run: ruff check .
+
+      - name: Format (ruff format, no writes)
+        run: ruff format --check .
+
+      - name: Types (mypy strict)
+        run: mypy src
+
+  web:
+    name: web (eslint, typecheck)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/web
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.16.1 # same as packageManager in apps/web/package.json
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint (eslint)
+        run: pnpm lint
+
+      - name: Types (next typegen + tsc)
+        run: pnpm typecheck

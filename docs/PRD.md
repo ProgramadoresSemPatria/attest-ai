@@ -138,7 +138,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Dockerfiles for API and web written; not built yet (Docker is not installed on the dev machine)
 - [ ] Web test runner (Vitest) in `apps/web/tests`
 - [ ] API `.env.example` with key names (Gemini, Groq), no values
-- [ ] CI running lint, types, tests and build on every push
+- [x] CI on push and pull request to `main`, static checks only: API (ruff, mypy) and web (eslint, typecheck)
+- [ ] CI also runs API and web tests, `next build`, `pip-audit` and `pnpm audit` (once real tests exist)
 
 ### Step 2: Data Engineer track
 
