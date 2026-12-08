@@ -13,7 +13,7 @@ pnpm check             # lint + typecheck + build
 
 ## How it reaches FastAPI
 
-- `/api/trpc`: typed procedures (`src/services/trpc/routers/`), used from components through `useTRPC` and the hooks in `src/features/*/hooks.ts`.
+- `/api/trpc`: typed procedures (`src/server/api/routers/`, one per file), used from components through `useTRPC` and the hooks in `src/hooks/`.
 - `/api/v1/*`: same-origin proxy to FastAPI's `/api/v1/*`, for what tRPC does not cover.
 - Both forward only allowlisted headers, pass the session cookies through and answer `Cache-Control: private, no-store`. FastAPI owns login, sessions and every auth rule.
 - Public reads (health, later the certificate summary) are cached in Redis under `web:` keys; without `REDIS_URL` they go straight to FastAPI.

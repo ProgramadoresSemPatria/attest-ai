@@ -193,7 +193,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Password recovery by e-mail code (BR-013)
 - [x] Tests for BR-011, BR-012 and BR-013
 - [ ] Decide D-07 (e-mail provider); until then auth answers 503 in prod and e-mails are printed to the log outside prod
-- [ ] Sign-up, login and recovery screens in the web
+- [x] Sign-up, login and recovery screens in the web
+- [x] Auth screens on their own routes (`/login`, `/signup`, `/forgotPassword`, `/verifyEmail`, `/resetPassword`), forms validated with react-hook-form and zod, toasts for confirmations, pt-BR 404 and error pages
 - [ ] Logged-in password change and account deletion
 - [ ] First migration (accounts), run against a real PostgreSQL
 

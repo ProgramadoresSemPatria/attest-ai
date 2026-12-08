@@ -1,7 +1,7 @@
 import { fetchRequestHandler } from "@trpc/server/adapters/fetch";
 
-import { forwardedHeaders } from "@/services/api/config";
-import { appRouter } from "@/services/trpc/routers/_app";
+import { forwardedHeaders } from "@/server/utils/fastapi/config";
+import { appRouter } from "@/server/api/root";
 
 /**
  * The browser's only typed door to FastAPI (ADR 0005). Session cookies ride in with the request
