@@ -127,6 +127,7 @@ apps/web/src/
 - Every AI output goes through a Pydantic schema before use. Invalid output is discarded and requested again; it never becomes a question, score or certificate without validation (BR-007).
 - The challenge's expected solution and hidden tests never appear in an API response, a log or the HTML (BR-002).
 - Every AI call has a timeout, at most 2 retries with growing backoff and the ADR 0001 fallback. Model ids come from configuration, not code: providers retire models.
+- Gemini and Groq are called through their HTTP APIs with `httpx`, the client the API already uses; no provider SDK. Timeouts, retries and logging stay in one place, and nothing new has to install on Python 3.14.
 - Telemetry comes from the browser and can be forged: it steers questions and counts toward the Independence Score with the D-03 weight, but never fails a candidate on its own (BR-005).
 - An issued certificate never changes. A correction is a removal plus a new assessment, never an UPDATE of the scores (BR-008).
 - Auth answers never reveal whether an e-mail has an account: the same response for known and unknown e-mails on sign-up, resend and reset, one error for a wrong password or unknown e-mail, and the "not verified" error only after the right password (BR-011, BR-012).
@@ -152,8 +153,10 @@ Each of these is decided only on the server. A change near one runs its tests an
 | BR-011 verified e-mail, strong password, no account enumeration | `apps/api/src/application/use_cases/auth.py` + `domain/policies/password.py` | `tests/test_account_sign_up.py`, `tests/test_password_policy.py` |
 | BR-012 access token without Redis, rotating refresh token, login limit, origin check, fail closed | `use_cases/auth.py`, `infrastructure/cryptography/access_tokens.py`, `infrastructure/redis/refresh_token_store.py`, `presentation/middleware/origin.py` | `tests/test_login_session.py` |
 | BR-013 single-use reset code, sessions end after reset | `use_cases/auth.py`, `domain/entities/account.py` (`password_changed_at`), `infrastructure/redis/code_store.py` | `tests/test_password_reset.py` |
-| BR-014 one assessment in progress per account, waiting period after not passing | `apps/api/src/application/use_cases/` (start, abandon) + a database constraint | not covered yet |
+| BR-014 one assessment in progress per account, waiting period on the same track after it ends | `apps/api/src/application/use_cases/` (start, abandon) + a database constraint | not covered yet |
 | BR-015 feedback never carries the answer key | `apps/api/src/infrastructure/ai/` (schema) + `apps/api/src/presentation/schemas/` | not covered yet |
+| BR-016 challenge time counted by the server, last draft graded when it ends | `apps/api/src/domain/policies/` (deadline) + `apps/api/src/application/use_cases/` (draft, submission) | not covered yet |
+| BR-017 executions see only the visible data and never report hidden tests | `apps/api/src/application/use_cases/` (execute) + `apps/api/src/presentation/schemas/` | not covered yet |
 
 ## What the checks don't prove
 

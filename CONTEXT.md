@@ -43,20 +43,44 @@ One pass of a candidate through one track, from challenge generation to certific
 _Avoid_: session (clashes with a login session), attempt, exam, test.
 
 **Challenge**:
-The statement and dataset/schema generated for an assessment from a seed (BR-002). Code: `challenge`, id `challenge_id`.
+The scenario, tables and data generated for an assessment, made of **Parts** (BR-002). Stored whole; grading always uses the stored one. Code: `challenge`, id `challenge_id`.
 _Avoid_: question, exercise, problem.
 
+**Part**:
+One task of a challenge, answered by one query, with its own **Visible tests** and **Hidden tests** (BR-002). Code: `part`.
+_Avoid_: question (that is the interview), step, item.
+
+**Visible test** / **Hidden test**:
+A check of a part's query against an expected result computed by the server: on the data the candidate sees, or on other data with the same tables and the part's edge cases, which the candidate never sees (BR-004). Executions report only visible tests.
+_Avoid_: test case, sample, answer key.
+
 **Seed**:
-The value that generates the challenge and lets it be reproduced for audit.
+The value the challenge is generated from, kept with the stored challenge for audit. It does not reproduce the challenge: an AI does not return the same output from the same seed.
 _Avoid_: template.
 
 **Execution**:
-Running the candidate's solution in the isolated environment and getting the test results (BR-003, BR-004). Code: `execution`.
+Running the candidate's query in the isolated environment, before submitting (only the visible data, BR-017) or when grading (BR-004). Code: `execution`, route `/challenge/execute`.
 _Avoid_: compile, run (as a noun).
 
 **Submission**:
-The final solution sent for grading, together with the telemetry. Opens the interview. Code: `submission` (route `/challenge/submit`).
+The final solution sent for grading, together with the telemetry; when the **Challenge time** ends without one, the last **Draft** becomes the submission. Opens the **Break** and then the interview. Code: `submission` (route `/challenge/submit`).
 _Avoid_: delivery, answer (answers belong to the interview).
+
+**Challenge time**:
+The time the candidate has to work on the challenge, counted by the server from when the challenge is shown (BR-016). The countdown on the screen only displays it. Code: `deadline`.
+_Avoid_: timer, duration, exam time.
+
+**Draft**:
+The candidate's code saved on the server while the **Challenge time** runs (BR-016). Code: `draft`.
+_Avoid_: autosave (that is the mechanism), backup, snapshot.
+
+**Break**:
+The rest of up to a few minutes between the **Submission** and the interview, while the server grades and prepares the first question (BR-006). Code: `break_ends_at`.
+_Avoid_: pause, rest, intermission.
+
+**Resume window**:
+How long an interview waits for a candidate who stopped answering before it ends as not passed (BR-006). A dropped connection resumes inside it; it does not run while the AI is down.
+_Avoid_: timeout, grace period (that is the 30 seconds after the **Challenge time**).
 
 **Telemetry**:
 Signals recorded by the browser during the challenge: pastes and the pasted snippets, tab switches and time spent (BR-005). Code: `telemetry`.
@@ -87,7 +111,7 @@ The candidate ending an assessment in progress on their own; it counts as not pa
 _Avoid_: cancel, quit, give up.
 
 **Waiting period**:
-The N days after an assessment that did not pass before a new assessment on the same track opens (BR-014, D-11). Code: `waiting_period`.
+The days after a finished assessment, passed or not, before a new assessment on the same track opens (BR-014, D-11). Code: `waiting_period`.
 _Avoid_: cooldown, lockout, ban.
 
 **Independence Score**:
@@ -122,7 +146,8 @@ _Avoid_: Next cache, CDN cache.
 
 - A **Candidate** has one **Account**, which has many **Login sessions**.
 - An **Assessment** belongs to one **Candidate** and one **Track**, and has one **Challenge**.
-- An **Assessment** has many **Executions**, one **Submission**, one **Interview** with 2 to 3 **Questions**, one **Report** and at most one **Certificate**.
+- A **Challenge** has 2 **Parts**; each **Part** has **Visible tests** and **Hidden tests**.
+- An **Assessment** has one **Challenge time**, a **Draft** that each save replaces, many **Executions**, one **Submission**, one **Interview** with 2 to 3 **Questions**, one **Report** and at most one **Certificate**.
 - A **Certificate** is found by its **Certificate hash** on the **Verification page**.
 
 ## Flagged ambiguities

@@ -32,12 +32,14 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-002: A new challenge for every assessment
 
-- **Rule:** each assessment generates a new challenge from a unique seed: its own scenario, table names and data. The server keeps the seed and the challenge for audit. The expected solution and the hidden tests never leave the server.
-- **Why:** avoid ready-made answer keys; a repeated challenge can be solved with someone else's answer.
+- **Rule:** each assessment generates a new challenge from a unique seed: its own scenario, table names and data. A Data Engineer challenge has 2 parts on the same tables, each answered by one read-only query: the first needs joins and aggregation, the second a window function over data with duplicates, NULLs and ties. Before the challenge is shown, the server runs the expected solution of each part in the isolated environment (BR-003) and computes the expected results itself; a challenge whose expected solution fails or returns nothing is generated again, at most twice, and then the assessment fails without counting as not passed. The server stores the whole challenge, which is what grading uses; the seed is kept with it for audit, since an AI does not return the same challenge from the same seed. The expected solution and the hidden tests never leave the server.
+- **Why:** avoid ready-made answer keys; a repeated challenge can be solved with someone else's answer. Two parts give the interview two different decisions to ask about and fit in the 60 minutes (BR-016), and match the market's shortest tests (2 questions). Computing the expected results on the server keeps a wrong AI answer key from failing a right candidate.
 - **Acceptance criteria:**
   - Two consecutive assessments in the same track get different table names and data.
-  - The generation response carries the statement and the dataset/schema, and no field with the expected solution or the hidden tests.
-  - With the stored seed, the server reproduces the same challenge.
+  - The generation response carries the statement, the schema and the visible data of both parts, and no field with the expected solution, the hidden tests or their expected results.
+  - A generated challenge whose expected solution raises an error is never shown; another one is generated.
+  - When generation fails three times, the candidate sees "try again in a moment", the assessment counts toward no wait (BR-014), and it counts toward the per-IP limit (BR-010).
+  - Grading uses the stored challenge; nothing is generated again after the challenge is shown.
 
 ### BR-003: Candidate code runs only in isolation
 
@@ -50,10 +52,13 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-004: The server decides the execution result
 
-- **Rule:** the server decides whether the solution passes the tests, by running the code it received. Any test result sent by the browser is ignored.
-- **Why:** the certificate is evidence; a result computed in the browser can be forged.
+- **Rule:** the server decides whether the solution passes the tests, by running the code it received. Each part has visible tests, on the data the candidate sees, and hidden tests, on other data with the same tables and the edge cases of that part (NULLs, duplicates, ties), which the candidate never sees. A part passes when its query returns the expected result on every dataset; results are compared by the server, ignoring column names, keeping row order only when the part asks for an order, treating NULL as equal to NULL and allowing a small tolerance on decimals. Any test result sent by the browser is ignored.
+- **Why:** the certificate is evidence; a result computed in the browser can be forged. Hidden data catches a query written to match the visible rows instead of solving the problem.
 - **Acceptance criteria:**
   - A submission with a field "passed: true" and a wrong query is graded as failing the tests.
+  - A query that returns the visible expected rows as literal values passes the visible tests and fails the hidden ones.
+  - The same rows in another order pass a part that asks for no order and fail a part that asks for one.
+  - 10.0 and 10.000001 compare as equal; 10 and 11 do not.
 
 ### BR-005: Telemetry guides the interview and never fails a candidate alone
 
@@ -66,12 +71,15 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-006: Socratic interview of 2 to 3 questions
 
-- **Rule:** after submission, the AI receives the code, the test results and the telemetry and asks 2 to 3 questions about concrete decisions in the candidate's code (e.g. "why ROW_NUMBER() and not RANK() on this line?"). The first question comes back in the submission response; the interview ends after the 3rd answer, or the 2nd if the AI has nothing more to ask. If the primary provider fails, the fallback is used (ADR 0001). If both fail, the assessment stays pending and can be resumed; there is no certificate without an interview.
-- **Why:** the defense is what separates someone who understood the solution from someone who pasted it; without it the certificate does not prove autonomy.
+- **Rule:** after the submission (BR-016), the candidate gets a break of up to 3 minutes before the interview; the code is locked and no question is shown. During the break the server grades the submission and prepares the first question; the candidate can skip the rest of the break once the question is ready. The AI receives the code, the test results and the telemetry and asks 2 to 3 questions about concrete decisions in the candidate's code (e.g. "why ROW_NUMBER() and not RANK() on this line?"); the interview ends after the 3rd answer, or the 2nd if the AI has nothing more to ask. If the connection drops, the candidate resumes at the same question while the resume window (30 minutes without activity, set in configuration) is open; when it closes without an answer, the interview ends and the assessment does not pass. If the primary provider fails, the fallback is used (ADR 0001). If both fail, the assessment stays pending and can be resumed, and the resume window does not run against the candidate; there is no certificate without an interview.
+- **Why:** the defense is what separates someone who understood the solution from someone who pasted it; without it the certificate does not prove autonomy. The break gives the candidate a rest after the timed challenge and hides the AI's latency: the submission answers at once instead of waiting for the first question. The resume window tells a dropped connection from a candidate who left: someone who does not come back has not finished the assessment.
 - **Acceptance criteria:**
+  - The submission answers without waiting for the AI; the first question appears when the break ends, or earlier if the candidate skips the break once the question is ready.
   - Each question cites a snippet or decision from the submitted code, not a generic track question.
   - A 4th answer is refused: the interview is over.
-  - With both AI providers down, the candidate sees "try again in a moment" and no certificate is issued.
+  - A candidate who reconnects within the resume window gets the same question again, not a new one, and the AI is not called again for it.
+  - With no answer before the resume window closes, the assessment ends as not passed, no certificate is issued and the BR-014 wait applies.
+  - With both AI providers down, the candidate sees "try again in a moment", no certificate is issued and the assessment does not end as not passed.
 
 ### BR-007: Multidimensional report and Independence Score
 
@@ -91,6 +99,7 @@ New ids continue from the highest one; a removed requirement keeps its id retire
   - Requesting the certificate of an already certified assessment again returns the same hash, without creating another.
   - Two requests for the same assessment at the same moment produce one certificate.
   - Requesting the certificate of another account's assessment answers "not found" (404), as if it did not exist.
+  - Passing the same track again (BR-014) issues a certificate for the new assessment; the earlier certificate stays valid and unchanged.
   - The QR Code opens that certificate's verification page.
   - An unknown hash shows "certificate not found" (404).
 
@@ -148,14 +157,14 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-014: One assessment in progress per account, and a wait after not passing
 
-- **Rule:** an account has at most one assessment in progress, on any track. An assessment is finished when it passed, did not pass or was abandoned. Once it is finished the candidate can start an assessment on any available track, with one exception: after an assessment that did not pass (abandoned included), a new assessment on that same track opens only N days after it ended; other tracks open at once. N is set in configuration, and its value is D-11. The candidate can abandon an assessment in progress, including one left pending by an AI failure; it ends as not passed and issues no certificate.
-- **Why:** one assessment at a time bounds the AI cost and the limits per candidate and stops a candidate from opening several challenges to keep the easiest. The wait stops a candidate from regenerating the same track until a challenge happens to suit them, and leaves time to study the feedback (BR-015). Abandoning keeps an AI outage from locking an account.
+- **Rule:** an account has at most one assessment in progress, on any track. An assessment is finished when it passed, did not pass or was abandoned; an interview left past its resume window (BR-006) did not pass. Once it is finished the candidate can start an assessment on any other available track at once. A new assessment on the same track opens 30 days after the last one ended, whatever its outcome: after not passing (abandoned or left unfinished included) to try again, after passing only to improve the score (D-11). The wait is set in configuration. The candidate can abandon an assessment in progress, including one left pending by an AI failure; it ends as not passed and issues no certificate.
+- **Why:** one assessment at a time bounds the AI cost and the limits per candidate and stops a candidate from opening several challenges to keep the easiest. The wait stops a candidate from regenerating the same track until a challenge happens to suit them, and leaves time to study the feedback (BR-015). The same wait for every outcome leaves no reason to abandon a hard challenge just to try again sooner. Abandoning keeps an AI outage from locking an account.
 - **Acceptance criteria:**
   - With an assessment in progress, starting another one, on any track, is refused, and the refusal names the assessment in progress.
   - Two start requests sent at the same moment create one assessment.
-  - After passing an assessment, starting one on another available track is allowed at once.
-  - With N set to 7, after not passing Data Engineer: a new Data Engineer assessment on day 6 is refused with the date it opens, on day 7 it is allowed, and another available track is allowed at once.
-  - Abandoning counts as not passing: the same wait applies and no certificate is issued.
+  - After not passing Data Engineer: a new Data Engineer assessment on day 29 is refused with the date it opens, on day 30 it is allowed, and another available track is allowed at once.
+  - After passing Data Engineer: the same 30-day wait applies to a new Data Engineer assessment, and another available track is allowed at once.
+  - Abandoning counts as not passing: the wait applies and no certificate is issued.
   - Abandoning another account's assessment answers "not found" (404).
 
 ### BR-015: Feedback without the answer key
@@ -169,6 +178,30 @@ New ids continue from the highest one; a removed requirement keeps its id retire
   - Requesting another account's feedback answers "not found" (404).
   - The public verification page shows no feedback.
 
+### BR-016: Challenge time and saved work
+
+- **Rule:** the candidate has 60 minutes to work on the challenge, counted by the server from the moment the challenge is shown; the time spent generating it does not count, and closing or reloading the page does not pause it. The interview and the break before it (BR-006) are outside these 60 minutes. While the time runs, the code is saved on the server as a draft with every execution, and from the browser when it changed, at most once every 30 seconds; the browser also keeps a local copy so a reload does not lose it. The candidate can submit at any time before the end. When the time ends, the browser sends the final code, accepted up to 30 seconds after the end; without it, the server grades the last saved draft as the submission. With no draft and no submission, the assessment ends as not passed. Drafts belong to the account that took the assessment, and the number of draft saves per assessment is capped.
+- **Why:** the same time for every candidate keeps results comparable, and only a clock on the server cannot be stopped from the browser. Grading the saved work instead of discarding it keeps a dropped connection or a closed tab from costing the whole assessment. Saving only on change, at most every 30 seconds, keeps the load at one small write per candidate every 30 seconds at most; with the browser open at the end, nothing is lost.
+- **Acceptance criteria:**
+  - Reloading the page shows the remaining time from the server, not a new 60 minutes, and the last saved code.
+  - The time spent generating the challenge does not count toward the 60 minutes.
+  - A submission received more than 30 seconds after the end is refused, and the assessment is graded with the last saved draft.
+  - A candidate who closes the page at minute 40 and does not come back is graded at minute 60 with their last saved draft, and the interview waits for them under BR-006.
+  - With no draft and no submission when the time ends, the assessment ends as not passed and no certificate is issued.
+  - Saving a draft for another account's assessment answers "not found" (404).
+  - A draft save beyond the per-assessment cap is refused with status 429, and the draft already saved stays.
+
+### BR-017: Executing before submitting
+
+- **Rule:** while the challenge time runs, the candidate can execute the query of a part as many times as the BR-010 limit allows, without submitting. An execution runs only on the visible data, in the isolated environment (BR-003), and returns the rows (at most 100), whether the part's visible tests pass, or an execution error; it never runs or reports the hidden tests. Each execution also saves the draft (BR-016) and is recorded, since the number of executions counts toward the Independence Score (BR-007). Hints are not offered in the PoC.
+- **Why:** writing SQL without ever seeing its result is not how anyone works, and the editor would not be a place to work in. Limiting executions to the visible data keeps the hidden tests from being found by trial and error. This is the 6th route of the original description (D-05).
+- **Acceptance criteria:**
+  - An execution returns the rows of the query on the visible data, at most 100, and whether the visible tests of that part pass.
+  - No execution response says anything about the hidden tests.
+  - The 31st execution of the same assessment is refused with status 429 (BR-010).
+  - An execution after the challenge time ended, or after the submission, is refused.
+  - An execution for another account's assessment answers "not found" (404).
+
 ## Release plan
 
 Steps in order. A step starts only when the steps it depends on are `done`.
@@ -177,7 +210,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 |---|---|---|---|
 | 1 | Skeleton: Next.js web and layered FastAPI API with `GET /health` | - | in progress |
 | 1b | Candidate accounts: sign-up with e-mail code, login, logout, password recovery | BR-011, BR-012, BR-013 | in progress |
-| 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014 | todo (needs D-11) |
+| 2 | Data Engineer track: generate challenge, run SQL in isolation, timed challenge with saved drafts, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014, BR-016, BR-017 | todo |
 | 3 | Telemetry and Socratic interview | BR-005, BR-006 | todo (needs D-09) |
 | 4 | Report, Independence Score and feedback | BR-007, BR-015 | todo (needs D-03) |
 | 5 | Certificate, QR Code and verification page | BR-008, BR-009 | todo |
@@ -223,25 +256,31 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Sign-up, login and recovery screens in the web
 - [x] Auth screens on their own routes (`/login`, `/signup`, `/forgotPassword`, `/verifyEmail`, `/resetPassword`), forms validated with react-hook-form and zod, toasts for confirmations, pt-BR 404 and error pages
 - [ ] Logged-in password change and account deletion
-- [ ] First migration (accounts), run against a real PostgreSQL
-
-### Step 2: Data Engineer track
-
-- [ ] Decide D-05 (the 6th route)
-- [ ] Track picker and candidate name screen (BR-001)
-- [ ] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server (BR-002)
-- [ ] Starting an assessment: one in progress per account, the waiting period after not passing, abandoning; enforced by a database constraint, not only by a read before the insert (BR-014, D-11)
-- [ ] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002)
-- [ ] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004)
-- [ ] Monaco Editor on the challenge screen
+- [ ] First migration (accounts, with the candidate's name of ADR 0004), run against a real Postgr- [x] Decide D-05 (the 6th route): executing before submitting (BR-017)
+- [ ] API settings: Gemini and Groq keys and model ids, executor limits, challenge time, break, resume window and wait; key names in `.env.example`
+- [ ] CI runs the API tests (`pytest -q`)
+- [ ] Assessment domain: tracks available, assessment states, start policy, deadline policy and the result comparator, each tested first (BR-001, BR-004, BR-014, BR-016)
+- [ ] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs, and the BR-003 test (read a file, reach a URL, exceed the time); check first that DuckDB installs on Python 3.14 from the hash-locked requirements and passes `pip-audit` (BR-003, ADR 0002)
+- [ ] AI clients for Gemini and Groq, each on when its key and model id are set; fallback to the other when both are on; timeout and retries (ADR 0001)
+- [ ] Migration: assessments, challenges, drafts, executions and submissions, with a partial unique index for one assessment in progress per account (BR-014)
+- [ ] `POST /challenge/generate`: Gemini creates the 2 parts from the seed; the server runs the expected solutions, computes the expected results and stores the challenge; the response has no answer key (BR-002)
+- [ ] Starting an assessment: one in progress per account, the waiting period, abandoning; enforced by a database constraint, not only by a read before the insert (BR-014, D-11)
+- [ ] Challenge time: a 60-minute clock on the server from when the challenge is shown, drafts saved with each execution and on change (at most every 30 s); a job in the API closes expired assessments and grades their last draft, safe with more than one API instance (BR-016)
+- [ ] `POST /challenge/execute`: the query on the visible data, at most 100 rows and the visible tests (BR-017)
+- [ ] `POST /challenge/submit`: runs the visible and hidden tests on the server and answers at once; the interview opens after the break (BR-004, BR-006)
+- [ ] The candidate's current assessment, to reopen the editor after a reload (BR-016)
 - [ ] Per-IP limits on public routes (BR-010)
+- [ ] BFF: a longer timeout on the routes that wait for the AI (generate, interview), D-12
+- [ ] Track picker and candidate name screen (BR-001, ADR 0004)
+- [ ] Monaco Editor on the challenge screen, with the countdown and the execute button
+
+r-IP limits on public routes (BR-010)
 
 ### Step 3: Telemetry and interview
 
 - [ ] D-09: run the LangGraph spike against its acceptance criteria; if it passes, record the decision as an ADR; if not, option 2
 - [ ] Editor telemetry: pastes with the pasted snippet, tab switches and time (BR-005)
-- [ ] AI clients for Gemini and Groq, each on when its key and model id are set; fallback to the other when both are on; timeout and retries (ADR 0001)
-- [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006)
+- [ ] Break of up to 3 minutes after the submission, with the first Socratic question prepared during it; `POST /interview/respond` for the next ones; the 30-minute resume window (BR-006)
 - [ ] Interview screen
 
 ### Step 4: Report
@@ -275,6 +314,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - **Admin panel:** no human operation in the PoC. Comes back when certificates need moderation or support.
 - **Offline-verifiable digital signature and blockchain anchoring:** the hash looked up on the server is enough for the PoC. Comes back after the MVP flow works end to end, as D-10.
 - **Certificate translation:** DeepL is chosen (D-08), but it is built only after the MVP flow works end to end.
+- **Seniority level (junior, mid-level, senior):** dropped from the MVP for lack of time. The assessment is one general test with no level picked by the candidate, and the result is passed or not passed with the BR-007 scores. Comes back after the MVP; the proposal then was a challenge in 3 parts of rising difficulty (weighted 20, 30 and 50), the level being the lower of what the hidden tests and the interview show, with a fixed blueprint per part and a naive wrong solution that must fail its tests to keep the difficulty even.
 
 ### Rejected
 
@@ -308,7 +348,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
   - **Validate before deciding:** create, run and destroy one sandbox and time it; from inside, try to reach the internet and the private network; confirm every value marked "to confirm".
   - **Not in scope now:** voice or video interviews (audio and video storage, transcription with Whisper on Groq, face detection). They collect biometric data, which breaks the LGPD constraint above (name and e-mail only), and need a new BR before they can weigh on hosting.
   - **Sources:** docs.railway.com/sandboxes, railway.com/changelog/2026-06-12-docker-in-sandboxes.md, docs.railway.com/reference/pricing, station.railway.com threads on container runtime security and the Judge0 cgroup failure, developers.cloudflare.com (2026-04-13 containers and sandbox GA, containers pricing, workers pricing, Python FastAPI packages, 2026-06-18 PlanetScale billing), docs.digitalocean.com/products/kubernetes/details/pricing, docs.cloud.google.com/kubernetes-engine/docs/concepts/sandbox-pods, northflank.com/blog/how-to-run-untrusted-code-on-kubernetes.
-- **D-05: The 6th API route.** The original description mentions 6 essential routes and lists 5. Candidates: request a hint (the Independence Score uses the hint history, but no route serves hints) and run without submitting (the candidate tests before the final submission). `GET /health` does not count: it is infrastructure. Owner: product owner, before step 2.
+- **D-05: The 6th API route.** The original description mentions 6 essential routes and lists 5. Candidates: request a hint (the Independence Score uses the hint history, but no route serves hints) and run without submitting (the candidate tests before the final submission). `GET /health` does not count: it is infrastructure. Owner: product owner, before step 2. **Decided 2026-12-08:** run without submitting, as `POST /challenge/execute` on the visible data only (BR-017); hints stay out of the PoC. The draft, abandon and current-assessment routes come on top of the 6, because BR-014 and BR-016 need them.
 - **D-06: How the web calls FastAPI.** Decided 2026-12-08: a Next BFF. The browser calls tRPC at `/api/trpc` and, for what tRPC does not cover, a same-origin proxy at `/api/v1`; only the web server calls FastAPI, forwarding the session cookies; FastAPI stays the only owner of auth; public reads are cached in Redis. The Next rewrite with OpenAPI types was rejected: no typed procedures and no place to renew an expired session before a call fails. See ADR 0005.
 - **D-07: Transactional e-mail provider.** Sign-up and password recovery need e-mail codes. Provisional choice: Resend over its HTTP API, because Railway's Hobby plan blocks outbound SMTP (only the Pro plan allows it), which rules out any SMTP provider there. The swap stays cheap: the API talks to the provider only behind its mailer port. Resend still needs a verified sender domain. The API sends each e-mail in the background with a timeout and at most 2 retries, and never logs the code or the address. Without `RESEND_API_KEY` and `EMAIL_FROM` the API keeps auth off in prod (every auth route answers 503) and, outside prod, prints e-mails to the log. Closes when the sender domain is verified and D-04 (hosting) is decided. Owner: product owner, before publishing the demo.
 - **D-08: Certificate translation.** The recruiter may not read the language the assessment ran in. Owner: product owner, before step 5. **Decided 2026-12-08:** option 1 (DeepL) for free text, with option 3 for fixed labels; built only after the MVP flow works end to end. Languages and the sample comparison below are still to do before building it.
@@ -352,6 +392,12 @@ Steps in order. A step starts only when the steps it depends on are `done`.
   - **Option 3, both:** the signature says who issued it, the anchor says since when it is unchanged.
   - **Constraints for any option:** only the hash leaves the server, never the name, e-mail or scores (LGPD); an anchored hash cannot be deleted, so removing a certificate (BR-009) makes the page answer 404 but the hash stays on the chain, which goes in the privacy policy; a failed anchor never blocks issuing: the certificate is valid by its hash and the anchor stays pending.
   - **Validate before deciding:** anchor one hash with OpenTimestamps, verify it with its client and time the confirmation.
-- **D-11: Wait before a new assessment on a track not passed.** The N days of BR-014. Owner: product owner, before step 2.
-  - **Proposal:** 7 days: long enough to study the feedback (BR-015), short enough not to lose the candidate.
-  - **For the demo:** N is configuration, so the demo environment can use 0 to show the whole flow twice; production uses the decided value.
+- **D-11: Wait before a new assessment on the same track.** The wait of BR-014. Owner: product owner, before step 2. **Decided 2026-12-08:** 30 days after any finished assessment on that track, passed or not (abandoned or left unfinished included); other tracks open at once. After passing, a new assessment on the same track is only for a better score. One wait for every outcome leaves no reason to abandon a hard challenge to try again sooner.
+  - **Market reference:** HackerRank certifications allow a new attempt 30 days after the previous one; CodeSignal's General Coding Assessment allows 2 attempts per 30 days and 3 per 180 days. Both use a fixed question bank; attest.ai generates a new challenge every time (BR-002), so memorizing a past challenge helps less.
+  - **For the demo:** the wait is configuration, so the demo environment can use 0 to show the whole flow twice; production uses 30 days.
+  - **Sources:** hackerrank-community-knowledge-base.help.usepylon.com (Certifications FAQs), support.codesignal.com (cooldown period).
+- **D-12: AI calls that outlast the BFF timeout.** The BFF gives every FastAPI call 10 seconds (F-22 of the 2026-12-08 alignment document); generating a challenge, preparing a question and grading can take longer, and a timeout followed by a retry would call the AI twice. Owner: product owner, before step 2. **Decided 2026-12-08:** option 1.
+  - **Option 1, a longer timeout on those routes only** (about 60 seconds for generation, set in the BFF per route). No new route or state; a retry after a timeout is harmless, because BR-014 refuses a second assessment and names the one in progress, and the web opens that one. The request stays open while the AI answers.
+  - **Option 2, asynchronous with polling:** the route answers at once with the assessment in `GENERATING`, and the web asks for its state until it is ready. Survives any AI latency, but needs a status route, a background task and more states to test.
+  - **Option 3, streaming (SSE):** shows progress, but needs a persistent connection through the BFF and the host (D-04).
+  - **Where the latency is already hidden:** the first interview question is prepared during the break (BR-006), so only generation and the later questions wait on the AI with the candidate looking.
