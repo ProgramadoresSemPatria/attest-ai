@@ -256,6 +256,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Decide D-04 (hosting)
 - [ ] Migration: assessments and certificates, linked to the account
 - [ ] `POST /certificate/generate`: salted SHA-256 hash and QR Code (BR-008, ADR 0004)
+- [x] Certificate hash core (ADR 0004): canonical record v1, sealing and verification of a record, tested against the reference vectors. Issuing, storing, the QR Code and the public verification are not built yet (the other Step 5 tasks), so BR-006, BR-008 and BR-009 are not done
 - [ ] `GET /certificate/{hash}` and the `verify/[certificateId]` page with the public summary (BR-009)
 - [ ] Certificate removal at the candidate's request (BR-009)
 - [ ] Decide D-08 (certificate translation)
