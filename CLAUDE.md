@@ -13,6 +13,7 @@ API, from `apps/api` with the virtualenv active:
 - Lint → `ruff check .`
 - Formatting → `ruff format --check .` (`ruff format .` fixes it)
 - Types (mypy strict) → `mypy src`
+- Layers (ADR 0003) → `lint-imports`
 - Tests → `pytest -q`
 - Known vulnerabilities → `pip-audit -r requirements.txt --require-hashes --disable-pip`
 - After editing dependencies in `pyproject.toml` → regenerate both `requirements*.txt` with the `uv pip compile`

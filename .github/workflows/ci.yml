@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   api:
-    name: api (ruff, mypy)
+    name: api (ruff, mypy, import-linter)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -46,6 +46,9 @@ jobs:
 
       - name: Types (mypy strict)
         run: mypy src
+
+      - name: Layers (import-linter, ADR 0003)
+        run: lint-imports
 
   web:
     name: web (eslint, typecheck)

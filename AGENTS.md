@@ -32,6 +32,7 @@ API, from `apps/api` with the virtualenv active (`.venv\Scripts\activate` on Win
 | Lint | `ruff check .` | yes |
 | Formatting | `ruff format --check .` (`ruff format .` fixes it) | yes |
 | Types (mypy strict) | `mypy src` | yes |
+| Layers (ADR 0003: inward imports; no framework, driver or SDK in `domain` or `application`; contracts in `pyproject.toml`) | `lint-imports` | yes |
 | Tests (SQLite in memory + fakeredis; no service needed) | `pytest -q` | yes |
 | Apply migrations (needs `DATABASE_URL`) | `alembic upgrade head` | |
 | Check the models match the migrations | `alembic check` | when a model changes |
@@ -151,6 +152,8 @@ Each of these is decided only on the server. A change near one runs its tests an
 | BR-011 verified e-mail, strong password, no account enumeration | `apps/api/src/application/use_cases/auth.py` + `domain/policies/password.py` | `tests/test_account_sign_up.py`, `tests/test_password_policy.py` |
 | BR-012 access token without Redis, rotating refresh token, login limit, origin check, fail closed | `use_cases/auth.py`, `infrastructure/cryptography/access_tokens.py`, `infrastructure/redis/refresh_token_store.py`, `presentation/middleware/origin.py` | `tests/test_login_session.py` |
 | BR-013 single-use reset code, sessions end after reset | `use_cases/auth.py`, `domain/entities/account.py` (`password_changed_at`), `infrastructure/redis/code_store.py` | `tests/test_password_reset.py` |
+| BR-014 one assessment in progress per account, waiting period after not passing | `apps/api/src/application/use_cases/` (start, abandon) + a database constraint | not covered yet |
+| BR-015 feedback never carries the answer key | `apps/api/src/infrastructure/ai/` (schema) + `apps/api/src/presentation/schemas/` | not covered yet |
 
 ## What the checks don't prove
 
@@ -162,7 +165,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 - The web has no tests yet: its gate proves only lint, types and build. Nothing checks the BFF against a running API: the refresh-and-retry, the cookie copy, the proxy and the Redis cache were never run.
 - The auth screens (`/login`, `/signup`, `/forgotPassword`, `/verifyEmail`, `/resetPassword`) and the home page were checked by the gate and by a headless-browser run against `pnpm start` with no API (tRPC answers mocked by route interception), never clicked through against a running API.
 - The refresh dedupe is per web instance: two instances refreshing the same token at once end that login (ADR 0005).
-- CI (`.github/workflows/ci.yml`, push and pull request to `main`) runs ruff, mypy, eslint, typecheck, React Doctor, `next build` and the docs gate; web jobs share the `.github/actions/setup-web` composite action. No tests, no `pip-audit`, no `pnpm audit`: run those locally. The React Doctor and `next build` jobs and the composite action were run locally only, not yet on GitHub. `pr-labels.yml` was never run on GitHub either: its scripts were run locally against a fake `gh`.
+- CI (`.github/workflows/ci.yml`, push and pull request to `main`) runs ruff, mypy, import-linter, eslint, typecheck, React Doctor, `next build` and the docs gate; web jobs share the `.github/actions/setup-web` composite action. No tests, no `pip-audit`, no `pnpm audit`: run those locally. The React Doctor and `next build` jobs and the composite action were run locally only, not yet on GitHub. `pr-labels.yml` was never run on GitHub either: its scripts were run locally against a fake `gh`.
 - Once tests exist, Gemini and Groq calls will be mocked: question and score quality can only be checked against the real models.
 - DuckDB isolation needs a test that tries to read a file and reach a URL; without it, a green gate says nothing about BR-003.
 - The Dockerfiles were never built (no Docker on the dev machine) and the deploy was never tested (D-04).
@@ -187,6 +190,6 @@ Each of these is decided only on the server. A change near one runs its tests an
 
 ## Done when
 
-- The API gate (`ruff check .`, `ruff format --check .`, `mypy src`, `pytest -q`, `pip-audit`) and `pnpm check` in `apps/web` pass for the side the change touches.
+- The API gate (`ruff check .`, `ruff format --check .`, `mypy src`, `lint-imports`, `pytest -q`, `pip-audit`) and `pnpm check` in `apps/web` pass for the side the change touches.
 - The PRD (requirements and tasks), `CONTEXT.md` and `docs/adr/` are updated in the same change when a rule, a term or a decision changed.
 - No secret, credential or personal data in code, logs, commits or docs.

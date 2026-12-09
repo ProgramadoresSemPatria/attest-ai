@@ -28,7 +28,7 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 - **Acceptance criteria:**
   - Picking "Data Engineer" yields a SQL challenge and a certificate that says "Data Engineer".
   - A request with a track outside the 3 is refused with a validation error.
-  - A request to change the track of a started assessment is refused; for another track the candidate starts a new assessment.
+  - A request to change the track of a started assessment is refused; for another track the candidate starts a new assessment, under the rules of BR-014.
 
 ### BR-002: A new challenge for every assessment
 
@@ -84,11 +84,13 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-008: Auditable, immutable certificate
 
-- **Rule:** a certificate is issued once per assessment, only after the interview has ended and the report exists. It gets a unique SHA-256 hash (ADR 0004) and a QR Code linking to the public verification page. Once issued it never changes; a tampered certificate is not shown as valid.
+- **Rule:** a certificate is issued once per assessment, only after the interview has ended and the report exists, and belongs to the account that took the assessment: only that account can request it. It is stored when issued and never generated again. It gets a unique SHA-256 hash (ADR 0004) and a QR Code linking to the public verification page. Once issued it never changes; a tampered certificate is not shown as valid.
 - **Why:** the recruiter must trust that the certificate was neither edited nor invented.
 - **Acceptance criteria:**
   - Requesting the certificate of an assessment whose interview is still running is refused.
   - Requesting the certificate of an already certified assessment again returns the same hash, without creating another.
+  - Two requests for the same assessment at the same moment produce one certificate.
+  - Requesting the certificate of another account's assessment answers "not found" (404), as if it did not exist.
   - The QR Code opens that certificate's verification page.
   - An unknown hash shows "certificate not found" (404).
 
@@ -144,6 +146,29 @@ New ids continue from the highest one; a removed requirement keeps its id retire
   - The same code cannot be used twice.
   - The 6th reset request for the same e-mail within an hour is refused with status 429.
 
+### BR-014: One assessment in progress per account, and a wait after not passing
+
+- **Rule:** an account has at most one assessment in progress, on any track. An assessment is finished when it passed, did not pass or was abandoned. Once it is finished the candidate can start an assessment on any available track, with one exception: after an assessment that did not pass (abandoned included), a new assessment on that same track opens only N days after it ended; other tracks open at once. N is set in configuration, and its value is D-11. The candidate can abandon an assessment in progress, including one left pending by an AI failure; it ends as not passed and issues no certificate.
+- **Why:** one assessment at a time bounds the AI cost and the limits per candidate and stops a candidate from opening several challenges to keep the easiest. The wait stops a candidate from regenerating the same track until a challenge happens to suit them, and leaves time to study the feedback (BR-015). Abandoning keeps an AI outage from locking an account.
+- **Acceptance criteria:**
+  - With an assessment in progress, starting another one, on any track, is refused, and the refusal names the assessment in progress.
+  - Two start requests sent at the same moment create one assessment.
+  - After passing an assessment, starting one on another available track is allowed at once.
+  - With N set to 7, after not passing Data Engineer: a new Data Engineer assessment on day 6 is refused with the date it opens, on day 7 it is allowed, and another available track is allowed at once.
+  - Abandoning counts as not passing: the same wait applies and no certificate is issued.
+  - Abandoning another account's assessment answers "not found" (404).
+
+### BR-015: Feedback without the answer key
+
+- **Rule:** when an assessment ends, passed or not, the candidate sees feedback on it: what they did well, what went wrong, what to improve and what to study next, tied to their own code and answers. The feedback never contains the expected solution, the hidden tests, their expected results or a corrected version of the candidate's code. It is written by the AI, validated against a schema before it is shown, and visible only to the account that took the assessment, never on the public page (BR-009).
+- **Why:** a candidate who did not pass needs to know how to improve, but the answer key would help other candidates and turn a new assessment into memorizing answers (BR-002), even with a new challenge every time.
+- **Acceptance criteria:**
+  - After an assessment that did not pass, the candidate sees four parts: strengths, mistakes, improvements and recommendations.
+  - The feedback response carries no expected solution, hidden test, expected result or rewritten query.
+  - AI output for the feedback with a code block or a missing part is discarded and requested again, never shown.
+  - Requesting another account's feedback answers "not found" (404).
+  - The public verification page shows no feedback.
+
 ## Release plan
 
 Steps in order. A step starts only when the steps it depends on are `done`.
@@ -152,9 +177,9 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 |---|---|---|---|
 | 1 | Skeleton: Next.js web and layered FastAPI API with `GET /health` | - | in progress |
 | 1b | Candidate accounts: sign-up with e-mail code, login, logout, password recovery | BR-011, BR-012, BR-013 | in progress |
-| 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010 | todo |
+| 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014 | todo (needs D-11) |
 | 3 | Telemetry and Socratic interview | BR-005, BR-006 | todo (needs D-09) |
-| 4 | Report and Independence Score | BR-007 | todo (needs D-03) |
+| 4 | Report, Independence Score and feedback | BR-007, BR-015 | todo (needs D-03) |
 | 5 | Certificate, QR Code and verification page | BR-008, BR-009 | todo |
 | 6 | AI Engineer and Full Stack tracks | BR-003 | todo (needs D-01) |
 
@@ -205,6 +230,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Decide D-05 (the 6th route)
 - [ ] Track picker and candidate name screen (BR-001)
 - [ ] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server (BR-002)
+- [ ] Starting an assessment: one in progress per account, the waiting period after not passing, abandoning; enforced by a database constraint, not only by a read before the insert (BR-014, D-11)
 - [ ] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002)
 - [ ] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004)
 - [ ] Monaco Editor on the challenge screen
@@ -223,6 +249,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Decide D-03 (weights, Independence Score formula and minimum score)
 - [ ] Structured AI grading, validated before it becomes a score (BR-007)
 - [ ] Results screen with the 3 scores
+- [ ] Feedback after the assessment ends, without the answer key, validated before it is shown (BR-015)
 
 ### Step 5: Certificate
 
@@ -325,3 +352,6 @@ Steps in order. A step starts only when the steps it depends on are `done`.
   - **Option 3, both:** the signature says who issued it, the anchor says since when it is unchanged.
   - **Constraints for any option:** only the hash leaves the server, never the name, e-mail or scores (LGPD); an anchored hash cannot be deleted, so removing a certificate (BR-009) makes the page answer 404 but the hash stays on the chain, which goes in the privacy policy; a failed anchor never blocks issuing: the certificate is valid by its hash and the anchor stays pending.
   - **Validate before deciding:** anchor one hash with OpenTimestamps, verify it with its client and time the confirmation.
+- **D-11: Wait before a new assessment on a track not passed.** The N days of BR-014. Owner: product owner, before step 2.
+  - **Proposal:** 7 days: long enough to study the feedback (BR-015), short enough not to lose the candidate.
+  - **For the demo:** N is configuration, so the demo environment can use 0 to show the whole flow twice; production uses the decided value.

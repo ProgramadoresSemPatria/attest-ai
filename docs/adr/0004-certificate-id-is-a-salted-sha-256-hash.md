@@ -39,7 +39,8 @@ The obvious option, SHA-256 of the content alone (name, track, date, scores), is
 Accepted by the team for the MVP, as decided above.
 
 - **The salt is per certificate,** drawn at issue and stored with the record. There is no global hash salt in the environment; AGENTS.md listed one by mistake and no longer does. A global secret would let whoever leaks it recompute every hash, and adds nothing the per-certificate salt does not.
-- **Issuing twice gives the same certificate:** a second request for the same assessment returns the certificate already issued, with no new salt. A unique constraint on the assessment in the certificates table backs it.
+- **The certificate belongs to the account that took the assessment:** the certificate row references the assessment, which references the account. Only that account can request it; the account comes from the login session, never from the request, and another account's assessment answers 404.
+- **Issued once, stored, never regenerated:** the certificate is written to the database once, at issue. A second request for the same assessment returns that stored certificate (same hash, same salt); nothing is recomputed into a new one. A unique constraint on the assessment in the certificates table backs it, so two requests at the same moment still produce one row.
 - **An authenticity layer comes only after the MVP flow works end to end:** an Ed25519 signature, anchoring the hash on a public blockchain, or both. It is open decision D-10 in the PRD. Until then the pitch claims integrity checked by the site, not proof that survives an insider or the site going offline.
 
 ### Rejected in this amendment
