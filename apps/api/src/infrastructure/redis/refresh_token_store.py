@@ -67,5 +67,5 @@ def _parse(value: str) -> RefreshGrant | None:
         return RefreshGrant(
             account_id=UUID(account_id), session_started_at=from_micros(int(started)), family=family
         )
-    except ValueError, OverflowError:
+    except (ValueError, OverflowError):
         return None

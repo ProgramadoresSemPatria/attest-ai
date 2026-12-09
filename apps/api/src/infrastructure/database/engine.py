@@ -1,6 +1,7 @@
 """PostgreSQL connection settings: the pool and the timeouts live here, not in the wiring."""
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.orm import DeclarativeBase
 
 POOL_SIZE = 5
 MAX_OVERFLOW = 10
@@ -8,6 +9,10 @@ MAX_OVERFLOW = 10
 POOL_TIMEOUT = 5
 CONNECT_TIMEOUT = 5
 COMMAND_TIMEOUT = 10
+
+
+class Base(DeclarativeBase):
+    pass
 
 
 def create_engine(url: str) -> AsyncEngine:
