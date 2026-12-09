@@ -53,13 +53,19 @@ Web, from `apps/web`:
 | Known vulnerabilities | `pnpm audit --prod` | when adding a package |
 | Add a shadcn/ui component (written to `src/components/ui/`; config in `components.json`) | `pnpm dlx shadcn@latest add <name>` | |
 
+Docs, from the repo root (Node 24, nothing to install):
+
+| What | Command | Gate |
+|---|---|---|
+| Docs gate: links and paths exist; every BR, D-NN and ADR cited in docs or code exists; PRD, CONTEXT and ADR sections in the right order (ADRs follow `docs/adr/TEMPLATE.md`); LF, no trailing space. `--quiet` prints only failures | `node scripts/verify-docs.ts` | yes |
+
 Git hooks (lefthook, `lefthook.yml` at the root): pre-commit fixes only the staged files (web `eslint --fix`, API `ruff check --fix` + `ruff format`) and stages the result; pre-push runs `pnpm typecheck` and `mypy src`. The API hooks use `apps/api/.venv` without activating it. Skip once with `LEFTHOOK=0`. Hooks are a convenience: CI is the gate.
 
 ## Layout
 
 The API is layered (ADR 0003). Dependencies point inward only: `presentation` and `infrastructure` depend on `application`, which depends on `domain`; `domain` imports no FastAPI, request schemas, DuckDB or AI SDK.
 
-```
+```text
 apps/api/
 ├── src/
 │   ├── domain/          # pure rules: entities, value_objects, policies (scores, limits), exceptions,
@@ -156,7 +162,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 - The web has no tests yet: its gate proves only lint, types and build. Nothing checks the BFF against a running API: the refresh-and-retry, the cookie copy, the proxy and the Redis cache were never run.
 - The auth screens (`/login`, `/signup`, `/forgotPassword`, `/verifyEmail`, `/resetPassword`) and the home page were checked by the gate and by a headless-browser run against `pnpm start` with no API (tRPC answers mocked by route interception), never clicked through against a running API.
 - The refresh dedupe is per web instance: two instances refreshing the same token at once end that login (ADR 0005).
-- CI (`.github/workflows/ci.yml`, push and pull request to `main`) runs ruff, mypy, eslint, typecheck, React Doctor and `next build`; web jobs share the `.github/actions/setup-web` composite action. No tests, no `pip-audit`, no `pnpm audit`: run those locally. The React Doctor and `next build` jobs and the composite action were run locally only, not yet on GitHub. `pr-labels.yml` was never run on GitHub either: its scripts were run locally against a fake `gh`.
+- CI (`.github/workflows/ci.yml`, push and pull request to `main`) runs ruff, mypy, eslint, typecheck, React Doctor, `next build` and the docs gate; web jobs share the `.github/actions/setup-web` composite action. No tests, no `pip-audit`, no `pnpm audit`: run those locally. The React Doctor and `next build` jobs and the composite action were run locally only, not yet on GitHub. `pr-labels.yml` was never run on GitHub either: its scripts were run locally against a fake `gh`.
 - Once tests exist, Gemini and Groq calls will be mocked: question and score quality can only be checked against the real models.
 - DuckDB isolation needs a test that tries to read a file and reach a URL; without it, a green gate says nothing about BR-003.
 - The Dockerfiles were never built (no Docker on the dev machine) and the deploy was never tested (D-04).

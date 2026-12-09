@@ -95,7 +95,7 @@ The public page where the recruiter checks a certificate (BR-009). Web route `ve
 _Avoid_: validation page, lookup.
 
 **BFF**:
-The Next server between the browser and FastAPI: tRPC procedures and the `/api/v1` proxy, forwarding session cookies (ADR 0005). It owns no auth rule. Code: `apps/web/src/services/`.
+The Next server between the browser and FastAPI: tRPC procedures and the `/api/v1` proxy, forwarding session cookies (ADR 0005). It owns no auth rule. Code: `apps/web/src/server/`.
 _Avoid_: gateway, middleware, backend (that is FastAPI).
 
 **Public read cache**:

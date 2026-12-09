@@ -22,7 +22,7 @@ Sections, in this order, followed only by amendments:
 - **Rejected alternatives:** at least one; why it was tempting, then what rules it out.
 - **Consequences:** what it costs, what it makes harder, and how it fails (loudly or quietly; grants access or denies it; loses data or keeps it).
 
-Create one with `project_docs.py adr <project> --title "<decision>"`; it takes the next number and adds a row to the index below.
+Create one with `project_docs.py adr <project> --title "<decision>"`; it takes the next number and adds a row to the index below. Or copy [TEMPLATE.md](TEMPLATE.md), which is the shape above with a hint in each section; [ADR 0004](0004-certificate-id-is-a-salted-sha-256-hash.md) is a short finished example. `node scripts/verify-docs.ts` (a CI job) fails when an ADR breaks the shape: sections out of order, no rejected alternative, a section other than `## Amendment (...)` after Consequences, an H1 that is not `# ADR NNNN: ...`, a status other than `proposed`, `accepted` or `superseded`, or a row missing from the index.
 
 ## Amendments, not new ADRs
 
