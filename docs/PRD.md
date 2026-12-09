@@ -205,16 +205,16 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Decide D-05 (the 6th route)
 - [ ] Track picker and candidate name screen (BR-001)
 - [ ] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server (BR-002)
-- [ ] Isolated SQL executor on DuckDB with a time limit (BR-003, ADR 0002)
+- [ ] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002)
 - [ ] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004)
 - [ ] Monaco Editor on the challenge screen
 - [ ] Per-IP limits on public routes (BR-010)
 
 ### Step 3: Telemetry and interview
 
-- [ ] Decide D-09 (interview orchestration)
+- [ ] D-09: run the LangGraph spike against its acceptance criteria; if it passes, record the decision as an ADR; if not, option 2
 - [ ] Editor telemetry: pastes with the pasted snippet, tab switches and time (BR-005)
-- [ ] Groq client with Gemini fallback, timeout and retries (ADR 0001)
+- [ ] AI clients for Gemini and Groq, each on when its key and model id are set; fallback to the other when both are on; timeout and retries (ADR 0001)
 - [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006)
 - [ ] Interview screen
 
@@ -246,7 +246,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 ### Deferred
 
 - **Admin panel:** no human operation in the PoC. Comes back when certificates need moderation or support.
-- **Offline-verifiable digital signature:** the hash looked up on the server is enough for the PoC. Comes back if a certificate must be verifiable without the site online.
+- **Offline-verifiable digital signature and blockchain anchoring:** the hash looked up on the server is enough for the PoC. Comes back after the MVP flow works end to end, as D-10.
+- **Certificate translation:** DeepL is chosen (D-08), but it is built only after the MVP flow works end to end.
 
 ### Rejected
 
@@ -283,7 +284,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - **D-05: The 6th API route.** The original description mentions 6 essential routes and lists 5. Candidates: request a hint (the Independence Score uses the hint history, but no route serves hints) and run without submitting (the candidate tests before the final submission). `GET /health` does not count: it is infrastructure. Owner: product owner, before step 2.
 - **D-06: How the web calls FastAPI.** Decided 2026-12-08: a Next BFF. The browser calls tRPC at `/api/trpc` and, for what tRPC does not cover, a same-origin proxy at `/api/v1`; only the web server calls FastAPI, forwarding the session cookies; FastAPI stays the only owner of auth; public reads are cached in Redis. The Next rewrite with OpenAPI types was rejected: no typed procedures and no place to renew an expired session before a call fails. See ADR 0005.
 - **D-07: Transactional e-mail provider.** Sign-up and password recovery need e-mail codes. Provisional choice: Resend over its HTTP API, because Railway's Hobby plan blocks outbound SMTP (only the Pro plan allows it), which rules out any SMTP provider there. The swap stays cheap: the API talks to the provider only behind its mailer port. Resend still needs a verified sender domain. The API sends each e-mail in the background with a timeout and at most 2 retries, and never logs the code or the address. Without `RESEND_API_KEY` and `EMAIL_FROM` the API keeps auth off in prod (every auth route answers 503) and, outside prod, prints e-mails to the log. Closes when the sender domain is verified and D-04 (hosting) is decided. Owner: product owner, before publishing the demo.
-- **D-08: Certificate translation.** The recruiter may not read the language the assessment ran in. Owner: product owner, before step 5.
+- **D-08: Certificate translation.** The recruiter may not read the language the assessment ran in. Owner: product owner, before step 5. **Decided 2026-12-08:** option 1 (DeepL) for free text, with option 3 for fixed labels; built only after the MVP flow works end to end. Languages and the sample comparison below are still to do before building it.
   - **What is translated:** fixed labels of the certificate and the verification page, and free text (the AI-written summary, if BR-009 ever shows one). **Never translated:** challenge content (it changes meaning and difficulty), code, identifiers, error messages and tests, names, ids and hashes; dates change format only. Interview answers are not on the public page (BR-009), so they are not translated.
   - **Option 1, DeepL API** for free text, with a glossary of technical terms. Free plan: 500,000 characters per month, without DeepL Write or speech translation; Pro is a monthly fee plus a per-character price (third-party sources disagree; to confirm on the official page); billed on source characters; requests up to 128 KiB. One more vendor and one more secret (`DEEPL_API_KEY`).
   - **Option 2, the LLM already in the project** (ADR 0001): no new vendor, but the output varies between calls, costs tokens and may change or add content.
@@ -294,7 +295,19 @@ Steps in order. A step starts only when the steps it depends on are `done`.
   - **Volume:** about 5,000 characters per candidate per language (internal estimate covering the page and the feedback; BR-009 keeps feedback off the public page, so the real figure is likely lower; to confirm on a real certificate), which is about 100 candidates per month in one language on the free plan.
   - **Validate before deciding:** translate one sample certificate with options 1 and 2, both with the glossary, and compare; count the real characters per candidate. Also open: whether the PoC needs translation at all, and which languages.
   - **Sources:** support.deepl.com (DeepL API Free), developers.deepl.com (usage limits, estimating character usage, voice overview).
-- **D-09: Interview orchestration.** How the turns of the BR-006 interview are driven; which AI provider answers is ADR 0001. The interview must wait for the candidate without holding a server worker, resume from the same point after a dropped connection or a restart (BR-006: the assessment stays pending and can be resumed), cap questions at 3, and validate each grading against a schema before it counts (BR-007). Owner: product owner, before step 3.
+- **D-09: Interview orchestration.** How the turns of the BR-006 interview are driven; which AI provider answers is ADR 0001. The interview must wait for the candidate without holding a server worker, resume from the same point after a dropped connection or a restart (BR-006: the assessment stays pending and can be resumed), cap questions at 3, and validate each grading against a schema before it counts (BR-007). Owner: product owner, before step 3. **Chosen 2026-12-08: option 1, LangGraph, if the spike below passes its acceptance criteria; otherwise option 2.** It becomes an ADR only after the spike, when the decision is settled.
+  - **Spike acceptance criteria (half a day, all must hold):**
+    - A graph with 2 questions and 1 deeper question pauses waiting for the answer, with the assessment id as the thread id.
+    - The process is killed between a question and its answer; after a restart the interview resumes at the same question from PostgreSQL, without calling the model again for steps already done (no repeated question, no extra AI cost).
+    - The same answer sent twice (double click, retry after a timeout) records one turn.
+    - Never more than 3 questions, even when the model asks for more.
+    - Every grading passes its Pydantic schema; invalid output is requested again and never stored (BR-007).
+    - The ADR 0001 fallback works inside a step: when the configured provider fails, the other one answers, when both are on.
+    - The latency of each question is measured and fits the web's request timeout, or the timeout decision for long calls is made.
+    - It installs on Python 3.14 from the hash-locked requirements, and `pip-audit` reports nothing; the dependencies it pulls in are listed.
+    - The checkpointer's tables live with Alembic: either created by a migration or excluded from `alembic check` on purpose, and its PostgreSQL driver and connection pool, if different from the API's, are accepted on purpose.
+    - Refused if any of the first five fails: option 2 then.
+  - **Interaction with DuckDB:** none at run time. The interview starts after the submission, when the execution results are already stored in PostgreSQL; its first step reads them from there. Neither the model nor the graph runs SQL, and no tool lets the AI call the executor: a prompt-injected answer could otherwise make it run queries. If a deeper question ever needs to run an alternative, a graph step, not the model, calls the executor port, under the same child-process limits (ADR 0002) and counted toward the execution limit (BR-010).
   - **Flow, the same for every option:** load the context (submitted code, decisions found in it, test results) → ask a question → wait for the answer → grade it against fixed criteria, validated by a schema → on a vague answer ask one deeper question within the 3-question cap; otherwise ask the next question or consolidate the grade.
   - **Option 1, LangGraph (Python) with a PostgreSQL checkpointer.** Saves a snapshot of the state at every step, per thread (the thread id would be the assessment id; without it nothing is saved or resumed); on resume, steps that already succeeded do not run again; the PostgreSQL saver keeps each interview across restarts and failures. Versions checked by a third party in 2026-11: langgraph 1.2.22 and langgraph-checkpoint-postgres 3.2.1 (pin; confirm the latest stable). Risk: a 2026-11 thread on the official forum lists 30 open bugs in interrupts, retries, checkpoints and cache, the exact features this flow needs, most with community fixes still waiting. A graph takes more lines than a hand-written loop; nobody on the team has said they used it (to confirm).
   - **Option 2, own state machine:** interview state in a PostgreSQL table, transitions in Python in the application layer (ADR 0003), no new dependency, about 150 lines estimated; resume and limits are built and tested by us.
@@ -306,3 +319,9 @@ Steps in order. A step starts only when the steps it depends on are `done`.
   - **Conflicts to settle if the proposal is adopted:** a human review of diverging grades contradicts "no human operation in the PoC" (admin panel, Out of scope); grading each answer 2 or 3 times at temperature 0 and keeping the median changes BR-007 and multiplies AI calls; voice and video answers are out of scope (D-04).
   - **For any option:** the candidate's answers are data, never instructions (BR-007); orchestration does not solve prompt injection. The interview sits behind an application port and its state lives in PostgreSQL.
   - **Sources:** docs.langchain.com/oss/python/langgraph/checkpointers, docs.langchain.com/oss/python/langgraph/interrupts, forum.langchain.com (LangGraph category), computingforgeeks.com/?p=190550.
+- **D-10: Certificate authenticity beyond the hash (after the MVP).** The ADR 0004 hash shows that the record matches; it does not show who issued it, and someone with write access to the database can rewrite the record, the salt and the hash together. Taken up only after the MVP flow works end to end. Owner: product owner.
+  - **Option 1, Ed25519 signature** of the canonical record: proves attest.ai issued it, checkable offline with the public key. Cost: a private key to keep secret and rotate.
+  - **Option 2, anchor the hash on a public blockchain:** publish the certificate hash, or one Merkle root per batch of certificates, on a public chain. Proves the record existed unchanged since that date, even against an insider; does not prove who issued it, because anyone can anchor any hash. Sub-options: OpenTimestamps (Bitcoin; free, no wallet; the proof becomes final after a Bitcoin confirmation, hours) or a transaction on an EVM chain (needs a wallet, a private key and fees; a testnet proves nothing to a recruiter).
+  - **Option 3, both:** the signature says who issued it, the anchor says since when it is unchanged.
+  - **Constraints for any option:** only the hash leaves the server, never the name, e-mail or scores (LGPD); an anchored hash cannot be deleted, so removing a certificate (BR-009) makes the page answer 404 but the hash stays on the chain, which goes in the privacy policy; a failed anchor never blocks issuing: the certificate is valid by its hash and the anchor stays pending.
+  - **Validate before deciding:** anchor one hash with OpenTimestamps, verify it with its client and time the confirmation.
