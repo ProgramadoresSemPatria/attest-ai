@@ -35,7 +35,7 @@ The 6-digit, single-use codes sent by e-mail to confirm the e-mail (BR-011) or s
 _Avoid_: token, OTP, PIN.
 
 **Track**:
-The area assessed: Data Engineer, AI Engineer or Full Stack Engineer (BR-001). Code: `track`.
+The area assessed: Data Engineer, AI Engineer or Full Stack Engineer (BR-001). Code: `track`; the enum `Track`, whose values are part of the canonical record and never change while its format exists (ADR 0004).
 _Avoid_: course, area, stack, module.
 
 **Assessment**:
@@ -96,10 +96,10 @@ _Avoid_: autonomy score, cheat score.
 
 **Certificate**:
 The immutable record issued at the end of a passed assessment (BR-008). Code: `certificate`.
-_Avoid_: diploma, badge, seal.
+_Avoid_: diploma, badge, seal. "Seal" never names the certificate; in the code, `seal` is only the operation that computes a certificate hash (see Certificate hash).
 
 **Certificate hash**:
-The certificate's public id, used in the link and the QR Code (ADR 0004). Code: `certificate_hash`.
+The certificate's public id, used in the link and the QR Code (ADR 0004). Sealing a canonical record computes it; verification recomputes it. Code: `certificate_hash`; the operations `CertificateHasher.seal` and `CertificateHasher.matches`.
 _Avoid_: code, token, key.
 
 **Canonical record**:
