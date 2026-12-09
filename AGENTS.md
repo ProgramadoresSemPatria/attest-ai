@@ -144,7 +144,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 |---|---|---|
 | BR-002 expected solution never leaves the server | `apps/api/src/presentation/schemas/` (response without the field) | not covered yet |
 | BR-003 isolated SQL, no files or network | `apps/api/src/infrastructure/execution/` | not covered yet |
-| BR-004 test results computed on the server | `apps/api/src/application/use_cases/` (submission) | not covered yet |
+| BR-004 test results computed on the server | `apps/api/src/application/use_cases/` (submission) + `domain/policies/result_comparator.py` | `tests/test_result_comparator.py` (comparison only; no submission yet) |
 | BR-006 no certificate without a finished interview | `apps/api/src/domain/policies/` | not covered yet |
 | BR-007 scores only from validated AI output | `apps/api/src/infrastructure/ai/` + `domain/policies/` | not covered yet |
 | BR-008 certificate unique and immutable | `apps/api/src/application/use_cases/` (certify) + unique constraint in the database | not covered yet |
@@ -153,14 +153,14 @@ Each of these is decided only on the server. A change near one runs its tests an
 | BR-011 verified e-mail, strong password, no account enumeration | `apps/api/src/application/use_cases/auth.py` + `domain/policies/password.py` | `tests/test_account_sign_up.py`, `tests/test_password_policy.py` |
 | BR-012 access token without Redis, rotating refresh token, login limit, origin check, fail closed | `use_cases/auth.py`, `infrastructure/cryptography/access_tokens.py`, `infrastructure/redis/refresh_token_store.py`, `presentation/middleware/origin.py` | `tests/test_login_session.py` |
 | BR-013 single-use reset code, sessions end after reset | `use_cases/auth.py`, `domain/entities/account.py` (`password_changed_at`), `infrastructure/redis/code_store.py` | `tests/test_password_reset.py` |
-| BR-014 one assessment in progress per account, waiting period on the same track after it ends | `apps/api/src/application/use_cases/` (start, abandon) + a database constraint | not covered yet |
+| BR-014 one assessment in progress per account, waiting period on the same track after it ends | `apps/api/src/application/use_cases/` (start, abandon) + `domain/policies/assessment_start.py` + a database constraint | `tests/test_assessment_start.py` (policy only; no constraint or route yet) |
 | BR-015 feedback never carries the answer key | `apps/api/src/infrastructure/ai/` (schema) + `apps/api/src/presentation/schemas/` | not covered yet |
-| BR-016 challenge time counted by the server, last draft graded when it ends | `apps/api/src/domain/policies/` (deadline) + `apps/api/src/application/use_cases/` (draft, submission) | not covered yet |
+| BR-016 challenge time counted by the server, last draft graded when it ends | `apps/api/src/domain/policies/challenge_deadline.py` + `apps/api/src/application/use_cases/` (draft, submission) | `tests/test_challenge_deadline.py` (clock only; no draft, job or route yet) |
 | BR-017 executions see only the visible data and never report hidden tests | `apps/api/src/application/use_cases/` (execute) + `apps/api/src/presentation/schemas/` | not covered yet |
 
 ## What the checks don't prove
 
-- The API has `GET /health` and the auth routes under `/api/v1/auth`; tests cover BR-011 to BR-013 and nothing of the assessment BRs yet.
+- The API has `GET /health` and the auth routes under `/api/v1/auth`; tests cover BR-011 to BR-013 and, of the assessment BRs, only the pure domain rules of BR-001, BR-004, BR-014 and BR-016 (no route, database or job yet).
 - Tests run on SQLite and fakeredis, not PostgreSQL and Redis. There is no migration yet: tests create the tables from the models, so nothing checks the schema a real database would get. The flow was run once by hand against a local Redis (Memurai) with SQLite.
 - Resend was never called for real (no key or verified sender domain yet); tests use a fake mailer. Prod auth answers 503 until `RESEND_API_KEY` and `EMAIL_FROM` are set; outside prod, without them, e-mails (codes included) are printed to the log.
 - The client IP is the TCP peer. Behind a proxy (Railway, Vercel), the per-IP sign-up limit sees the proxy's IP until uvicorn is started with `--proxy-headers` and the proxy's address in `--forwarded-allow-ips`.

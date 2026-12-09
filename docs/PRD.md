@@ -264,7 +264,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Decide D-05 (the 6th route): executing before submitting (BR-017)
 - [x] API settings: Gemini and Groq keys and model ids, executor limits, challenge time, break, resume window and wait; key names in `.env.example`
 - [x] CI runs the API tests (`pytest -q`)
-- [ ] Assessment domain: tracks available, assessment states, start policy, deadline policy and the result comparator, each tested first (BR-001, BR-004, BR-014, BR-016)
+- [x] Assessment domain: tracks available, assessment states, start policy, deadline policy and the result comparator, each tested first (BR-001, BR-004, BR-014, BR-016)
 - [ ] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs, and the BR-003 test (read a file, reach a URL, exceed the time); check first that DuckDB installs on Python 3.14 from the hash-locked requirements and passes `pip-audit` (BR-003, ADR 0002)
 - [ ] AI clients for Gemini and Groq, each on when its key and model id are set; fallback to the other when both are on; timeout and retries (ADR 0001)
 - [ ] Migration: assessments, challenges, drafts, executions and submissions, with a partial unique index for one assessment in progress per account (BR-014)
@@ -278,8 +278,6 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] BFF: a longer timeout on the routes that wait for the AI (generate, interview), D-12
 - [ ] Track picker and candidate name screen (BR-001, ADR 0004)
 - [ ] Monaco Editor on the challenge screen, with the countdown and the execute button
-
-r-IP limits on public routes (BR-010)
 
 ### Step 3: Telemetry and interview
 
