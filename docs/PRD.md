@@ -266,7 +266,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] CI runs the API tests (`pytest -q`)
 - [x] Assessment domain: tracks available, assessment states, start policy, deadline policy and the result comparator, each tested first (BR-001, BR-004, BR-014, BR-016)
 - [x] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs, and the BR-003 test (read a file, reach a URL, exceed the time); check first that DuckDB installs on Python 3.14 from the hash-locked requirements and passes `pip-audit` (BR-003, ADR 0002)
-- [ ] AI clients for Gemini and Groq, each on when its key and model id are set; fallback to the other when both are on; timeout and retries (ADR 0001)
+- [x] AI clients for Gemini and Groq, each on when its key and model id are set; fallback to the other when both are on; timeout and retries (ADR 0001)
 - [ ] Migration: assessments, challenges, drafts, executions and submissions, with a partial unique index for one assessment in progress per account (BR-014)
 - [ ] `POST /challenge/generate`: Gemini creates the 2 parts from the seed; the server runs the expected solutions, computes the expected results and stores the challenge; the response has no answer key (BR-002)
 - [ ] Starting an assessment: one in progress per account, the waiting period, abandoning; enforced by a database constraint, not only by a read before the insert (BR-014, D-11)
