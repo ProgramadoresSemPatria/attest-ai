@@ -1,6 +1,6 @@
 # Checks every push and pull request to main. API, web and docs run as parallel jobs; each step is one check, so the
 # Actions page shows which one failed. No secrets and no .env.
-# Not here yet: API and web tests, pip-audit and pnpm audit (see the PRD Tasks).
+# Not here yet: web tests, pip-audit and pnpm audit (see the PRD Tasks).
 name: ci
 
 on:
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   api:
-    name: api (ruff, mypy, import-linter)
+    name: api (ruff, mypy, import-linter, pytest)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -49,6 +49,10 @@ jobs:
 
       - name: Layers (import-linter, ADR 0003)
         run: lint-imports
+
+      # SQLite in memory + fakeredis: no service and no secret needed.
+      - name: Tests (pytest)
+        run: pytest -q
 
   web:
     name: web (eslint, typecheck)

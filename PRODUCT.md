@@ -37,7 +37,7 @@ The certificate attests understanding, not attendance or a fixed-answer score: e
 - Only Data Engineer (SQL) is enabled in the PoC; AI Engineer and Full Stack stay off until the sandbox exists (D-01).
 - Personal data is limited to name and e-mail (LGPD). The public page never shows code, telemetry or the interview.
 - Use the CONTEXT.md words in copy: candidate, assessment, track, challenge, execution, submission, interview, report, certificate, Independence Score, verification code / reset code. Avoid "user", "exam", "test" (for the assessment), "OTP", "token" (for codes), "anti-cheat", "proctoring".
-- Open: e-mail provider (D-07), hosting (D-04), score formula and minimum score (D-03).
+- Open: hosting (D-04), score formula and minimum score (D-03). Decided: e-mail goes through Resend (D-07).
 
 ## Brand Commitments
 

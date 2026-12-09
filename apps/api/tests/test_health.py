@@ -10,6 +10,8 @@ PROD = {
     "database_url": "postgresql+asyncpg://u:p@localhost/db",
     "redis_url": "redis://localhost:6379/0",
     "secret_key": "x" * 32,
+    "gemini_api_key": "g-key",
+    "gemini_model": "gemini-model-id",
 }
 
 
