@@ -1,14 +1,14 @@
 # Labels every pull request to main with a type (from the Conventional Commits prefix of the title) and a size
 # (lines added + removed, lockfiles excluded), and warns when the title is not Conventional Commits.
 #
-# pull_request_target, so PRs from forks get a token that can write labels. Safe only because nothing here checks
-# out or runs the PR's code: the title is read through env, and the diff through the API. Never add a checkout of
-# the PR head to this file. Side effect: GitHub runs this file as it is on main, so a change to it takes effect
-# only after merge.
+# pull_request, not pull_request_target: GitHub blocks pull_request_target on public repositories by default, and
+# PRs here come from branches of this repository, whose token can write labels. A PR from a fork gets a read-only
+# token, so labelling it fails; if forks are ever accepted, split this into pull_request + workflow_run. Nothing
+# here checks out or runs the PR's code: the title is read through env, and the diff through the API.
 name: pr-labels
 
 on:
-  pull_request_target:
+  pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, edited]
 
