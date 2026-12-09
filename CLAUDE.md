@@ -13,6 +13,7 @@ API, from `apps/api` with the virtualenv active:
 - Lint → `ruff check .`
 - Formatting → `ruff format --check .` (`ruff format .` fixes it)
 - Types (mypy strict) → `mypy src`
+- Layers (ADR 0003) → `lint-imports`
 - Tests → `pytest -q`
 - Known vulnerabilities → `pip-audit -r requirements.txt --require-hashes --disable-pip`
 - After editing dependencies in `pyproject.toml` → regenerate both `requirements*.txt` with the `uv pip compile`
@@ -27,6 +28,10 @@ Web, from `apps/web`:
 - All four at once → `pnpm check`. Run it after any change in `apps/web` and report its output.
 - After adding a package → `pnpm audit --prod`.
 - When an API route or schema the web consumes changed → run both gates.
+
+Docs, from the repo root:
+
+- After any change to a `.md`, a BR, D-NN or ADR id, or a file path a doc cites → `node scripts/verify-docs.ts`.
 
 A green gate does not cover: the assessment BRs (only BR-011 to BR-013 have tests), PostgreSQL and real Redis (tests use SQLite and fakeredis), the e-mail provider (Resend, D-07, never called for real), the real Gemini and Groq models, DuckDB isolation
 (until its BR-003 test exists), the Dockerfiles (never built) and the deploy. Say which of these your change

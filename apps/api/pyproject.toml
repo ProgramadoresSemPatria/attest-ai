@@ -18,6 +18,7 @@ dependencies = [
 dev = [
     "aiosqlite",
     "fakeredis",
+    "import-linter",
     "mypy",
     "pip-audit",
     "pytest",
@@ -48,3 +49,32 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+# `lint-imports` (a gate): the ADR 0003 layers, checked on every import. main.py is the composition root and
+# config.py is read by any layer, so neither is in a layer.
+[tool.importlinter]
+root_package = "src"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Layers point inward: presentation and infrastructure, then application, then domain (ADR 0003)"
+type = "layers"
+containers = ["src"]
+layers = [
+    "presentation | infrastructure",
+    "application",
+    "domain",
+]
+
+# A provider SDK added later (DuckDB, Gemini, Groq, LangGraph) goes in this list in the same change.
+[[tool.importlinter.contracts]]
+name = "Domain and application import no web framework, database driver, token or hashing library (ADR 0003)"
+type = "forbidden"
+source_modules = ["src.domain", "src.application"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "redis", "httpx", "jwt", "bcrypt"]
+
+[[tool.importlinter.contracts]]
+name = "utils imports no layer (AGENTS.md: standard-library helpers any layer may import)"
+type = "forbidden"
+source_modules = ["src.utils"]
+forbidden_modules = ["src.domain", "src.application", "src.infrastructure", "src.presentation", "src.config"]

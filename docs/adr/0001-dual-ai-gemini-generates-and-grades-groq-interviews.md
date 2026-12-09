@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-07
 type: software
 ---
@@ -36,3 +36,25 @@ The obvious option, one provider for everything, forces a choice between structu
 - Gemini is a single point of failure for generation and grading: if it is down, there is no new challenge and no report. It fails loudly and closed: the assessment stays pending and no certificate is issued (BR-006).
 - Questions from the fallback may differ in style; grading does not depend on which model asked.
 - Providers retire models; since ids live in configuration, a swap is one environment variable, but it must be noticed (an unknown-model error shows in the logs).
+
+## Amendment (2026-12-08: Gemini, Groq or both, by configuration)
+
+Accepted by the team, with this change: the PoC must run with whichever provider has a key and quota, so the pair is no longer required.
+
+- A provider is on when its key and model id are set in configuration (`apps/api/src/config.py`; neither exists yet). A deployment runs with Gemini only, Groq only, or both.
+- **One provider:** it generates the challenge, grades and runs the interview. There is no fallback.
+- **Both:** the split in the Decision above holds (Gemini generates and grades, Groq interviews), and each one is the other's fallback, now also for generation and grading.
+- **None:** the API refuses to boot in prod, like the other required settings.
+- Prompts and output schemas do not depend on the provider: every answer passes the same Pydantic schema before use (BR-007), whichever model wrote it.
+- This reverses the rejection of "One provider without fallback" above: it is allowed as a configuration, with the cost below.
+
+### Rejected in this amendment
+
+- **Requiring both providers.** Keeps the fallback always on, but blocks every demo until two accounts with quota exist, and one missing key stops the whole flow.
+- **A model router (one API in front of many models).** One key and many fallbacks, but a new vendor, and candidate code and answers would pass through one more third party.
+
+### Consequences of the amendment
+
+- With one provider, it is a single point of failure for everything: an outage or a spent quota leaves the assessment pending and issues no certificate (fail closed, BR-006). Loud: the AI calls fail in the logs.
+- Groq only means Llama also generates the challenge and the grading as structured output, which this ADR first gave to Gemini for reliability. Check it against the schemas with the real model before the demo; invalid output is discarded and requested again, so it fails slow, not wrong.
+- Tests mock the AI port and must cover the three configurations: Gemini only, Groq only, both with the fallback.

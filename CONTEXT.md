@@ -78,6 +78,18 @@ _Avoid_: help, tip, clue.
 The technical competence, reasoning and Independence Score of an assessment (BR-007). Code: `report`.
 _Avoid_: result (a result belongs to an execution), scorecard.
 
+**Feedback**:
+What the candidate did well, what went wrong, what to improve and what to study next, shown to them when an assessment ends (BR-015). Never contains the expected solution or the hidden tests. Code: `feedback`.
+_Avoid_: correction, answer key, review (an answer key is exactly what it must not be).
+
+**Abandon**:
+The candidate ending an assessment in progress on their own; it counts as not passed (BR-014). Code: `abandon`, status `abandoned`.
+_Avoid_: cancel, quit, give up.
+
+**Waiting period**:
+The N days after an assessment that did not pass before a new assessment on the same track opens (BR-014, D-11). Code: `waiting_period`.
+_Avoid_: cooldown, lockout, ban.
+
 **Independence Score**:
 The candidate's autonomy score, computed by the server (BR-007, formula in D-03). Code: `independence_score`.
 _Avoid_: autonomy score, cheat score.
@@ -95,7 +107,7 @@ The public page where the recruiter checks a certificate (BR-009). Web route `ve
 _Avoid_: validation page, lookup.
 
 **BFF**:
-The Next server between the browser and FastAPI: tRPC procedures and the `/api/v1` proxy, forwarding session cookies (ADR 0005). It owns no auth rule. Code: `apps/web/src/services/`.
+The Next server between the browser and FastAPI: tRPC procedures and the `/api/v1` proxy, forwarding session cookies (ADR 0005). It owns no auth rule. Code: `apps/web/src/server/`.
 _Avoid_: gateway, middleware, backend (that is FastAPI).
 
 **Public read cache**:

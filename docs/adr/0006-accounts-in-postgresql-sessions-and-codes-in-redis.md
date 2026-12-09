@@ -4,7 +4,7 @@ date: 2026-12-08
 type: software
 ---
 
-# ADR 6: Accounts in PostgreSQL, sessions and codes in Redis
+# ADR 0006: Accounts in PostgreSQL, sessions and codes in Redis
 
 ## Context
 
@@ -37,7 +37,7 @@ The obvious login for an API is a JWT access token plus a refresh token. It fail
 - Each logged-in request costs one Redis read; account data costs a PostgreSQL read.
 - Tests run on SQLite and fakeredis: PostgreSQL-only behaviour (case, constraint names) is covered only by `alembic upgrade head` on a real PostgreSQL, not by the test suite.
 
-## Amendment (2026-12-08): JWT access token plus rotating refresh token
+## Amendment (2026-12-08: JWT access token plus rotating refresh token)
 
 The web is a BFF in front of this API, so the JWT pattern rejected above comes back, sized so that a Redis outage does not log everyone out.
 

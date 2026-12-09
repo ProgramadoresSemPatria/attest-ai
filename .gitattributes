@@ -1,0 +1,3 @@
+# The docs gate (scripts/verify-docs.ts) requires LF; without this, core.autocrlf=true checks Markdown out as CRLF
+# on Windows and the gate fails locally while passing in CI.
+*.md text eol=lf

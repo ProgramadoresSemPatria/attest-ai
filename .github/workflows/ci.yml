@@ -1,4 +1,4 @@
-# Checks every push and pull request to main. API and web run as parallel jobs; each step is one check, so the
+# Checks every push and pull request to main. API, web and docs run as parallel jobs; each step is one check, so the
 # Actions page shows which one failed. No secrets and no .env.
 # Not here yet: API and web tests, pip-audit and pnpm audit (see the PRD Tasks).
 name: ci
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   api:
-    name: api (ruff, mypy)
+    name: api (ruff, mypy, import-linter)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -46,6 +46,9 @@ jobs:
 
       - name: Types (mypy strict)
         run: mypy src
+
+      - name: Layers (import-linter, ADR 0003)
+        run: lint-imports
 
   web:
     name: web (eslint, typecheck)
@@ -110,3 +113,19 @@ jobs:
 
       - name: Build (next build)
         run: pnpm build
+
+  # Docs gate (scripts/verify-docs.ts): links, paths, BR/D-NN/ADR ids and section shapes. Node built-ins only, so
+  # nothing is installed.
+  docs:
+    name: docs (verify-docs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24 # same as the web jobs
+
+      - name: Docs (verify-docs)
+        run: node scripts/verify-docs.ts
