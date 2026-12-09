@@ -143,7 +143,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 | Rule | Enforced in | Covered by |
 |---|---|---|
 | BR-002 expected solution never leaves the server | `apps/api/src/presentation/schemas/` (response without the field) | not covered yet |
-| BR-003 isolated SQL, no files or network | `apps/api/src/infrastructure/execution/` | not covered yet |
+| BR-003 isolated SQL, no files or network | `apps/api/src/infrastructure/execution/` | `tests/test_sql_executor.py` |
 | BR-004 test results computed on the server | `apps/api/src/application/use_cases/` (submission) + `domain/policies/result_comparator.py` | `tests/test_result_comparator.py` (comparison only; no submission yet) |
 | BR-006 no certificate without a finished interview | `apps/api/src/domain/policies/` | not covered yet |
 | BR-007 scores only from validated AI output | `apps/api/src/infrastructure/ai/` + `domain/policies/` | not covered yet |
@@ -170,7 +170,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 - The refresh dedupe is per web instance: two instances refreshing the same token at once end that login (ADR 0005).
 - CI (`.github/workflows/ci.yml`, push and pull request to `main`) runs ruff, mypy, import-linter, the API tests, eslint, typecheck, React Doctor, `next build` and the docs gate; web jobs share the `.github/actions/setup-web` composite action. No web tests, no `pip-audit`, no `pnpm audit`: run those locally. The API test step was run locally only, not yet on GitHub. The React Doctor and `next build` jobs and the composite action were run locally only, not yet on GitHub. `pr-labels.yml` was never run on GitHub either: its scripts were run locally against a fake `gh`. It runs on `pull_request` (GitHub blocks `pull_request_target` on public repositories by default), so it labels only PRs from branches of this repository; a PR from a fork gets a read-only token and its label job fails.
 - Once tests exist, Gemini and Groq calls will be mocked: question and score quality can only be checked against the real models.
-- DuckDB isolation needs a test that tries to read a file and reach a URL; without it, a green gate says nothing about BR-003.
+- DuckDB isolation is tested (file, URL, `ATTACH`, `COPY`, `INSTALL`, unlocking a limit, the time limit, an empty environment). Not proven: the memory cap is DuckDB's own `memory_limit`, not an OS limit; the CPU limit (`RLIMIT_CPU`) applies only on Linux and no test checks it; no route uses the executor yet.
 - The Dockerfiles were never built (no Docker on the dev machine) and the deploy was never tested (D-04).
 
 ## How to work
