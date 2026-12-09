@@ -44,5 +44,5 @@ class JwtAccessTokens:
             if claims["typ"] != _TYPE or type(started) is not int:
                 return None
             return AccessClaims(account_id=UUID(claims["sub"]), session_started_at=from_micros(started))
-        except (jwt.InvalidTokenError, ValueError, OverflowError):
+        except jwt.InvalidTokenError, ValueError, OverflowError:
             return None
