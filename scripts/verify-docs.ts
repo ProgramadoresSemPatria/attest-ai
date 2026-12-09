@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -292,11 +293,15 @@ function checkPaths(doc: Doc): void {
       if (/\s/.test(span) || /[<{*]|\.\.\./.test(span)) continue;
       if (span !== "lefthook.yml" && !PATH_PREFIXES.some((p) => span.startsWith(p))) continue;
       const path = span.replace(/\/$/, "");
-      // Env files are never committed (AGENTS.md), so they exist only on a developer machine.
-      if (/(^|\/)\.env(\.local)?$/.test(path)) continue;
-      if (!existsSync(join(ROOT, path))) fail(doc.rel, l.n, id, `path does not exist: ${span}`);
+      if (!existsSync(join(ROOT, path)) && !isGitIgnored(path)) fail(doc.rel, l.n, id, `path does not exist: ${span}`);
     }
   }
+}
+
+function isGitIgnored(path: string): boolean {
+  return [path, `${path}/`].some(
+    (p) => spawnSync("git", ["check-ignore", "-q", "--", p], { cwd: ROOT }).status === 0,
+  );
 }
 
 function checkRootDocs(): void {
