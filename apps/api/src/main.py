@@ -21,6 +21,7 @@ from src.infrastructure.redis.refresh_token_store import RedisRefreshTokenStore
 from src.presentation.api.errors import register_error_handlers
 from src.presentation.api.v1.router import router as v1_router
 from src.presentation.middleware.origin import origin_guard
+from src.presentation.middleware.unhandled_errors import UnhandledErrors
 
 Closer = Callable[[], Awaitable[None]]
 
@@ -84,6 +85,8 @@ def create_app(settings: Settings | None = None, *, auth: AuthUseCases | None = 
     app.state.auth = auth
     register_error_handlers(app)
     app.middleware("http")(origin_guard(settings.allowed_origins))
+    # Added last, so it wraps every other middleware: no exception reaches the server's own logging.
+    app.add_middleware(UnhandledErrors)
     app.include_router(v1_router)
 
     @app.get("/health", tags=["health"], summary="Liveness")
