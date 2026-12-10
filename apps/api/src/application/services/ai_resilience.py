@@ -17,10 +17,21 @@ FAILURE_WINDOW_COOLDOWNS = 3
 logger = logging.getLogger(__name__)
 
 
+def budget_key(provider: str) -> str:
+    """The attempt-counter key of a provider's per-minute budget."""
+    return f"ai_budget:{provider}"
+
+
+def failures_key(provider: str) -> str:
+    """The attempt-counter key of a provider's availability failures."""
+    return f"ai_failures:{provider}"
+
+
 @dataclass(frozen=True, slots=True)
 class AiLimits:
     failure_threshold: int
     cooldown_seconds: int
+    max_open_seconds: int
     calls_per_minute: int
     calls_per_assessment: int
 
@@ -72,12 +83,12 @@ class GuardedModel:
 
     @property
     def _failures_key(self) -> str:
-        return f"ai_failures:{self._provider}"
+        return failures_key(self._provider)
 
     async def _admit(self) -> None:
         if await self._circuit.is_open(self._provider):
             raise AiUnavailable(self._provider)
-        calls = await self._counter.increment(f"ai_budget:{self._provider}", BUDGET_WINDOW_SECONDS)
+        calls = await self._counter.increment(budget_key(self._provider), BUDGET_WINDOW_SECONDS)
         if calls > self._limits.calls_per_minute:
             raise AiRateLimited(self._provider)
         if self._assessment_id is not None:
@@ -95,7 +106,11 @@ class GuardedModel:
                 self._failures_key, FAILURE_WINDOW_COOLDOWNS * self._limits.cooldown_seconds
             )
             if failures >= self._limits.failure_threshold:
-                await self._circuit.open(self._provider, self._limits.cooldown_seconds)
+                await self._circuit.open(
+                    self._provider,
+                    cooldown_seconds=self._limits.cooldown_seconds,
+                    max_open_seconds=self._limits.max_open_seconds,
+                )
                 logger.warning("AI circuit opened: provider=%s", self._provider)
         except AppError as err:
             if not _store_down(err):

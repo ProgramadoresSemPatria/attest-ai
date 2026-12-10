@@ -18,8 +18,15 @@ class CircuitStore(Protocol):
 
     async def is_open(self, provider: str) -> bool: ...
 
-    async def open(self, provider: str, seconds: int) -> None:
-        """Skip the provider for `seconds`; the circuit closes by itself afterwards."""
+    async def open(self, provider: str, *, cooldown_seconds: int, max_open_seconds: int) -> None:
+        """Skip the provider; no trial call for `cooldown_seconds`, closed anyway after `max_open_seconds`.
+
+        Opening an open circuit restarts both: the cool-down and the safety limit.
+        """
+        ...
+
+    async def due_for_trial(self, provider: str) -> bool:
+        """True when the circuit is open and its cool-down is over: the probe may make a trial call."""
         ...
 
     async def close(self, provider: str) -> None: ...

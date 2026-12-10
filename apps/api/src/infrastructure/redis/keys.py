@@ -29,3 +29,11 @@ def attempts(key: str) -> str:
 
 def ai_circuit_open(provider: str) -> str:
     return f"ai_circuit_open:{provider}"
+
+
+def ai_circuit_cooldown(provider: str) -> str:
+    return f"ai_circuit_cooldown:{provider}"
+
+
+def job_lock(name: str) -> str:
+    return f"job_lock:{name}"

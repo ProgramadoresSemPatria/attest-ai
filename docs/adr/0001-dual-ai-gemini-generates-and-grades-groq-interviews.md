@@ -63,19 +63,21 @@ Accepted by the team, with this change: the PoC must run with whichever provider
 
 Retries alone make every call pay the whole cycle during an outage: up to three timed-out attempts on one provider, then three on the other, before the interview falls back. The candidate waits for nothing and the quota is spent on a provider that is down.
 
-- **A circuit breaker per provider** opens after a number of consecutive availability failures (timeout, 5xx, 429) and skips that provider at once while open; after a cool-down, one trial call decides whether it closes. Its state lives in Redis, so every API instance sees the same circuit. Both numbers are set in configuration.
+- **A circuit breaker per provider** opens after a number of consecutive availability failures (timeout, 5xx, 429) and skips that provider at once while open. After a cool-down, a background probe makes one trial call per interval and closes the circuit on success; a failed trial keeps it open for another cool-down. The open state also expires after a longer safety limit, so a circuit never stays open forever if the probe stops running. Its state lives in Redis, so every API instance sees the same circuit, and only one instance runs the probe per interval (a lock in Redis). All numbers are set in configuration.
 - **A rate limit on the AI:** a cap of calls per assessment, and a per-minute budget per provider below its free tier. Going over counts as unavailable, like an open circuit.
 - **An output that fails its schema or the question check (BR-006) is not an availability failure** and never opens the circuit: it is requested again within the retries above.
 - **Both providers unavailable:** the interview asks a prepared question at once (BR-006); grading waits and tries again later. Nothing passes or is certified meanwhile.
 - **Redis unavailable:** the circuit state cannot be read, so the provider counts as unavailable (fail closed): the interview uses a prepared question and grading waits.
-- Both are decorators over the AI model port, so callers do not change. They are built on their own branch from `main`, with new files only, and reuse the attempt counter the auth limits already use (`apps/api/src/infrastructure/redis/attempt_counter.py`).
+- One guard wraps the AI model port (circuit, budget, cap, in that order), so callers do not change. It reuses the attempt counter the auth limits already use (`apps/api/src/infrastructure/redis/attempt_counter.py`).
 
 ### Rejected in this amendment
 
 - **A breaker in process memory.** No Redis call and simpler, but each instance learns about an outage on its own and forgets it on restart, so several instances keep paying the timeouts.
 - **Retries only, no breaker.** Nothing new to build, but every interview turn during an outage waits for every timeout before it falls back.
+- **Closing the circuit when the cool-down expires, with no probe.** No background job, but the first calls after the cool-down are real candidate calls used as trials, and after a long outage the failure count has expired too, so every instance pays the timeouts again until the threshold reopens it.
 
 ### Consequences of the amendment
 
 - A short provider hiccup can open the circuit and send a few candidates prepared questions that a retry would have avoided; the cool-down bounds it, and the recorded question source shows it.
 - Redis becomes a dependency of every AI call; its outage degrades the interview to prepared questions instead of failing it.
+- The API runs a background job: with several instances only one probes per interval, and the probe's trial calls count toward the provider's per-minute budget.

@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # each provider's free tier; the per-assessment cap counts both providers together.
     ai_circuit_failure_threshold: int = 3
     ai_circuit_cooldown_seconds: int = 60
+    # Safety limit: an open circuit closes after this even if the probe never runs. Above the cool-down.
+    ai_circuit_max_open_seconds: int = 900
+    ai_probe_interval_seconds: int = 30
     ai_calls_per_assessment: int = 30
     gemini_calls_per_minute: int = 8
     groq_calls_per_minute: int = 25
@@ -70,6 +73,8 @@ class Settings(BaseSettings):
             for name, value in (
                 ("AI_CIRCUIT_FAILURE_THRESHOLD", self.ai_circuit_failure_threshold),
                 ("AI_CIRCUIT_COOLDOWN_SECONDS", self.ai_circuit_cooldown_seconds),
+                ("AI_CIRCUIT_MAX_OPEN_SECONDS", self.ai_circuit_max_open_seconds),
+                ("AI_PROBE_INTERVAL_SECONDS", self.ai_probe_interval_seconds),
                 ("AI_CALLS_PER_ASSESSMENT", self.ai_calls_per_assessment),
                 ("GEMINI_CALLS_PER_MINUTE", self.gemini_calls_per_minute),
                 ("GROQ_CALLS_PER_MINUTE", self.groq_calls_per_minute),
@@ -78,6 +83,16 @@ class Settings(BaseSettings):
         ]
         if below_one:
             raise ValueError(f"AI limits must be 1 or more: {', '.join(below_one)}")
+        return self
+
+    @model_validator(mode="after")
+    def _ai_max_open_outlasts_cooldown(self) -> Self:
+        # Any environment: a safety limit within the cool-down would close every circuit before its trial.
+        if self.ai_circuit_max_open_seconds <= self.ai_circuit_cooldown_seconds:
+            raise ValueError(
+                "AI limits inconsistent: AI_CIRCUIT_MAX_OPEN_SECONDS must be above "
+                "AI_CIRCUIT_COOLDOWN_SECONDS"
+            )
         return self
 
     @model_validator(mode="after")
