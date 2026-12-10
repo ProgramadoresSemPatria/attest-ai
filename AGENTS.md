@@ -34,6 +34,7 @@ API, from `apps/api` with the virtualenv active (`.venv\Scripts\activate` on Win
 | Types (mypy strict) | `mypy src` | yes |
 | Layers (ADR 0003: inward imports; no framework, driver or SDK in `domain` or `application`; contracts in `pyproject.toml`) | `lint-imports` | yes |
 | Tests (SQLite in memory + fakeredis; no service needed) | `pytest -q` | yes |
+| Certificate repository tests on PostgreSQL too (a local server only, and a role with CREATEDB: each test creates its own `attest_disposable_<random>` database and drops only that one; the database in the URL is only connected to, never written. Skipped when the variable is unset, and CI does not set it) | `ATTEST_TEST_POSTGRES_URL=postgresql+asyncpg://<user>:<password>@127.0.0.1:<port>/postgres pytest -q tests/test_certificate_repository.py tests/test_disposable_postgres.py` | |
 | Apply migrations (needs `DATABASE_URL`) | `alembic upgrade head` | |
 | Check the models match the migrations | `alembic check` | when a model changes |
 | New migration | `alembic revision --autogenerate -m "<what>"`, then read and fix the generated file | |
@@ -70,9 +71,10 @@ The API is layered (ADR 0003). Dependencies point inward only: `presentation` an
 apps/api/
 ├── src/
 │   ├── domain/          # pure rules: entities, value_objects, policies (scores, limits), exceptions,
-│   │                    # and the repository interfaces
+│   │                    # and the account repository interface (older place: ADR 0003 puts repository
+│   │                    # ports in application, where the certificate repository is)
 │   ├── application/     # use_cases (generate challenge, submit, answer, certify), services, ports
-│   │                    # (interfaces for AI, execution, hashing) and dto
+│   │                    # (interfaces for AI, execution, hashing, the certificate repository) and dto
 │   ├── infrastructure/  # port implementations: database (PostgreSQL engine, models, repositories),
 │   │                    # redis (client, keys, one module per store), ai (Gemini, Groq), execution
 │   │                    # (DuckDB, sandbox), cryptography (bcrypt, JWT, tokens, hash, QR), email
@@ -131,6 +133,7 @@ apps/web/src/
 - An issued certificate never changes. A correction is a removal plus a new assessment, never an UPDATE of the scores (BR-008).
 - Auth answers never reveal whether an e-mail has an account: the same response for known and unknown e-mails on sign-up, resend and reset, one error for a wrong password or unknown e-mail, and the "not verified" error only after the right password (BR-011, BR-012).
 - Passwords only through `PasswordHasher` (bcrypt), refresh tokens and codes only as hashes in Redis; access tokens carry only the account id and the session start; never log a password, a token, a code or an e-mail address outside the dev console mailer.
+- An exception no handler takes is logged by `presentation/middleware/unhandled_errors.py` only: exception types, stack frames, the route template and allowlisted identifier attributes (`reason`, `field`, enum `code` and `rule`, the driver's SQLSTATE and constraint, table and column names); no exception message, this project's own included. A database error's message quotes stored values (PostgreSQL's DETAIL repeats the failing row or key), and `hide_parameters` does not reach it. Never log a database error with `exc_info` or `str(error)`, and never add an `Exception` handler: Starlette re-raises after it, and uvicorn then logs the whole chain.
 - The public page and `GET /certificate/{hash}` return only the BR-009 fields, listed explicitly, never the whole record.
 - Every API error code lives in `apps/api/src/domain/exceptions/errors.py` (code, status, message), and every error, 404, 405 and 500 included, answers the same `{"error": {...}}` body. A new code also needs its pt-BR message in `apps/web/src/constants/errorCodes.ts`.
 - Read the requirement in `docs/PRD.md` before changing behaviour it covers, and update it in the same change when the rule changes.
@@ -146,7 +149,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 | BR-004 test results computed on the server | `apps/api/src/application/use_cases/` (submission) | not covered yet |
 | BR-006 no certificate without a finished interview | `apps/api/src/domain/policies/` | not covered yet |
 | BR-007 scores only from validated AI output | `apps/api/src/infrastructure/ai/` + `domain/policies/` | not covered yet |
-| BR-008 certificate unique and immutable | `apps/api/src/application/use_cases/` (certify) + unique constraint in the database | not covered yet |
+| BR-008 certificate unique and immutable | `apps/api/src/application/use_cases/` (certify, not built) + `infrastructure/database/certificate_repository.py` (one row per assessment, no update) | partly: `tests/test_certificate_repository.py` (storage only; the certify use case is not built) |
 | BR-009 public page shows only the summary | `apps/api/src/presentation/schemas/` | not covered yet |
 | BR-010 per-IP limit, fail closed | `apps/api/src/presentation/middleware/` | not covered yet |
 | BR-011 verified e-mail, strong password, no account enumeration | `apps/api/src/application/use_cases/auth.py` + `domain/policies/password.py` | `tests/test_account_sign_up.py`, `tests/test_password_policy.py` |
@@ -157,9 +160,11 @@ Each of these is decided only on the server. A change near one runs its tests an
 
 ## What the checks don't prove
 
-- The API has `GET /health` and the auth routes under `/api/v1/auth`; tests cover BR-011 to BR-013 and nothing of the assessment BRs yet. The certificate cryptographic core (ADR 0004: canonical record, `seal`, `matches`) is implemented and tested on its own, but nothing issues, stores or serves a certificate yet: BR-006, BR-008 and BR-009 are neither fully implemented nor covered.
+- The API has `GET /health` and the auth routes under `/api/v1/auth`; tests cover BR-011 to BR-013 and nothing of the assessment BRs yet. The certificate cryptographic core (ADR 0004: canonical record, `seal`, `matches`) and its storage (`SqlCertificateRepository`) are implemented and tested on their own, but nothing issues or serves a certificate yet: BR-006, BR-008 and BR-009 are neither fully implemented nor covered.
+- Certificate storage is incomplete on purpose. The `certificates` table has no foreign key to assessments (that table does not exist yet) and no migration (the accounts and assessments migrations come first). Removal is not built: what a removed certificate keeps, given BR-008 (issued once) and BR-009 (removal), is not decided. The certificate repository tests ran against a disposable local PostgreSQL 16 (2026-12-09), concurrency included; CI and `pytest -q` run them on SQLite only. A write is refused unless its hash recomputes from its record and salt; reads return the certificate as stored, and verification recomputes it. Stored values the driver cannot decode are reported invalid only for the decoding errors seen so far (SQLite text or numbers in a timestamp or UUID column, a PostgreSQL timestamp past year 9999); another kind would propagate.
 - Tests run on SQLite and fakeredis, not PostgreSQL and Redis. There is no migration yet: tests create the tables from the models, so nothing checks the schema a real database would get. The flow was run once by hand against a local Redis (Memurai) with SQLite.
 - Resend was never called for real (no key or verified sender domain yet); tests use a fake mailer. Prod auth answers 503 until `RESEND_API_KEY` and `EMAIL_FROM` are set; outside prod, without them, e-mails (codes included) are printed to the log.
+- uvicorn's access log, and any request-path logging in the hosting layer, writes each request's raw path, so the future `GET /certificate/{hash}` puts the whole identifier there. ADR 0004 accepts that for HTTP access logs only, and requires them to be kept with restricted access (the identifier is a bearer link); nothing sets up that restriction yet (D-04). Logs the application writes never hold the whole identifier: at most its first 12 characters, and the crash log writes the route template.
 - The client IP is the TCP peer. Behind a proxy (Railway, Vercel), the per-IP sign-up limit sees the proxy's IP until uvicorn is started with `--proxy-headers` and the proxy's address in `--forwarded-allow-ips`.
 - On Windows, use `127.0.0.1` instead of `localhost` in `REDIS_URL`: `localhost` tries IPv6 first and times out, which the API reports as 503.
 - The web has no tests yet: its gate proves only lint, types and build. Nothing checks the BFF against a running API: the refresh-and-retry, the cookie copy, the proxy and the Redis cache were never run.

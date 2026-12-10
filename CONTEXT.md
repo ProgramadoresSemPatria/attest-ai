@@ -95,7 +95,7 @@ The candidate's autonomy score, computed by the server (BR-007, formula in D-03)
 _Avoid_: autonomy score, cheat score.
 
 **Certificate**:
-The immutable record issued at the end of a passed assessment (BR-008). Code: `certificate`.
+The immutable record issued at the end of a passed assessment (BR-008). Code: `certificate`; stored as `StoredCertificate` (canonical record, certificate hash and salt).
 _Avoid_: diploma, badge, seal. "Seal" never names the certificate; in the code, `seal` is only the operation that computes a certificate hash (see Certificate hash).
 
 **Certificate hash**:
