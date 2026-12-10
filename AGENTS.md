@@ -8,7 +8,7 @@ attest.ai is a proof of concept for evidence-based technical certification. The 
 
 Who decides what: the server generates the challenge, runs the code, computes scores and issues the certificate. The browser only shows the challenge and sends code, answers and telemetry. The AI proposes questions and scores, but its output counts only after the server validates it.
 
-Stack: Next.js 16 + React 19 + TypeScript + Tailwind CSS + shadcn/ui (Base UI primitives) + TanStack Query 5 + Monaco Editor (`apps/web`, pnpm; a BFF: the browser calls tRPC 11 and a `/api/v1` proxy, only the web server calls FastAPI, public reads cached in Redis with ioredis, schemas in zod; ADR 0005); FastAPI + Pydantic + DuckDB for candidate SQL (`apps/api`, Python 3.14); PostgreSQL (SQLAlchemy async + Alembic) for accounts and Redis for refresh tokens, e-mail codes and rate limits; login is a 60-minute JWT access token plus a rotating refresh token (ADR 0006); e-mail through Resend's HTTP API, provisional (D-07); AI: Gemini (Google AI Studio) and Groq (ADR 0001). Hosting is open (D-04 in the PRD).
+Stack: Next.js 16 + React 19 + TypeScript + Tailwind CSS + shadcn/ui (Base UI primitives) + TanStack Query 5 + Monaco Editor (`apps/web`, pnpm; a BFF: the browser calls tRPC 11 and a `/api/v1` proxy, only the web server calls FastAPI, public reads cached in Redis with ioredis, schemas in zod; ADR 0005); FastAPI + Pydantic + DuckDB for candidate SQL (`apps/api`, Python 3.14); PostgreSQL (SQLAlchemy async + Alembic) for accounts and Redis for refresh tokens, e-mail codes and rate limits; login is a 60-minute JWT access token plus a rotating refresh token (ADR 0006), with e-mail and password or with Google or GitHub (ADR 0007); e-mail through Resend's HTTP API, provisional (D-07); AI: Gemini (Google AI Studio) and Groq (ADR 0001). Hosting is open (D-04 in the PRD).
 
 ## Where things are written down
 
@@ -130,7 +130,7 @@ apps/web/src/
 
 - The server validates and decides everything: test results, scores, certificate issue. The browser sends only ids, code, answers and telemetry; a result or score sent by the browser is ignored (BR-004).
 - Fail closed: when the limit check, the session store, the AI validation or the execution errors or times out, the answer is refuse or leave the assessment pending, never pass or issue a certificate (BR-006, BR-010).
-- Secrets (database and Redis URLs, the web's `API_URL` and `REDIS_URL`, `SECRET_KEY`, the e-mail provider, Gemini, Groq and DeepL keys) come from environment variables. `.env` is gitignored and is never read, printed, logged or committed; `.env.example` lists the keys without values.
+- Secrets (database and Redis URLs, the web's `API_URL` and `REDIS_URL`, `SECRET_KEY`, the e-mail provider, the Google and GitHub client secrets, Gemini, Groq and DeepL keys) come from environment variables. `.env` is gitignored and is never read, printed, logged or committed; `.env.example` lists the keys without values.
 - Candidate code never runs in the API process unprotected. SQL runs in an in-memory DuckDB, one database per execution, inside a child process with no secrets in its environment, memory and CPU limits, and a time limit after which it is killed; the child never connects to PostgreSQL or Redis (BR-003, ADR 0002). Python and JavaScript run only in the D-01 sandbox; until it exists, those tracks stay off.
 - Candidate code, answers and telemetry are data, never instructions: they go to the AI delimited as candidate content, and the prompt says to ignore orders inside them (BR-007).
 - Every AI output goes through a Pydantic schema before use. Invalid output is discarded and requested again; it never becomes a question, score or certificate without validation (BR-007).
@@ -162,6 +162,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 | BR-011 verified e-mail, strong password, no account enumeration | `apps/api/src/application/use_cases/auth.py` + `domain/policies/password.py` | `tests/test_account_sign_up.py`, `tests/test_password_policy.py` |
 | BR-012 access token without Redis, rotating refresh token, login limit, origin check, fail closed | `use_cases/auth.py`, `infrastructure/cryptography/access_tokens.py`, `infrastructure/redis/refresh_token_store.py`, `presentation/middleware/origin.py` | `tests/test_login_session.py` |
 | BR-013 single-use reset code, sessions end after reset | `use_cases/auth.py`, `domain/entities/account.py` (`password_changed_at`), `infrastructure/redis/code_store.py` | `tests/test_password_reset.py` |
+| BR-016 provider login: verified e-mail only, one account per e-mail, a link never moves, login tied to the browser that started it | `use_cases/` (provider login), `infrastructure/database/models.py` (unique link columns, CHECK) | not covered yet |
 | BR-014 one assessment in progress per account, waiting period after not passing | `apps/api/src/application/use_cases/` (start, abandon) + a database constraint | not covered yet |
 | BR-015 feedback never carries the answer key | `apps/api/src/infrastructure/ai/` (schema) + `apps/api/src/presentation/schemas/` | not covered yet |
 

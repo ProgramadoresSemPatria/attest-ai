@@ -10,7 +10,7 @@ attest.ai is a proof of concept for evidence-based technical certification: the 
 
 ## Users and goals
 
-- **Candidate:** creates an account with e-mail and password, picks a track, solves the challenge, answers the interview and gets the report and the certificate.
+- **Candidate:** creates an account with e-mail and password, or with Google or GitHub, picks a track, solves the challenge, answers the interview and gets the report and the certificate.
 - **Recruiter:** opens the certificate link or QR Code and checks that it is authentic and what it states, without an account.
 
 No admin in the PoC.
@@ -114,7 +114,7 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-011: Candidate account with a verified e-mail
 
-- **Rule:** the candidate creates an account with an e-mail and a password. The account can only log in after the candidate types the 6-digit code sent to that e-mail; the code is valid for 15 minutes and is locked after 5 wrong tries. The password has at least 8 characters, with an uppercase letter (A-Z), a lowercase letter (a-z), a digit and a special character (anything that is not a letter or digit), and at most 72 bytes. Sign-up answers the same way whether or not the e-mail already has an account; the owner of an existing account gets a notice by e-mail instead of a code. At most 10 sign-ups per IP and 5 code resends per e-mail per hour.
+- **Rule:** the candidate creates an account with an e-mail and a password. The account can only log in after the candidate types the 6-digit code sent to that e-mail; the code is valid for 15 minutes and is locked after 5 wrong tries. The password has at least 8 characters, with an uppercase letter (A-Z), a lowercase letter (a-z), a digit and a special character (anything that is not a letter or digit), and at most 72 bytes. Sign-up answers the same way whether or not the e-mail already has an account; the owner of an existing account gets a notice by e-mail instead of a code. At most 10 sign-ups per IP and 5 code resends per e-mail per hour. An account can also be created through Google or GitHub (BR-016); it starts with no password, and the e-mail and password sign-up above does not change.
 - **Why:** the certificate is kept in the candidate's account, so the account must belong to whoever owns the e-mail. The identical answer keeps a third party from finding out who has an account.
 - **Acceptance criteria:**
   - Signing up and typing the code received logs the candidate in.
@@ -125,7 +125,7 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-012: Login and session
 
-- **Rule:** login with e-mail and password opens a session made of two cookies that page scripts cannot read: an access credential valid for 60 minutes, checked against the account on every request, and a renewal credential valid for 7 days that is sent only to API routes, never to pages. Each renewal replaces the renewal credential; presenting one that was already used ends that whole login, because it means a copy was stolen. A wrong password and an unknown e-mail get the same answer. After 5 failed logins for the same e-mail in 15 minutes, further logins for it are refused for the rest of the window. Logout ends the renewal credential on the server; the access credential lapses within its 60 minutes. A state-changing request coming from a site outside the allowed origins is refused. If the session store is down, login, sign-up, renewal and logout are refused (fail closed), while a session already open keeps working until its access credential expires.
+- **Rule:** login with e-mail and password, or with Google or GitHub (BR-016), opens a session made of two cookies that page scripts cannot read: an access credential valid for 60 minutes, checked against the account on every request, and a renewal credential valid for 7 days that is sent only to API routes, never to pages. Each renewal replaces the renewal credential; presenting one that was already used ends that whole login, because it means a copy was stolen. A wrong password and an unknown e-mail get the same answer. After 5 failed logins for the same e-mail in 15 minutes, further logins for it are refused for the rest of the window. Logout ends the renewal credential on the server; the access credential lapses within its 60 minutes. A state-changing request coming from a site outside the allowed origins is refused. If the session store is down, login (with a password, Google or GitHub), sign-up, renewal and logout are refused (fail closed), while a session already open keeps working until its access credential expires.
 - **Why:** the account holds the candidate's certificates; a stolen or guessed session gives them away. An error that says which part was wrong tells an attacker which e-mails exist. The access credential does not need the session store, so a store outage does not log everyone out; 60 minutes bounds how long a credential outlives a logout.
 - **Acceptance criteria:**
   - A wrong password and an unknown e-mail return the same status and body.
@@ -135,17 +135,19 @@ New ids continue from the highest one; a removed requirement keeps its id retire
   - Renewing returns new credentials, and the old renewal credential no longer works; using it again also ends the new one.
   - After logout, the renewal credential no longer works.
   - With the session store down, login and renewal answer 503, and a session opened before the outage still reads the current account.
+  - With the session store down, a Google or GitHub login opens no session and returns to the login page with the "service unavailable" error.
   - A POST with an `Origin` outside the allowed list is refused with 403.
 
 ### BR-013: Password recovery
 
-- **Rule:** the candidate asks for a reset with their e-mail and receives a 6-digit code valid for 10 minutes, usable once and locked after 5 wrong tries. The request answers the same way whether or not the e-mail has an account. With the right code, the candidate sets a new password (same rule as BR-011); every open session of that account ends and the candidate logs in again. At most 5 reset requests per e-mail per hour.
+- **Rule:** the candidate asks for a reset with their e-mail and receives a 6-digit code valid for 10 minutes, usable once and locked after 5 wrong tries. The request answers the same way whether or not the e-mail has an account. With the right code, the candidate sets a new password (same rule as BR-011); an account created through Google or GitHub (BR-016) sets its first password the same way. Every open session of that account ends and the candidate logs in again. At most 5 reset requests per e-mail per hour.
 - **Why:** losing the password must not lose the certificates, and a reset made after a password leak must kick out whoever was using it.
 - **Acceptance criteria:**
   - Asking for a reset with an unknown e-mail returns the same answer and sends nothing.
   - After the reset, the old password fails, the new one works, and sessions opened before it no longer work, including their renewal credentials.
   - A session opened after the reset works and can be renewed.
   - The same code cannot be used twice.
+  - An account created through Google with no password asks for a reset, sets a password and then logs in with it.
   - The 6th reset request for the same e-mail within an hour is refused with status 429.
 
 ### BR-014: One assessment in progress per account, and a wait after not passing
@@ -171,6 +173,21 @@ New ids continue from the highest one; a removed requirement keeps its id retire
   - Requesting another account's feedback answers "not found" (404).
   - The public verification page shows no feedback.
 
+### BR-016: Login with Google or GitHub
+
+- **Rule:** the candidate can create an account or log in with Google or GitHub instead of e-mail and password. Only an e-mail the provider marks as verified is accepted; on GitHub, the primary e-mail. There is one account per e-mail. A provider login opens the account already linked to that provider account; otherwise it links the account with the same e-mail and opens it; otherwise it creates a verified account with no password, without sending a code. Linking an account whose e-mail was never verified removes its password. An account has at most one linked Google account and one linked GitHub account, each provider account is linked to one account only, and a link never moves to another account. The candidate's password, if any, keeps working after a link. The return from the provider is accepted only in the browser that started that login, and only within 10 minutes. A provider whose credentials are not configured is off: its button does not show and its login is refused, while e-mail and password login works. The account keeps the provider's id for the person and the e-mail, never the provider's tokens.
+- **Why:** a candidate who already has Google or GitHub signs up without a new password, and the provider has already verified the e-mail. One account per e-mail keeps every certificate in one place whichever way the candidate logs in. Removing the password of an unverified account stops someone who signed up first with another person's e-mail from keeping access after the owner arrives. An unverified provider e-mail may belong to someone else. Tying the return to the browser that started the login stops an attacker from logging a victim into the attacker's account.
+- **Acceptance criteria:**
+  - Logging in with Google with an e-mail that has no account creates a verified account, sends no code and logs the candidate in.
+  - Logging in with Google or GitHub with the e-mail of a verified account logs into that account, and its password still works afterwards.
+  - Logging in with Google or GitHub with the e-mail of an account that was never verified logs into it, marks it verified, and its old password no longer works.
+  - An account linked to both Google and GitHub logs in with either one.
+  - A Google or GitHub account already linked to another account is refused, and neither account changes.
+  - A provider e-mail not marked verified is refused, and no account is created or linked.
+  - A password login on an account created through a provider gets the same answer as a wrong password (BR-012).
+  - A return from the provider without the matching attempt from the same browser, or after 10 minutes, is refused and opens no session.
+  - Without a provider's credentials the service starts, that provider's login is refused with 404 and its button is hidden; e-mail and password login works.
+
 ## Release plan
 
 Steps in order. A step starts only when the steps it depends on are `done`.
@@ -178,7 +195,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 | Step | What ships | Requirements | Status |
 |---|---|---|---|
 | 1 | Skeleton: Next.js web and layered FastAPI API with `GET /health` | - | in progress |
-| 1b | Candidate accounts: sign-up with e-mail code, login, logout, password recovery | BR-011, BR-012, BR-013 | in progress |
+| 1b | Candidate accounts: sign-up with e-mail code, login, logout, password recovery, login with Google or GitHub | BR-011, BR-012, BR-013, BR-016 | in progress |
 | 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014 | todo (needs D-11) |
 | 3 | Telemetry and Socratic interview | BR-005, BR-006 | todo (needs D-09) |
 | 4 | Report, Independence Score and feedback | BR-007, BR-015 | todo (needs D-03) |
@@ -226,6 +243,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Sign-up, login and recovery screens in the web
 - [x] Auth screens on their own routes (`/login`, `/signup`, `/forgotPassword`, `/verifyEmail`, `/resetPassword`), forms validated with react-hook-form and zod, toasts for confirmations, pt-BR 404 and error pages
 - [x] Logged-in header: the wordmark, a centre slot for the assessment pages and an account menu with the e-mail and logout
+- [ ] Login with Google and GitHub: accounts linked by the provider's id, one account per e-mail, each provider off without its credentials (BR-016, ADR 0007)
 - [ ] Logged-in password change and account deletion
 - [ ] First migration (accounts), run against a real PostgreSQL
 
@@ -307,7 +325,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 
 - PoC: the priority is the full flow working in one track before covering all 3.
 - AI cost: Google AI Studio and Groq have usage limits; public routes need limits (BR-010).
-- LGPD: personal data collected is limited to the candidate's name and e-mail (BR-009, BR-011).
+- LGPD: personal data collected is limited to the candidate's name and e-mail (BR-009, BR-011), plus the provider's id for the person when they log in with Google or GitHub (BR-016).
 
 ## Open decisions
 
@@ -318,7 +336,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
   - **Risks:** internet egress leaking hidden tests or fetching answers (check blocking with iptables and an unprivileged user; copy hidden tests in only for grading; seeded data and bugs lower the value of a leaked test). A forgotten sandbox keeps billing (destroy in `try/finally`, 2 to 3 minute idle timeout, 1 vCPU and 1 GB, periodic cleanup, spending limit). The concurrency cap (queue in Redis, e.g. 20 executions at once). The provider token (project-scoped, never inside the sandbox). Undocumented start-up time (measure; use a template). New features with incomplete docs (Railway Sandboxes, Cloudflare Sandbox).
   - **Capacity estimate** (one sandbox per execution, about 10 test runs and 1 submission per candidate, 50 concurrent sandboxes): 20 s per execution is about 150 per minute, about 600 candidates at once; 60 s is about 50 per minute, about 200 at once. Keeping one sandbox per candidate for the whole assessment drops this to 50 candidates and raises the cost.
   - **For any option:** execution sits behind an application port (ADR 0003), swappable by configuration.
-- **D-02: Candidate identity.** Decided: e-mail and password account with a verified e-mail (BR-011 to BR-013, ADR 0006).
+- **D-02: Candidate identity.** Decided: e-mail and password account with a verified e-mail (BR-011 to BR-013, ADR 0006), plus login with Google or GitHub on the same account (BR-016, ADR 0007).
 - **D-03: Score weights, Independence Score formula and minimum score to certify.** Initial proposal for discussion: final score = 40% technical competence + 30% reasoning + 30% Independence Score; certificate only with all tests passing and final score ≥ 70. Owner: product owner, before step 4.
 - **D-04: Hosting.** FastAPI does not run on Hostinger shared hosting. The database is decided (PostgreSQL and Redis, ADR 0006). Decided together with D-01, because the options differ mostly in where candidate code runs. Owner: product owner, before publishing the demo (step 5).
   - **Criteria:** runs the D-01 sandbox under its rules; fits a one-month infrastructure budget, preferably with one paid vendor; learnable in 7 days (code 2026-12-07 to 2026-12-13, pitch 2026-12-16; the team of 3 full stack engineers and 1 data engineer knows Railway, nobody has used Cloudflare Workers or Kubernetes); keeps a persistent connection (websocket or SSE) if the interview streams; runs common Python libraries in the API (D-09); works for the demo and shows a path to scale; sandbox in the same region as the services, and any data stored abroad stated in the consent (LGPD).
