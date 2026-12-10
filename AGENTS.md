@@ -102,6 +102,7 @@ apps/web/src/
 │   │                    # here (doctor.config.json)
 │   ├── providers/       # Providers.tsx: TanStack Query, the tRPC client and the toasts (sonner)
 │   ├── auth/            # the auth card frame, forms and their pieces (code input, resend, rules)
+│   ├── header/          # the logged-in header (wordmark, centre slot for the assessment) and account menu
 │   └── common/          # form pieces shared across flows (field, password input, submit, errors, links)
 ├── hooks/               # one hook per file (useXxx.ts): tRPC queries and mutations, pending e-mail,
 │                        # timers; the only place outside components/ui with a useEffect

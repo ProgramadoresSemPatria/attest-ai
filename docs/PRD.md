@@ -224,6 +224,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Decide D-07 (e-mail provider): Resend over its HTTP API wired as the provisional choice; closes once the sender domain is verified and D-04 is decided. Without `RESEND_API_KEY` and `EMAIL_FROM` auth answers 503 in prod and e-mails are printed to the log outside prod
 - [x] Sign-up, login and recovery screens in the web
 - [x] Auth screens on their own routes (`/login`, `/signup`, `/forgotPassword`, `/verifyEmail`, `/resetPassword`), forms validated with react-hook-form and zod, toasts for confirmations, pt-BR 404 and error pages
+- [x] Logged-in header: the wordmark, a centre slot for the assessment pages and an account menu with the e-mail and logout
 - [ ] Logged-in password change and account deletion
 - [ ] First migration (accounts), run against a real PostgreSQL
 

@@ -28,8 +28,8 @@ export function Providers({ children }: { children: ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <TRPCProvider trpcClient={trpcClient} queryClient={queryClient}>
         {children}
-        {/* The app has no dark theme yet; without this the toasts would follow the OS. */}
-        <Toaster theme="light" />
+        {/* The app has only the dark theme; without this the toasts would follow the OS. */}
+        <Toaster theme="dark" />
       </TRPCProvider>
     </QueryClientProvider>
   );
