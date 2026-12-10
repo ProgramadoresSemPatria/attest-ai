@@ -107,7 +107,7 @@ The fixed, versioned set of certificate fields the certificate hash covers: the 
 _Avoid_: payload, body, certificate data.
 
 **Verification page**:
-The public page where the recruiter checks a certificate (BR-009). Web route `verify/[certificateId]`.
+The public page where the recruiter checks a certificate (BR-009). Web route `verify/[certificateId]`. Behind it, `CertificateVerification` answers valid (with the public summary), invalid or not found; valid means the stored record matches the certificate hash, not who issued it (D-10).
 _Avoid_: validation page, lookup.
 
 **BFF**:
