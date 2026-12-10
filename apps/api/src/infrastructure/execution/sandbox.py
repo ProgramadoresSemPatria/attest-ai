@@ -80,3 +80,4 @@ class SandboxService:
             return SqlExecution(success=False, error=str(e), result=None, technical_score=0.0)
         finally:
             conn.close()
+
