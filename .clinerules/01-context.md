@@ -30,5 +30,5 @@ Garantir uma avaliação técnica imparcial, segura e infalsificável. O servido
    - Ao concluir uma etapa, atualizar **apenas as duas últimas linhas** deste arquivo (`01-context.md`) indicando o que ficou pronto e qual a próxima tarefa.
 
 ## Status do Projeto
-- **Pronto:** Alinhamento dos models unificados em `models.py` e refatoração completa dos repositórios do PR #6.
-- **Em andamento:** Validação dos testes e verificação final dos gates para fechamento do PR #6.
+- **Pronto:** Branch `feat/railway-integration` criada e conflitos em `models.py` resolvidos para integração com Railway.
+- **Em andamento:** Testes de conexão com PostgreSQL e Redis do Railway e migrações via Alembic.
