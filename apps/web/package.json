@@ -10,7 +10,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "react-doctor": "react-doctor --no-score --no-supply-chain --blocking warning --yes .",
     "check": "pnpm lint && pnpm typecheck && pnpm run react-doctor && pnpm build",
-    "prepare": "lefthook install"
+    "prepare": "lefthook install",
+    "test": "node --import ./tests/support/register.mjs --test \"tests/**/*.test.{ts,tsx}\""
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -43,6 +44,7 @@
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "jsqr": "1.4.0",
     "lefthook": "2.2.4",
     "react-doctor": "0.9.23",
     "tailwindcss": "4.3.3",
