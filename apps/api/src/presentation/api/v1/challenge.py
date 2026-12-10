@@ -3,7 +3,7 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
-from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
+from src.presentation.dependencies.challenge import ChallengeGeneratorDep
 from src.presentation.schemas.challenge import ChallengeResponse
 
 router = APIRouter(prefix="/challenge", tags=["Challenge"])
@@ -17,11 +17,12 @@ class ChallengeGenerateRequest(BaseModel):
 
 
 @router.post("/generate", response_model=ChallengeResponse, status_code=status.HTTP_201_CREATED)
-async def generate_challenge(payload: ChallengeGenerateRequest) -> ChallengeResponse:
+async def generate_challenge(
+    payload: ChallengeGenerateRequest, generator: ChallengeGeneratorDep
+) -> ChallengeResponse:
     """Gera um novo desafio técnico utilizando o Gemini e persiste."""
     try:
-        ai_service = GeminiChallengeService()
-        generated = await ai_service.generate_challenge(track=payload.track)
+        generated = await generator.generate_challenge(track=payload.track)
 
         return ChallengeResponse(
             id="mock-challenge-id",

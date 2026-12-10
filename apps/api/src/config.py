@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # Resend (D-07): both or neither. Neither means console e-mails outside prod and auth off (503) in prod.
     resend_api_key: SecretStr = SecretStr("")
     email_from: str = ""
+    # Gemini (ADR 0001). Empty means every Gemini call is refused: never another provider's key or a stand-in.
+    gemini_api_key: SecretStr = SecretStr("")
 
     @property
     def is_prod(self) -> bool:

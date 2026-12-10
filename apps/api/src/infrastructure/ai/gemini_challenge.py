@@ -4,7 +4,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field
 
-from src.config import get_settings
+from src.application.dto.challenge import GeneratedChallenge
 
 
 class GeneratedChallengePayload(BaseModel):
@@ -14,12 +14,13 @@ class GeneratedChallengePayload(BaseModel):
 
 
 class GeminiChallengeService:
-    def __init__(self) -> None:
-        settings = get_settings()
-        self.api_key = settings.resend_api_key.get_secret_value() or "mock-key"
+    def __init__(self, api_key: str) -> None:
+        if not api_key:
+            raise RuntimeError("GEMINI_API_KEY is not set")
+        self.api_key = api_key
         self.model = "gemini-3.5-flash-lite"
 
-    async def generate_challenge(self, track: str) -> GeneratedChallengePayload:
+    async def generate_challenge(self, track: str) -> GeneratedChallenge:
         seed = random.randint(10000, 99999)  # noqa: S311
         prompt = (
             f"Generate a rigorous technical challenge for the track: '{track}'. "
@@ -27,7 +28,7 @@ class GeminiChallengeService:
             "Return a JSON object matching the requested schema with 'seed', 'scenario', and 'dataset'."
         )
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         payload: dict[str, Any] = {
             "contents": [
                 {
@@ -59,7 +60,7 @@ class GeminiChallengeService:
         for attempt in range(3):
             try:
                 async with httpx.AsyncClient(timeout=15.0) as client:
-                    response = await client.post(url, json=payload)
+                    response = await client.post(url, json=payload, headers={"x-goog-api-key": self.api_key})
                     if response.status_code == 200:
                         data = response.json()
                         candidates = data.get("candidates", [])
@@ -71,10 +72,13 @@ class GeminiChallengeService:
 
                                 text_content = parts[0].get("text", "{}")
                                 parsed_data = json.loads(text_content)
-                                return GeneratedChallengePayload(
+                                checked = GeneratedChallengePayload(
                                     seed=int(parsed_data.get("seed", seed)),
                                     scenario=str(parsed_data.get("scenario", "Default scenario")),
                                     dataset=str(parsed_data.get("dataset", "id,value\n1,100")),
+                                )
+                                return GeneratedChallenge(
+                                    seed=checked.seed, scenario=checked.scenario, dataset=checked.dataset
                                 )
             except Exception:
                 if attempt == 2:

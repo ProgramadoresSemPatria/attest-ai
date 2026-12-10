@@ -8,12 +8,15 @@ from src.application.ports.auth import Mailer
 from src.application.use_cases.auth import AuthUseCases
 from src.config import Settings, get_settings
 from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL
+from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
+from src.infrastructure.ai.gemini_evaluator import GeminiEvaluatorService
 from src.infrastructure.cryptography.access_tokens import JwtAccessTokens
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher
 from src.infrastructure.database.account_repository import SqlAccountRepository
 from src.infrastructure.database.engine import create_engine, create_session_factory
 from src.infrastructure.email.resend import ResendMailer
 from src.infrastructure.email.senders import ConsoleMailer
+from src.infrastructure.execution.sandbox import SandboxService
 from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
 from src.infrastructure.redis.client import create_redis
 from src.infrastructure.redis.code_store import RedisCodeStore
@@ -82,6 +85,11 @@ def create_app(settings: Settings | None = None, *, auth: AuthUseCases | None = 
     )
     app.state.settings = settings
     app.state.auth = auth
+    # No Gemini key: the challenge routes answer 503 instead of calling with another key.
+    gemini_key = settings.gemini_api_key.get_secret_value()
+    app.state.challenge_generator = GeminiChallengeService(gemini_key) if gemini_key else None
+    app.state.submission_evaluator = GeminiEvaluatorService(gemini_key) if gemini_key else None
+    app.state.sql_runner = SandboxService()
     register_error_handlers(app)
     app.middleware("http")(origin_guard(settings.allowed_origins))
     app.include_router(v1_router)

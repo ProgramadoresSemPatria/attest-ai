@@ -1,21 +1,21 @@
 from fastapi import APIRouter, HTTPException, status
 
-from src.infrastructure.ai.gemini_evaluator import GeminiEvaluatorService
-from src.infrastructure.execution.sandbox import SandboxService
+from src.presentation.dependencies.challenge import SqlRunnerDep, SubmissionEvaluatorDep
 from src.presentation.schemas.attempt import ChallengeSubmitRequest, ChallengeSubmitResponse
 
 router = APIRouter(prefix="/challenge", tags=["Challenge"])
 
 
 @router.post("/submit", response_model=ChallengeSubmitResponse, status_code=status.HTTP_201_CREATED)
-async def submit_challenge(payload: ChallengeSubmitRequest) -> ChallengeSubmitResponse:
+async def submit_challenge(
+    payload: ChallengeSubmitRequest, sandbox: SqlRunnerDep, evaluator: SubmissionEvaluatorDep
+) -> ChallengeSubmitResponse:
     """Submete a solução de código para o desafio."""
     try:
-        sandbox_res = SandboxService.execute_sql_challenge(
+        sandbox_res = sandbox.execute_sql_challenge(
             dataset_payload="id,value\n1,100", solution_code=payload.solution_code
         )
 
-        evaluator = GeminiEvaluatorService()
         evaluation = await evaluator.evaluate_submission(
             scenario="Sample technical scenario",
             solution_code=payload.solution_code,

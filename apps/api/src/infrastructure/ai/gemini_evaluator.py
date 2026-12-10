@@ -3,7 +3,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel, Field
 
-from src.config import get_settings
+from src.application.dto.challenge import SubmissionEvaluation
 
 
 class EvaluationResultPayload(BaseModel):
@@ -16,9 +16,10 @@ class EvaluationResultPayload(BaseModel):
 
 
 class GeminiEvaluatorService:
-    def __init__(self) -> None:
-        settings = get_settings()
-        self.api_key = settings.resend_api_key.get_secret_value() or "mock-key"
+    def __init__(self, api_key: str) -> None:
+        if not api_key:
+            raise RuntimeError("GEMINI_API_KEY is not set")
+        self.api_key = api_key
         self.model = "gemini-3.5-flash-lite"
 
     async def evaluate_submission(
@@ -30,7 +31,7 @@ class GeminiEvaluatorService:
         time_spent_seconds: float,
         sandbox_success: bool,
         sandbox_error: str | None,
-    ) -> EvaluationResultPayload:
+    ) -> SubmissionEvaluation:
         prompt = (
             f"Evaluate the following candidate submission for a technical engineering challenge.\n\n"
             f"Scenario: {scenario}\n\n"
@@ -47,7 +48,7 @@ class GeminiEvaluatorService:
             "'technical_score', 'reasoning_score', and 'initial_question'."
         )
 
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent?key={self.api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         payload: dict[str, Any] = {
             "contents": [
                 {
@@ -79,7 +80,7 @@ class GeminiEvaluatorService:
         for attempt in range(3):
             try:
                 async with httpx.AsyncClient(timeout=15.0) as client:
-                    response = await client.post(url, json=payload)
+                    response = await client.post(url, json=payload, headers={"x-goog-api-key": self.api_key})
                     if response.status_code == 200:
                         data = response.json()
                         candidates = data.get("candidates", [])
@@ -91,7 +92,7 @@ class GeminiEvaluatorService:
 
                                 text_content = parts[0].get("text", "{}")
                                 parsed_data = json.loads(text_content)
-                                return EvaluationResultPayload(
+                                checked = EvaluationResultPayload(
                                     technical_score=float(parsed_data.get("technical_score", 75.0)),
                                     reasoning_score=float(parsed_data.get("reasoning_score", 80.0)),
                                     initial_question=str(
@@ -100,6 +101,11 @@ class GeminiEvaluatorService:
                                             "Explain your design choices.",
                                         )
                                     ),
+                                )
+                                return SubmissionEvaluation(
+                                    technical_score=checked.technical_score,
+                                    reasoning_score=checked.reasoning_score,
+                                    initial_question=checked.initial_question,
                                 )
             except Exception:
                 if attempt == 2:
