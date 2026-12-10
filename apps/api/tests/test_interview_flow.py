@@ -212,6 +212,12 @@ def test_br006_the_interview_may_end_after_the_second_question_but_not_before() 
     assert end(two, at=AT).status is InterviewStatus.ENDED
 
 
+def test_br006_an_end_after_invalid_ai_output_is_recorded_as_such() -> None:
+    two = _answer(_ask(_answer(_ask(_interview(3), _question(1))), _question(2)))
+    assert not end(two, at=AT).ended_after_invalid_output
+    assert end(two, at=AT, after_invalid_output=True).ended_after_invalid_output
+
+
 def test_br006_the_interview_does_not_end_with_a_question_open() -> None:
     interview = _ask(_answer(_ask(_interview(3), _question(1))), _question(2))
     with _refused(InterviewRule.QUESTION_OPEN):
@@ -236,6 +242,11 @@ def test_br006_a_retried_last_answer_after_the_end_is_not_an_error() -> None:
     interview = _answer(_ask(_three_base_answered(), _question(2, deeper_on=1)), "Last one.")
     assert interview.status is InterviewStatus.ENDED
     assert record_answer(interview, turn=3, text="Last one.", at=AT) == interview
+
+
+def test_br006_an_answer_retried_after_the_next_question_was_shown_is_not_an_error() -> None:
+    interview = _ask(_answer(_ask(_interview(3), _question(1)), "Because ties."), _question(2))
+    assert record_answer(interview, turn=0, text="Because ties.", at=AT) == interview
 
 
 def test_br006_a_different_answer_to_an_answered_question_is_refused() -> None:

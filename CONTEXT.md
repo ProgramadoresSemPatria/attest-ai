@@ -67,8 +67,8 @@ The sequence of Socratic questions about the decisions in the submitted code (BR
 _Avoid_: chat, oral exam, defense.
 
 **Question** / **Answer**:
-One turn of the interview: the AI asks, the candidate answers.
-_Avoid_: follow-up, message.
+One turn of the interview: the AI asks, the candidate answers. A **Deeper question** goes into an earlier answer (at most 1). A **Prepared question** comes from the Blueprint, asked only when no AI provider is available. The **Question origin** records where each one came from: the AI, the AI asked again with the reason, the AI with a clean context, or prepared. Code: `Question`, `Turn`, `deeper_on`, `QuestionOrigin`.
+_Avoid_: follow-up, message; fallback question (say prepared question).
 
 **Hint**:
 Help the candidate asks for during the challenge; it counts toward the Independence Score (see D-05 in the PRD). Code: `hint`.

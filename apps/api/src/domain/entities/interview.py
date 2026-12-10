@@ -51,13 +51,18 @@ class InterviewStatus(StrEnum):
 class Interview:
     """The interview of one assessment (BR-006): its turns in order, and the next question, staged while the
     current one is open so the candidate does not wait for the AI. The rules live in
-    `src.domain.policies.interview_flow`; every change returns a new value."""
+    `src.domain.policies.interview_flow`; every change returns a new value.
+
+    `ended_after_invalid_output` marks an interview ended because the AI output kept failing the check after
+    the 2nd question; like `Question.after_invalid_output`, it never fails the candidate on its own.
+    """
 
     assessment_id: UUID
     part_count: int
     turns: tuple[Turn, ...] = ()
     staged: Question | None = None
     ended_at: datetime | None = None
+    ended_after_invalid_output: bool = False
 
     @property
     def status(self) -> InterviewStatus:

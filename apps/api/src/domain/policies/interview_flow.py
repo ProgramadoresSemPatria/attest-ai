@@ -133,10 +133,10 @@ def record_answer(
     interview: Interview, *, turn: int, text: str, at: datetime, max_chars: int = ANSWER_MAX_CHARS
 ) -> Interview:
     """Record the answer to the open turn, kept as the text sent: it is candidate content, never an
-    instruction and never run (BR-006). The same answer sent again is a no-op, even after the end. The answer
-    that reaches the cap ends the interview."""
+    instruction and never run (BR-006). The same answer sent again to the same turn is a no-op, even after the
+    next question was shown or the interview ended. The answer that reaches the cap ends the interview."""
     last = len(interview.turns) - 1
-    if turn == last >= 0 and interview.turns[last].answer == text:
+    if 0 <= turn <= last and interview.turns[turn].answer == text:
         return interview
     if interview.ended_at is not None:
         raise InterviewRefused(InterviewRule.ENDED)
@@ -158,7 +158,7 @@ def record_answer(
     return interview
 
 
-def end(interview: Interview, *, at: datetime) -> Interview:
+def end(interview: Interview, *, at: datetime, after_invalid_output: bool = False) -> Interview:
     """End the interview when the AI has nothing more to ask, or when its output keeps failing the check after
     the 2nd question (BR-006). Never with a question open, and never before 2 questions were answered."""
     if interview.ended_at is not None:
@@ -167,4 +167,4 @@ def end(interview: Interview, *, at: datetime) -> Interview:
         raise InterviewRefused(InterviewRule.QUESTION_OPEN)
     if len(interview.turns) < MIN_QUESTIONS:
         raise InterviewRefused(InterviewRule.TOO_EARLY_TO_END)
-    return replace(interview, ended_at=at, staged=None)
+    return replace(interview, ended_at=at, staged=None, ended_after_invalid_output=after_invalid_output)
