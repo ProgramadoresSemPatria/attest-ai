@@ -72,7 +72,7 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-006: Socratic interview: an opening question and 2 to 3 questions on the code
 
-- **Rule:** after the submission (BR-016), the candidate gets a break of up to 3 minutes before the interview; the code is locked. The interview opens with a fixed opening question: how hard the challenge was and what the candidate did. It needs no AI, so it comes back in the submission response. Then the AI receives the code, the test results, the telemetry and the opening answer and asks 2 to 3 questions about concrete decisions in the candidate's code and tests (e.g. "why ROW_NUMBER() and not RANK() on this line?"); the interview ends after the 3rd of these answers, or the 2nd if the AI has nothing more to ask. The opening answer counts toward the reasoning score as its coherence with the submitted code: claiming to have done something the code does not do lowers it. If the primary provider fails, the fallback is used (ADR 0001); if both fail, the next question comes from the prepared questions of the Blueprints of that challenge, which also cite its code. If the connection drops, the candidate resumes at the same question while the resume window (30 minutes without activity, set in configuration) is open; when it closes without an answer, the interview ends and the assessment does not pass. There is no certificate without a finished interview, and the interview never waits for the grading (BR-019).
+- **Rule:** in every track, after the submission (BR-016), the candidate gets a break of up to 3 minutes before the interview; the code is locked. The interview opens with a fixed opening question: how hard the challenge was and what the candidate did. It needs no AI, so it comes back in the submission response. Then the AI receives the code, the test results, the telemetry and the opening answer and asks 2 to 3 questions about concrete decisions in the candidate's code and tests (e.g. "why ROW_NUMBER() and not RANK() on this line?"); the interview ends after the 3rd of these answers, or the 2nd if the AI has nothing more to ask. The opening answer counts toward the reasoning score as its coherence with the submitted code: claiming to have done something the code does not do lowers it. If the primary provider fails, the fallback is used (ADR 0001); if both fail, the next question comes from the prepared questions of the Blueprints of that challenge, which also cite its code. If the connection drops, the candidate resumes at the same question while the resume window (30 minutes without activity, set in configuration) is open; when it closes without an answer, the interview ends and the assessment does not pass. There is no certificate without a finished interview, and the interview never waits for the grading (BR-019).
 - **Why:** the defense is what separates someone who understood the solution from someone who pasted it; without it the certificate does not prove autonomy. The opening question lets the AI compare what the candidate says with what the code shows. Prepared questions keep an AI outage, or a spent free quota, from stopping the assessment.
 - **Acceptance criteria:**
   - The submission response carries the opening question without calling an AI.
@@ -236,14 +236,14 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 | 1 | Skeleton: Next.js web and layered FastAPI API with `GET /health` | - | in progress |
 | 1b | Candidate accounts: sign-up with e-mail code, login, logout, password recovery | BR-011, BR-012, BR-013 | in progress |
 | 2 | Data Engineer track (API): Blueprints, start, generate, execute and submit, SQL in isolation | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014, BR-016, BR-017 | in progress |
-| 3 | Interview: opening question, questions on the code, prepared questions as fallback | BR-005, BR-006 | todo (needs D-09) |
+| 3 | Interview for every track: opening question, questions on the code, prepared questions as fallback | BR-005, BR-006 | todo, on its own branch (needs D-09) |
 | 4 | Report graded after the assessment, feedback, result by e-mail | BR-007, BR-015, BR-019 | todo |
 | 5 | Certificate, QR Code and public lookup | BR-008, BR-009 | todo |
-| 6 | Full Stack track on Railway Sandboxes | BR-002, BR-003, BR-004, BR-017, BR-018 | todo (sandbox spike first, ADR 0008) |
+| 6 | Full Stack track on Railway Sandboxes | BR-002, BR-003, BR-004, BR-017, BR-018 | todo, deferred (the product owner validates the sandbox integration first, ADR 0008) |
 | 7 | AI Engineer track | BR-002, BR-003 | todo (needs the model-in-the-challenge decision, D-01) |
 | 8 | Web screens and the demo on Railway | BR-001, BR-009, BR-019 | todo |
 
-The MVP due 2026-12-13 is steps 2 to 8: the 3 tracks, API first. Steps 2 and 6 run in parallel once the Blueprint core of step 2 exists.
+The MVP due 2026-12-13 is steps 2 to 8: the 3 tracks, API first. Step 3 is built on its own branch, in parallel with step 2; its scope is the same for every track. Steps 6 and 7 wait for the sandbox integration, which the product owner validates later; until then, candidate TypeScript and Python run nowhere.
 
 ## Tasks
 
@@ -297,8 +297,8 @@ The first four tasks are done on the `feat/heberty/data-engineer-assessment-api`
 - [x] AI clients for Gemini and Groq over httpx, each on when its key and model id are set; fallback to the other when both are on; timeout and retries (ADR 0001)
 - [ ] Merge the Data Engineer branch into `main`; close or cut down PR #6 (its DuckDB runs in the API process, against BR-003, and it repeats the AI clients)
 - [x] Decide D-05 (the 6th route): executing before submitting (BR-017)
-- [ ] Blueprint domain: track, part, version and gaps; the same seed and version fill the same part (BR-002, ADR 0007)
-- [ ] Blueprint selection: per part, the Blueprint this account has seen the fewest times, ties broken by the seed (BR-002)
+- [x] Blueprint domain: track, part, version and gaps; the same seed and version fill the same part; a filled part needs hidden tests and 2 to 3 prepared questions (BR-002, BR-006, ADR 0007)
+- [x] Blueprint selection: per part, the Blueprint this account has seen the fewest times, ties broken by the seed (BR-002)
 - [ ] Blueprint check in the test suite: for each Blueprint and several seeds, the expected solution passes every test and the code handed to the candidate fails a hidden one (BR-002)
 - [ ] First Data Engineer Blueprints: part 1 joins and aggregation, part 2 a window function over NULLs, duplicates and ties; each with 2 to 3 prepared interview questions (BR-006)
 - [ ] Migration: assessments, challenges (seed and Blueprint versions), executions, submissions and Blueprint use per account, with a partial unique index for one assessment in progress per account (BR-014)
@@ -311,6 +311,8 @@ The first four tasks are done on the `feat/heberty/data-engineer-assessment-api`
 - [ ] Per-IP limits on public routes, fail closed (BR-010)
 
 ### Step 3: Interview (every track)
+
+Built on its own branch. The scope is BR-005, BR-006 and BR-007 and is the same for Data Engineer, Full Stack and AI Engineer: only the Blueprints and their prepared questions change per track.
 
 - [ ] Decide D-09: LangGraph spike or option 2 (own state machine in PostgreSQL); with the deadline, option 2 unless the spike passes on day one
 - [ ] Telemetry received with the submission: pastes with the pasted snippet, tab switches and time (BR-005)
@@ -338,6 +340,8 @@ The first four tasks are done on the `feat/heberty/data-engineer-assessment-api`
 - [ ] Certificate removal at the candidate's request (BR-009)
 
 ### Step 6: Full Stack track
+
+Deferred: the sandbox integration (the spike below) is validated by the product owner later. No task here that runs candidate code starts before it passes.
 
 - [x] Decide D-01 (sandbox): Railway Sandboxes, one per execution (ADR 0008, proposed until the spike passes)
 - [ ] Railway Sandboxes spike: create, run and destroy one and time it; from inside, try the internet and the private network; block egress before running candidate code as an unprivileged user; check the output cap (ADR 0008)

@@ -158,7 +158,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 
 ## What the checks don't prove
 
-- The API has `GET /health` and the auth routes under `/api/v1/auth`; tests cover BR-011 to BR-013 and nothing of the assessment BRs yet. The certificate cryptographic core (ADR 0004: canonical record, `seal`, `matches`) is implemented and tested on its own, but nothing issues, stores or serves a certificate yet: BR-006, BR-008 and BR-009 are neither fully implemented nor covered.
+- The API has `GET /health` and the auth routes under `/api/v1/auth`; tests cover BR-011 to BR-013 and, of the assessment BRs, only the Blueprint filling and selection of BR-002 (no catalog, route or database yet). The certificate cryptographic core (ADR 0004: canonical record, `seal`, `matches`) is implemented and tested on its own, but nothing issues, stores or serves a certificate yet: BR-006, BR-008 and BR-009 are neither fully implemented nor covered.
 - Tests run on SQLite and fakeredis, not PostgreSQL and Redis. There is no migration yet: tests create the tables from the models, so nothing checks the schema a real database would get. The flow was run once by hand against a local Redis (Memurai) with SQLite.
 - Resend was never called for real (no key or verified sender domain yet); tests use a fake mailer. Prod auth answers 503 until `RESEND_API_KEY` and `EMAIL_FROM` are set; outside prod, without them, e-mails (codes included) are printed to the log.
 - The client IP is the TCP peer. Behind a proxy (Railway, Vercel), the per-IP sign-up limit sees the proxy's IP until uvicorn is started with `--proxy-headers` and the proxy's address in `--forwarded-allow-ips`.
