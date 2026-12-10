@@ -71,3 +71,40 @@ class CertificateRow(Base):
     independence_score: Mapped[int] = mapped_column(SmallInteger)
     issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     salt: Mapped[bytes] = mapped_column(LargeBinary(32))
+
+
+class ChallengeRow(Base):
+    __tablename__ = "challenges"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    track: Mapped[str] = mapped_column(String(32))
+    seed: Mapped[int] = mapped_column(Integer)
+    scenario: Mapped[str] = mapped_column(Text)
+    dataset_payload: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AttemptRow(Base):
+    __tablename__ = "attempts"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    challenge_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    solution_code: Mapped[str] = mapped_column(Text)
+    paste_count: Mapped[int] = mapped_column(Integer, default=0)
+    tab_switches: Mapped[int] = mapped_column(Integer, default=0)
+    time_spent_seconds: Mapped[int] = mapped_column(Integer, default=0)
+    technical_score: Mapped[int] = mapped_column(SmallInteger, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class InterviewRow(Base):
+    __tablename__ = "interviews"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    attempt_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    round_number: Mapped[int] = mapped_column(Integer)
+    question: Mapped[str] = mapped_column(Text)
+    candidate_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
