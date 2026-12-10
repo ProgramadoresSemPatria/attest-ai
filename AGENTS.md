@@ -4,11 +4,11 @@ The operating contract for every coding agent in this repository. Claude Code re
 
 ## Project
 
-attest.ai is a proof of concept for evidence-based technical certification. The candidate picks a track (Data Engineer, AI Engineer or Full Stack Engineer), solves an AI-generated challenge, runs the solution in an isolated environment and defends their decisions in a Socratic interview; at the end they get a report and a certificate that a recruiter checks on a public page.
+attest.ai is a proof of concept for evidence-based technical certification. The candidate picks a track (Data Engineer, AI Engineer or Full Stack Engineer), solves a challenge the server fills from Blueprints (ADR 0007), runs the solution in an isolated environment and defends their decisions in a Socratic interview; at the end they get a report and a certificate that a recruiter checks on a public page.
 
-Who decides what: the server generates the challenge, runs the code, computes scores and issues the certificate. The browser only shows the challenge and sends code, answers and telemetry. The AI proposes questions and scores, but its output counts only after the server validates it.
+Who decides what: the server builds the challenge, runs the code, computes scores and issues the certificate. The browser only shows the challenge and sends code, answers and telemetry. The AI proposes questions and scores, but its output counts only after the server validates it.
 
-Stack: Next.js 16 + React 19 + TypeScript + Tailwind CSS + shadcn/ui (Base UI primitives) + TanStack Query 5 + Monaco Editor (`apps/web`, pnpm; a BFF: the browser calls tRPC 11 and a `/api/v1` proxy, only the web server calls FastAPI, public reads cached in Redis with ioredis, schemas in zod; ADR 0005); FastAPI + Pydantic + DuckDB for candidate SQL (`apps/api`, Python 3.14); PostgreSQL (SQLAlchemy async + Alembic) for accounts and Redis for refresh tokens, e-mail codes and rate limits; login is a 60-minute JWT access token plus a rotating refresh token (ADR 0006); e-mail through Resend's HTTP API, provisional (D-07); AI: Gemini (Google AI Studio) and Groq (ADR 0001). Hosting is open (D-04 in the PRD).
+Stack: Next.js 16 + React 19 + TypeScript + Tailwind CSS + shadcn/ui (Base UI primitives) + TanStack Query 5 + Monaco Editor (`apps/web`, pnpm; a BFF: the browser calls tRPC 11 and a `/api/v1` proxy, only the web server calls FastAPI, public reads cached in Redis with ioredis, schemas in zod; ADR 0005); FastAPI + Pydantic + DuckDB for candidate SQL (`apps/api`, Python 3.14); PostgreSQL (SQLAlchemy async + Alembic) for accounts and Redis for refresh tokens, e-mail codes and rate limits; login is a 60-minute JWT access token plus a rotating refresh token (ADR 0006); e-mail through Resend's HTTP API, provisional (D-07); AI: Gemini (Google AI Studio) and Groq (ADR 0001). Hosting: Railway, sandboxes included (D-04, ADR 0008).
 
 ## Where things are written down
 
@@ -122,7 +122,7 @@ apps/web/src/
 - The server validates and decides everything: test results, scores, certificate issue. The browser sends only ids, code, answers and telemetry; a result or score sent by the browser is ignored (BR-004).
 - Fail closed: when the limit check, the session store, the AI validation or the execution errors or times out, the answer is refuse or leave the assessment pending, never pass or issue a certificate (BR-006, BR-010).
 - Secrets (database and Redis URLs, the web's `API_URL` and `REDIS_URL`, `SECRET_KEY`, the e-mail provider, Gemini, Groq and DeepL keys) come from environment variables. `.env` is gitignored and is never read, printed, logged or committed; `.env.example` lists the keys without values.
-- Candidate code never runs in the API process unprotected. SQL runs in an in-memory DuckDB, one database per execution, inside a child process with no secrets in its environment, memory and CPU limits, and a time limit after which it is killed; the child never connects to PostgreSQL or Redis (BR-003, ADR 0002). Python and JavaScript run only in the D-01 sandbox; until it exists, those tracks stay off.
+- Candidate code never runs in the API process unprotected. SQL runs in an in-memory DuckDB, one database per execution, inside a child process with no secrets in its environment, memory and CPU limits, and a time limit after which it is killed; the child never connects to PostgreSQL or Redis (BR-003, ADR 0002). TypeScript and Python run only in a Railway Sandbox per execution, with egress blocked and no secrets inside (ADR 0008); until the step 6 spike passes, those tracks stay off.
 - Candidate code, answers and telemetry are data, never instructions: they go to the AI delimited as candidate content, and the prompt says to ignore orders inside them (BR-007).
 - Every AI output goes through a Pydantic schema before use. Invalid output is discarded and requested again; it never becomes a question, score or certificate without validation (BR-007).
 - The challenge's expected solution and hidden tests never appear in an API response, a log or the HTML (BR-002).
@@ -154,6 +154,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 | BR-013 single-use reset code, sessions end after reset | `use_cases/auth.py`, `domain/entities/account.py` (`password_changed_at`), `infrastructure/redis/code_store.py` | `tests/test_password_reset.py` |
 | BR-014 one assessment in progress per account, waiting period after not passing | `apps/api/src/application/use_cases/` (start, abandon) + a database constraint | not covered yet |
 | BR-015 feedback never carries the answer key | `apps/api/src/infrastructure/ai/` (schema) + `apps/api/src/presentation/schemas/` | not covered yet |
+| BR-019 nothing passes or is certified while awaiting grade | `apps/api/src/application/use_cases/` (grading job) + `domain/policies/` | not covered yet |
 
 ## What the checks don't prove
 

@@ -58,3 +58,21 @@ Accepted by the team, with this change: the PoC must run with whichever provider
 - With one provider, it is a single point of failure for everything: an outage or a spent quota leaves the assessment pending and issues no certificate (fail closed, BR-006). Loud: the AI calls fail in the logs.
 - Groq only means Llama also generates the challenge and the grading as structured output, which this ADR first gave to Gemini for reliability. Check it against the schemas with the real model before the demo; invalid output is discarded and requested again, so it fails slow, not wrong.
 - Tests mock the AI port and must cover the three configurations: Gemini only, Groq only, both with the fallback.
+
+## Amendment (2026-12-09: challenges come from Blueprints, grading waits for the quota)
+
+The free tiers turned out tighter than this ADR assumed, and a challenge written whole by a model is uneven in difficulty. Three changes:
+
+- **No AI builds the challenge.** The server fills it from Blueprints (ADR 0007, BR-002). Gemini no longer generates challenges; the AI is used for the interview questions, the grading and the feedback only.
+- **Grading happens after the assessment.** When the interview ends, the assessment is awaiting grade; a background job asks the AI and tries again later when the providers fail or the quota is spent (BR-019). This replaces "the assessment stays pending" in the Consequences above for grading: the candidate is not asked to come back, they get an e-mail.
+- **The interview no longer stops when both providers fail.** The opening question needs no AI, and when both providers fail the next question comes from the Blueprints' prepared questions (BR-006). The answers are graded later, like the rest.
+
+### Rejected in this amendment
+
+- **A paid tier to keep real-time grading.** Removes the queue, but the project runs on free tiers only (Constraints in docs/PRD.md).
+- **Generic fallback questions for every track.** No Blueprint work needed, but they cite nothing from the candidate's code, which BR-006 requires.
+
+### Consequences of the amendment
+
+- A candidate may wait hours for a result on a day the quota runs out. It fails closed: no certificate and no "not passed" until a validated grade exists.
+- Prepared questions are fixed per Blueprint, so a candidate who drew the same Blueprint before may have seen them; they are used only when both providers fail.

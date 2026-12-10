@@ -43,12 +43,28 @@ One pass of a candidate through one track, from challenge generation to certific
 _Avoid_: session (clashes with a login session), attempt, exam, test.
 
 **Challenge**:
-The statement and dataset/schema generated for an assessment from a seed (BR-002). Code: `challenge`, id `challenge_id`.
-_Avoid_: question, exercise, problem.
+What the candidate solves in an assessment: its **Parts**, built by the server from **Blueprints** and a **Seed** (BR-002). Stored whole; grading always uses the stored one. Code: `challenge`, id `challenge_id`.
+_Avoid_: question, exercise, problem, exam.
+
+**Part**:
+One task of a challenge, answered by one query (Data Engineer) or one code change (Full Stack), with its own **Visible tests** and **Hidden tests** and its weight in the technical score (BR-004, BR-007). Parts grow in difficulty. Code: `part`.
+_Avoid_: question (that is the interview), level, step, item.
+
+**Blueprint**:
+The code of one kind of **Part**, written and versioned by the team, with gaps the server fills from the seed (domain, names, data, the variant of the defect, edge-case limits), plus its expected solution, its hidden tests and its **Prepared questions** (BR-002, ADR 0007). The same seed and the same Blueprint version always fill the same part. Code: `blueprint`.
+_Avoid_: template, pattern, bank item, question.
 
 **Seed**:
-The value that generates the challenge and lets it be reproduced for audit.
+The value the server fills the Blueprints from. With the Blueprint versions, it reproduces the challenge exactly, for audit and for a scripted demo.
 _Avoid_: template.
+
+**Visible test** / **Hidden test**:
+A check of a part's solution run by the server: one the candidate sees and can run before submitting, or one they never see, which decides the part's result (BR-004). Code: `visible_tests`, `hidden_tests`.
+_Avoid_: test case, sample, answer key.
+
+**Hotfix**:
+The last Full Stack part: a production incident to fix fast, such as a route that crashes or answers 503 on a large payload, or one too slow for its input (BR-018). Code: `hotfix`.
+_Avoid_: performance part, bonus, optimization.
 
 **Execution**:
 Running the candidate's solution in the isolated environment and getting the test results (BR-003, BR-004). Code: `execution`.
@@ -69,6 +85,18 @@ _Avoid_: chat, oral exam, defense.
 **Question** / **Answer**:
 One turn of the interview: the AI asks, the candidate answers.
 _Avoid_: follow-up, message.
+
+**Opening question**:
+The fixed first question of every interview: how hard the challenge was and what the candidate did. Asked without an AI; its answer is graded for coherence with the submitted code (BR-006). Code: `opening_question`.
+_Avoid_: warm-up, survey, icebreaker.
+
+**Prepared question**:
+A question written in a Blueprint about its own defect, asked when both AI providers fail (BR-006). Code: `prepared_questions`.
+_Avoid_: generic question, fallback question, default question.
+
+**Awaiting grade**:
+The state of an assessment whose interview ended and whose report does not exist yet: the AI has not graded it, or its quota is spent (BR-019). Neither passed nor not passed. Code: status `awaiting_grade`.
+_Avoid_: pending (also used for an interview waiting for the candidate), processing, under review.
 
 **Hint**:
 Help the candidate asks for during the challenge; it counts toward the Independence Score (see D-05 in the PRD). Code: `hint`.
@@ -122,7 +150,8 @@ _Avoid_: Next cache, CDN cache.
 
 - A **Candidate** has one **Account**, which has many **Login sessions**.
 - An **Assessment** belongs to one **Candidate** and one **Track**, and has one **Challenge**.
-- An **Assessment** has many **Executions**, one **Submission**, one **Interview** with 2 to 3 **Questions**, one **Report** and at most one **Certificate**.
+- A **Challenge** has 2 (Data Engineer) or 3 (Full Stack) **Parts**; each **Part** is filled from one **Blueprint** and the challenge's **Seed**.
+- An **Assessment** has many **Executions**, one **Submission**, one **Interview** with an **Opening question** and 2 to 3 **Questions**, one **Report** and at most one **Certificate**.
 - A **Certificate** is found by its **Certificate hash** on the **Verification page**.
 
 ## Flagged ambiguities
