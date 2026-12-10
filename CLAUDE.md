@@ -33,7 +33,7 @@ Docs, from the repo root:
 
 - After any change to a `.md`, a BR, D-NN or ADR id, or a file path a doc cites → `node scripts/verify-docs.ts`.
 
-A green gate does not cover: the assessment BRs (beyond BR-011 to BR-013, only the BR-002 Blueprint filling and selection have tests; the ADR 0004 certificate hash core is tested on its own, but BR-006, BR-008 and BR-009 are not covered), PostgreSQL and real Redis (tests use SQLite and fakeredis), the e-mail provider (Resend, D-07, never called for real), the real Gemini and Groq models, DuckDB isolation
+A green gate does not cover: the assessment BRs (beyond BR-011 to BR-013, only the BR-002 Blueprint filling and selection, the BR-007 score formula and the BR-014 constraint have tests; the ADR 0004 certificate hash core is tested on its own, but BR-006, BR-008 and BR-009 are not covered), PostgreSQL and real Redis (tests use SQLite and fakeredis), the e-mail provider (Resend, D-07, never called for real), the real Gemini and Groq models, DuckDB isolation
 (until its BR-003 test exists), the Dockerfiles (never built) and the deploy. Say which of these your change
 touches instead of reporting it as verified.
 
