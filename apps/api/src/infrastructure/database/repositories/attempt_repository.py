@@ -31,4 +31,3 @@ class AttemptRepository:
 
     def get_by_id(self, attempt_id: str) -> AttemptRow | None:
         return self.db.query(AttemptRow).filter(AttemptRow.id == attempt_id).first()
-
