@@ -21,7 +21,7 @@ Recruiters cannot tell someone who understands the solution they delivered from 
 
 ## Positioning
 
-The certificate attests understanding, not attendance or a fixed-answer score: every challenge is new, the server decides every result, and the candidate must explain their own code. Using AI or pasting code is legitimate; what is measured is whether the candidate understands what they delivered (Independence Score). Telemetry steers questions and never punishes on its own.
+The certificate attests understanding, not attendance or a fixed-answer score: every challenge is new, the server decides every result, and the candidate must explain their own code. AI assistants are not allowed during the assessment; documentation and web search are (BR-005). What is measured is whether the candidate solved it and understands what they delivered (Independence Score). Telemetry steers questions and never punishes on its own.
 
 ## Operating Context
 
@@ -51,7 +51,7 @@ The certificate attests understanding, not attendance or a fixed-answer score: e
 ## Product Principles
 
 1. **Evidence over claims:** every screen shows what was checked and by whom (the server); nothing suggests a score or result the server did not compute.
-2. **Fair, never punitive:** telemetry and AI use are framed as context for the interview, never as surveillance or cheating detection.
+2. **Fair, never punitive:** the no-AI-assistant rule is stated plainly before the challenge, and telemetry is framed as context for the interview, never as surveillance; a suspicion alone never fails anyone.
 3. **Usable alone:** a candidate who has never seen the product completes each step without help; errors say what to do next.
 4. **Fail closed, say so plainly:** when something is down, the screen says the action did not happen and when to try again; it never pretends success.
 5. **Privacy by default:** ask for and show only name and e-mail; account answers never reveal whether someone else has an account.

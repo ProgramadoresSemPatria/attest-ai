@@ -55,11 +55,12 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 - **Acceptance criteria:**
   - A submission with a field "passed: true" and a wrong query is graded as failing the tests.
 
-### BR-005: Telemetry guides the interview and never fails a candidate alone
+### BR-005: No AI assistant; telemetry guides the interview and never fails a candidate alone
 
-- **Rule:** the browser records how many times the candidate pasted text (and which snippets), how many times they switched tabs and the time spent. Telemetry steers interview questions toward pasted snippets. It never blocks a submission nor fails the candidate on its own; its weight in the Independence Score is D-03.
-- **Why:** using AI or pasting code is legitimate in real work; what matters is understanding what was delivered. Telemetry also comes from the browser and can be forged, so it is not proof on its own.
+- **Rule:** the candidate solves the challenge and answers the interview without AI assistants (chatbots, code assistants or any tool that writes code or answers for them); documentation and web search are allowed. The candidate is told this before the challenge is generated. Using an AI assistant counts as cheating, but a suspicion alone never fails a candidate. The browser records how many times the candidate pasted text (and which snippets), how many times they switched tabs and the time spent. Telemetry steers interview questions toward pasted snippets. It never blocks a submission nor fails the candidate on its own; its weight in the Independence Score is D-03. How access to documentation and the web is controlled, and what follows a suspicion of AI use beyond the interview, are D-13.
+- **Why:** the certificate attests that the candidate can solve and explain the problem themselves; an answer written by an AI assistant says nothing about the candidate. Documentation and search stay allowed because looking up syntax is part of normal work. A paste is not proof of AI use, since it may come from documentation or a web search, and telemetry comes from the browser and can be forged, so it is not proof on its own; the interview is where a candidate who did not write or understand the code shows it.
 - **Acceptance criteria:**
+  - Before the challenge is generated, the candidate sees that AI assistants are not allowed and that documentation and web search are.
   - A submission with pasted snippets gets at least one question about one of them.
   - A submission with many tab switches, correct code and a good defense gets a certificate.
   - Malformed telemetry is discarded and the assessment continues without it.
@@ -243,6 +244,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] AI clients for Gemini and Groq, each on when its key and model id are set; fallback to the other when both are on; timeout and retries (ADR 0001)
 - [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006)
 - [ ] Interview screen
+- [ ] The "before starting" step tells the candidate that AI assistants are not allowed and that documentation and web search are (BR-005)
+- [ ] Decide D-13 (control of documentation and web access, and what follows a suspicion of AI use)
 
 ### Step 4: Report
 
@@ -282,7 +285,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 ### Rejected
 
 - **Fixed question bank:** cheaper than AI generation, but the answer key leaks and the certificate stops proving anything (BR-002).
-- **Automatically penalizing pastes or tab switches:** looks like an obvious anti-cheat, but it punishes legitimate AI use, produces false positives and relies on data the browser can forge (BR-005).
+- **Automatically penalizing pastes or tab switches:** looks like an obvious anti-cheat, but a paste may come from documentation or a web search, which are allowed (BR-005); it produces false positives and relies on data the browser can forge (BR-005).
 - **Several tracks in one assessment:** mixes scores that do not compare (BR-001).
 
 ## Constraints
@@ -358,3 +361,4 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - **D-11: Wait before a new assessment on a track not passed.** The N days of BR-014. Owner: product owner, before step 2.
   - **Proposal:** 7 days: long enough to study the feedback (BR-015), short enough not to lose the candidate.
   - **For the demo:** N is configuration, so the demo environment can use 0 to show the whole flow twice; production uses the decided value.
+- **D-13: Enforcing the no-AI-assistant rule (BR-005).** Decided 2026-12-09: AI assistants are not allowed during the assessment; documentation and web search are, for now. Still open: whether and how access to documentation and the web is limited later, and what follows a suspicion of AI use beyond the interview (nothing, a note in the report, a lower Independence Score through D-03, or a human review, which conflicts with "no human operation in the PoC"). Telemetry stays unable to fail a candidate on its own (BR-005). Owner: product owner, before step 3.
