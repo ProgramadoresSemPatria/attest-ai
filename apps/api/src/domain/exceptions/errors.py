@@ -16,6 +16,10 @@ class ErrorCode(StrEnum):
     NOT_FOUND = "NOT_FOUND"
     METHOD_NOT_ALLOWED = "METHOD_NOT_ALLOWED"
     INTERNAL_ERROR = "INTERNAL_ERROR"
+    PROVIDER_DISABLED = "PROVIDER_DISABLED"
+    PROVIDER_EMAIL_NOT_VERIFIED = "PROVIDER_EMAIL_NOT_VERIFIED"
+    PROVIDER_ALREADY_LINKED = "PROVIDER_ALREADY_LINKED"
+    PROVIDER_LOGIN_FAILED = "PROVIDER_LOGIN_FAILED"
 
 
 class ErrorInfo(NamedTuple):
@@ -48,6 +52,16 @@ ERROR_CATALOG: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.METHOD_NOT_ALLOWED: ErrorInfo(HTTPStatus.METHOD_NOT_ALLOWED, "Method not allowed."),
     ErrorCode.INTERNAL_ERROR: ErrorInfo(
         HTTPStatus.INTERNAL_SERVER_ERROR, "Something went wrong, try again shortly."
+    ),
+    ErrorCode.PROVIDER_DISABLED: ErrorInfo(HTTPStatus.NOT_FOUND, "This login option is not available."),
+    ErrorCode.PROVIDER_EMAIL_NOT_VERIFIED: ErrorInfo(
+        HTTPStatus.FORBIDDEN, "Your e-mail at this provider is not verified. Verify it there and try again."
+    ),
+    ErrorCode.PROVIDER_ALREADY_LINKED: ErrorInfo(
+        HTTPStatus.CONFLICT, "This provider account is already linked to another account."
+    ),
+    ErrorCode.PROVIDER_LOGIN_FAILED: ErrorInfo(
+        HTTPStatus.BAD_REQUEST, "Login with the provider did not complete, please try again."
     ),
 }
 
