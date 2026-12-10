@@ -95,7 +95,7 @@ The candidate's autonomy score, computed by the server (BR-007, formula in D-03)
 _Avoid_: autonomy score, cheat score.
 
 **Certificate**:
-The immutable record issued at the end of a passed assessment (BR-008). Code: `certificate`.
+The immutable record issued at the end of a passed assessment (BR-008). Code: `certificate`; stored as `StoredCertificate` (canonical record, certificate hash and salt).
 _Avoid_: diploma, badge, seal. "Seal" never names the certificate; in the code, `seal` is only the operation that computes a certificate hash (see Certificate hash).
 
 **Certificate hash**:
@@ -107,7 +107,7 @@ The fixed, versioned set of certificate fields the certificate hash covers: the 
 _Avoid_: payload, body, certificate data.
 
 **Verification page**:
-The public page where the recruiter checks a certificate (BR-009). Web route `verify/[certificateId]`.
+The public page where the recruiter checks a certificate (BR-009). Web route `verify/[certificateId]`. Behind it, `CertificateVerification` answers valid (with the public summary), invalid or not found; valid means the stored record matches the certificate hash, not who issued it (D-10).
 _Avoid_: validation page, lookup.
 
 **BFF**:

@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, LargeBinary, SmallInteger, String, UniqueConstraint, Uuid
+from sqlalchemy import CheckConstraint, DateTime, Integer, LargeBinary, SmallInteger, String, Text, UniqueConstraint, Uuid
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 

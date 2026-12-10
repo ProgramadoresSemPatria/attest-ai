@@ -55,11 +55,12 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 - **Acceptance criteria:**
   - A submission with a field "passed: true" and a wrong query is graded as failing the tests.
 
-### BR-005: Telemetry guides the interview and never fails a candidate alone
+### BR-005: No AI assistant; telemetry guides the interview and never fails a candidate alone
 
-- **Rule:** the browser records how many times the candidate pasted text (and which snippets), how many times they switched tabs and the time spent. Telemetry steers interview questions toward pasted snippets. It never blocks a submission nor fails the candidate on its own; its weight in the Independence Score is D-03.
-- **Why:** using AI or pasting code is legitimate in real work; what matters is understanding what was delivered. Telemetry also comes from the browser and can be forged, so it is not proof on its own.
+- **Rule:** the candidate solves the challenge and answers the interview without AI assistants (chatbots, code assistants or any tool that writes code or answers for them); documentation and web search are allowed. The candidate is told this before the challenge is generated. Using an AI assistant counts as cheating, but a suspicion alone never fails a candidate. The browser records how many times the candidate pasted text (and which snippets), how many times they switched tabs and the time spent. Telemetry steers interview questions toward pasted snippets. It never blocks a submission nor fails the candidate on its own; its weight in the Independence Score is D-03. How access to documentation and the web is controlled, and what follows a suspicion of AI use beyond the interview, are D-13.
+- **Why:** the certificate attests that the candidate can solve and explain the problem themselves; an answer written by an AI assistant says nothing about the candidate. Documentation and search stay allowed because looking up syntax is part of normal work. A paste is not proof of AI use, since it may come from documentation or a web search, and telemetry comes from the browser and can be forged, so it is not proof on its own; the interview is where a candidate who did not write or understand the code shows it.
 - **Acceptance criteria:**
+  - Before the challenge is generated, the candidate sees that AI assistants are not allowed and that documentation and web search are.
   - A submission with pasted snippets gets at least one question about one of them.
   - A submission with many tab switches, correct code and a good defense gets a certificate.
   - Malformed telemetry is discarded and the assessment continues without it.
@@ -208,7 +209,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] CI runs `next build` and React Doctor (fails on any warning); web jobs share a setup composite action; a new push cancels the run it replaces
 - [x] Local git hooks with lefthook: staged files fixed on commit (eslint, ruff), type checks on push (tsc, mypy)
 - [x] Pull request labels: type from the Conventional Commits title, size from changed lines without lockfiles; a non-conventional title gets a warning, never a failure
-- [ ] CI also runs API and web tests, `pip-audit` and `pnpm audit` (once real tests exist)
+- [x] CI runs the API tests (pytest on SQLite and fakeredis, no service or secret) in their own job, fails closed when the run is incomplete, every test is skipped or the report is unreadable, and puts the pytest outcome and counts on the run page
+- [ ] CI also runs the web tests, the PostgreSQL tests, `pip-audit` and `pnpm audit`
 
 ### Step 1b: Candidate accounts
 
@@ -222,6 +224,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Decide D-07 (e-mail provider): Resend over its HTTP API wired as the provisional choice; closes once the sender domain is verified and D-04 is decided. Without `RESEND_API_KEY` and `EMAIL_FROM` auth answers 503 in prod and e-mails are printed to the log outside prod
 - [x] Sign-up, login and recovery screens in the web
 - [x] Auth screens on their own routes (`/login`, `/signup`, `/forgotPassword`, `/verifyEmail`, `/resetPassword`), forms validated with react-hook-form and zod, toasts for confirmations, pt-BR 404 and error pages
+- [x] Logged-in header: the wordmark, a centre slot for the assessment pages and an account menu with the e-mail and logout
 - [ ] Logged-in password change and account deletion
 - [ ] First migration (accounts), run against a real PostgreSQL
 
@@ -243,6 +246,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] AI clients for Gemini and Groq, each on when its key and model id are set; fallback to the other when both are on; timeout and retries (ADR 0001)
 - [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006)
 - [ ] Interview screen
+- [ ] The "before starting" step tells the candidate that AI assistants are not allowed and that documentation and web search are (BR-005)
+- [ ] Decide D-13 (control of documentation and web access, and what follows a suspicion of AI use)
 
 ### Step 4: Report
 
@@ -257,7 +262,9 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Migration: assessments and certificates, linked to the account
 - [ ] `POST /certificate/generate`: salted SHA-256 hash and QR Code (BR-008, ADR 0004)
 - [x] Certificate hash core (ADR 0004): canonical record v1, sealing and verification of a record, tested against the reference vectors. Issuing, storing, the QR Code and the public verification are not built yet (the other Step 5 tasks), so BR-006, BR-008 and BR-009 are not done
-- [ ] `GET /certificate/{hash}` and the `verify/[certificateId]` page with the public summary (BR-009)
+- [x] Certificate storage (ADR 0004): one certificate per assessment, never updated, refused unless its hash recomputes from its record and salt, read back as untrusted data; tested on SQLite and on a disposable PostgreSQL. Its foreign key to assessments and its migration wait for those (the migration task above stays open), and removal waits for the decision on what a removed certificate keeps
+- [x] Certificate issuing core (ADR 0004, BR-008): a stored certificate is returned after its hash is recomputed, never sealed again or replaced; otherwise the record is built from the assessment's facts with the issue time in whole UTC seconds, sealed and stored once, and a concurrent winner is returned after the same check. Ownership, eligibility and the candidate's name wait for the assessment and the account name (the `POST /certificate/generate` task above stays open)
+- [ ] `GET /certificate/{hash}` and the `verify/[certificateId]` page with the public summary (BR-009). The verification behind them is built: a well-formed identifier is looked up and recomputed, and answers valid with the six public fields, invalid (stored but tampered or broken, with no field shown) or not found (unknown, or not 64 lowercase hex characters, without a lookup); tested on SQLite and on a disposable PostgreSQL. The route, its HTTP answers, the page, the public cache and the rate limit are not built
 - [ ] Certificate removal at the candidate's request (BR-009)
 - [ ] Decide D-08 (certificate translation)
 - [ ] Demo published and the full flow checked through its link
@@ -282,7 +289,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 ### Rejected
 
 - **Fixed question bank:** cheaper than AI generation, but the answer key leaks and the certificate stops proving anything (BR-002).
-- **Automatically penalizing pastes or tab switches:** looks like an obvious anti-cheat, but it punishes legitimate AI use, produces false positives and relies on data the browser can forge (BR-005).
+- **Automatically penalizing pastes or tab switches:** looks like an obvious anti-cheat, but a paste may come from documentation or a web search, which are allowed (BR-005); it produces false positives and relies on data the browser can forge (BR-005).
 - **Several tracks in one assessment:** mixes scores that do not compare (BR-001).
 
 ## Constraints
@@ -358,3 +365,4 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - **D-11: Wait before a new assessment on a track not passed.** The N days of BR-014. Owner: product owner, before step 2.
   - **Proposal:** 7 days: long enough to study the feedback (BR-015), short enough not to lose the candidate.
   - **For the demo:** N is configuration, so the demo environment can use 0 to show the whole flow twice; production uses the decided value.
+- **D-13: Enforcing the no-AI-assistant rule (BR-005).** Decided 2026-12-09: AI assistants are not allowed during the assessment; documentation and web search are, for now. Still open: whether and how access to documentation and the web is limited later, and what follows a suspicion of AI use beyond the interview (nothing, a note in the report, a lower Independence Score through D-03, or a human review, which conflicts with "no human operation in the PoC"). Telemetry stays unable to fail a candidate on its own (BR-005). Owner: product owner, before step 3.

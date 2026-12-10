@@ -1,6 +1,6 @@
 # Checks every push and pull request to main. API, web and docs run as parallel jobs; each step is one check, so the
 # Actions page shows which one failed. No secrets and no .env.
-# Not here yet: API and web tests, pip-audit and pnpm audit (see the PRD Tasks).
+# Not here yet: web tests, PostgreSQL tests, pip-audit and pnpm audit (see the PRD Tasks).
 name: ci
 
 on:
@@ -49,6 +49,51 @@ jobs:
 
       - name: Layers (import-linter, ADR 0003)
         run: lint-imports
+
+  # The API tests: SQLite in memory and fakeredis, so no service, secret or .env is needed. A job of its own, so a
+  # lint failure does not hide test results and the Actions page names which one failed. -ra lists every skip and
+  # failure with its reason. pytest's exit code alone misses a run that stops early with exit 0, so the CI-only
+  # plugin .github/scripts/ci_pytest_completion.py records how far the session got, and pytest_report.py fails the
+  # job unless the run finished, ran at least one test and wrote a valid JUnit report. It also puts the counts and
+  # the pytest step's outcome on the run page.
+  api-tests:
+    name: api (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14" # same as the Dockerfile
+          cache: pip
+          cache-dependency-path: apps/api/requirements-dev.txt
+
+      - name: Install locked dependencies
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      - name: Tests (pytest)
+        id: pytest
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.github/scripts
+          PYTEST_COMPLETION_FILE: ${{ runner.temp }}/pytest-completion.json
+        run: pytest -q -ra -p no:cacheprovider -p ci_pytest_completion --junitxml="$RUNNER_TEMP/pytest.xml"
+
+      # Runs after a failure too, so a failed run still gets its counts. It exits 1 on any problem, including a
+      # failed pytest step; it can never turn a failed step into a success.
+      - name: Test report (completion, counts, summary)
+        if: ${{ !cancelled() }}
+        env:
+          PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
+        run: >-
+          python "$GITHUB_WORKSPACE/.github/scripts/pytest_report.py"
+          --junit "$RUNNER_TEMP/pytest.xml"
+          --completion "$RUNNER_TEMP/pytest-completion.json"
+          --outcome "$PYTEST_OUTCOME"
+          >> "$GITHUB_STEP_SUMMARY"
 
   web:
     name: web (eslint, typecheck)
