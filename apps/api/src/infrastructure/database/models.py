@@ -1,7 +1,17 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, Integer, LargeBinary, SmallInteger, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    Integer,
+    LargeBinary,
+    SmallInteger,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -41,7 +51,7 @@ class CertificateRow(Base):
     )
 
     certificate_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
-    assessment_id: Mapped[uuid.UUI                 D] = mapped_column(Uuid)
+    assessment_id: Mapped[uuid.UUID] = mapped_column(Uuid)
     format: Mapped[str] = mapped_column(String(64))
     # PostgreSQL counts varchar length in characters: the 120 code points of ADR 0004.
     candidate_name: Mapped[str] = mapped_column(String(120))
@@ -88,4 +98,3 @@ class InterviewRow(Base):
     candidate_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
     ai_feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-

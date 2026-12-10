@@ -30,5 +30,5 @@ Garantir uma avaliação técnica imparcial, segura e infalsificável. O servido
    - Ao concluir uma etapa, atualizar **apenas as duas últimas linhas** deste arquivo (`01-context.md`) indicando o que ficou pronto e qual a próxima tarefa.
 
 ## Status do Projeto
-- **Pronto:** Branch `feat/railway-integration` criada e conflitos em `models.py` resolvidos para integração com Railway.
-- **Em andamento:** Testes de conexão com PostgreSQL e Redis do Railway e migrações via Alembic.
+- **Pronto:** Branch `feat/railway-integration` com modelos unificados, repositórios refatorados, linters, mypy e suíte completa de testes (`pytest`) validados.
+- **Em andamento:** Preparação para abrir a Pull Request e merge da branch `feat/railway-integration`.

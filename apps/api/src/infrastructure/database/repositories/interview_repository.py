@@ -33,4 +33,3 @@ class InterviewRepository:
             .filter(InterviewRow.attempt_id == attempt_id, InterviewRow.round_number == round_number)
             .first()
         )
-

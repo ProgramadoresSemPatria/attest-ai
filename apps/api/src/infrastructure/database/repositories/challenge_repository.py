@@ -16,4 +16,3 @@ class ChallengeRepository:
 
     def get_by_id(self, challenge_id: str) -> ChallengeRow | None:
         return self.db.query(ChallengeRow).filter(ChallengeRow.id == challenge_id).first()
-
