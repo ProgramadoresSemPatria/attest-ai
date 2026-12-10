@@ -99,7 +99,7 @@ The immutable record issued at the end of a passed assessment (BR-008). Code: `c
 _Avoid_: diploma, badge, seal. "Seal" never names the certificate; in the code, `seal` is only the operation that computes a certificate hash (see Certificate hash).
 
 **Certificate hash**:
-The certificate's public id, used in the link and the QR Code (ADR 0004). Sealing a canonical record computes it; verification recomputes it. Code: `certificate_hash`; the operations `CertificateHasher.seal` and `CertificateHasher.matches`.
+The certificate's public id, used in the link and the QR Code (ADR 0004). Sealing a canonical record computes it; verification recomputes it. Code: `certificate_hash`; the operations `CertificateHasher.seal` and `CertificateHasher.matches`; on the web, `certificateId` (`isCertificateId`, `CertificateQrCode`).
 _Avoid_: code, token, key.
 
 **Canonical record**:
