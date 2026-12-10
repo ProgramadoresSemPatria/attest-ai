@@ -209,7 +209,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] CI runs `next build` and React Doctor (fails on any warning); web jobs share a setup composite action; a new push cancels the run it replaces
 - [x] Local git hooks with lefthook: staged files fixed on commit (eslint, ruff), type checks on push (tsc, mypy)
 - [x] Pull request labels: type from the Conventional Commits title, size from changed lines without lockfiles; a non-conventional title gets a warning, never a failure
-- [ ] CI also runs API and web tests, `pip-audit` and `pnpm audit` (once real tests exist)
+- [x] CI runs the API tests (pytest on SQLite and fakeredis, no service or secret) in their own job, fails closed when the run is incomplete, every test is skipped or the report is unreadable, and puts the pytest outcome and counts on the run page
+- [ ] CI also runs the web tests, the PostgreSQL tests, `pip-audit` and `pnpm audit`
 
 ### Step 1b: Candidate accounts
 
