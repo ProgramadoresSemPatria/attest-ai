@@ -1,5 +1,6 @@
 """Shared fixtures. The `.env` is never read in tests: it could point at real services."""
 
+import logging
 import os
 
 os.environ["ENVIRONMENT"] = "test"
@@ -28,6 +29,11 @@ from src.infrastructure.redis.attempt_counter import RedisAttemptCounter  # noqa
 from src.infrastructure.redis.code_store import RedisCodeStore  # noqa: E402
 from src.infrastructure.redis.refresh_token_store import RedisRefreshTokenStore  # noqa: E402
 from src.main import create_app  # noqa: E402
+
+# aiosqlite (tests only; the API runs on asyncpg) traces every statement at DEBUG with its bound values: a
+# certificate hash, a salt, a candidate name. Pinned at INFO, so a test or `--log-level=DEBUG` that lowers the
+# root logger never records them and pytest never prints them in a failure report. Other loggers keep DEBUG.
+logging.getLogger("aiosqlite").setLevel(logging.INFO)
 
 FRONTEND_ORIGIN = "http://localhost:3000"
 SECRET = b"test-only-secret-0123456789abcdef"
