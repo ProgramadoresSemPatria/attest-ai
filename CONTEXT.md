@@ -122,7 +122,7 @@ _Avoid_: Next cache, CDN cache.
 
 - A **Candidate** has one **Account**, which has many **Login sessions**.
 - An **Assessment** belongs to one **Candidate** and one **Track**, and has one **Challenge**.
-- An **Assessment** has many **Executions**, one **Submission**, one **Interview** with 2 to 3 **Questions**, one **Report** and at most one **Certificate**.
+- An **Assessment** has many **Executions**, one **Submission**, one **Interview** with 2 to 3 **Questions** plus at most 1 deeper one, one **Report** and at most one **Certificate**.
 - A **Certificate** is found by its **Certificate hash** on the **Verification page**.
 
 ## Flagged ambiguities
