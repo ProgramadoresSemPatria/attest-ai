@@ -6,14 +6,16 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from src.application.ports.ai import ModelsFor, TextModel
-from src.application.ports.auth import AttemptCounter, Mailer
+from src.application.ports.auth import AttemptCounter, IdentityProviderClient, Mailer
 from src.application.ports.challenge import ChallengeGenerator, SubmissionEvaluator
 from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
 from src.application.use_cases.auth import AuthUseCases
 from src.application.use_cases.certificate_verification import CertificateVerification
+from src.application.use_cases.provider_login import ProviderLoginUseCases
 from src.config import Settings, get_settings
-from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL
+from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL, OAUTH_ATTEMPT_TTL
+from src.domain.value_objects.identity_provider import IdentityProvider
 from src.infrastructure.ai import gemini_challenge, gemini_evaluator
 from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
 from src.infrastructure.ai.gemini_client import PROVIDER as GEMINI
@@ -23,6 +25,7 @@ from src.infrastructure.ai.groq_client import PROVIDER as GROQ
 from src.infrastructure.ai.groq_client import GroqTextModel
 from src.infrastructure.cryptography.access_tokens import JwtAccessTokens
 from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHasher
+from src.infrastructure.cryptography.oauth_attempts import JwtOAuthAttemptSealer
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher
 from src.infrastructure.database.account_repository import SqlAccountRepository
 from src.infrastructure.database.certificate_repository import SqlCertificateRepository
@@ -30,6 +33,8 @@ from src.infrastructure.database.engine import create_engine, create_session_fac
 from src.infrastructure.email.resend import ResendMailer
 from src.infrastructure.email.senders import ConsoleMailer
 from src.infrastructure.execution.sandbox import SandboxService
+from src.infrastructure.identity.github import GitHubIdentityProvider
+from src.infrastructure.identity.google import GoogleIdentityProvider
 from src.infrastructure.jobs.runner import JobRunner
 from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
 from src.infrastructure.redis.circuit_store import RedisCircuitStore
@@ -47,15 +52,16 @@ Closer = Callable[[], Awaitable[None]]
 
 def build_auth(
     settings: Settings, engine: AsyncEngine | None
-) -> tuple[AuthUseCases | None, AttemptCounter | None, list[Closer]]:
+) -> tuple[AuthUseCases | None, ProviderLoginUseCases | None, AttemptCounter | None, list[Closer]]:
     """Wire the auth use cases and the attempt counter; None (routes answer 503) without a database, Redis or
     a mailer. The counter also holds the BR-010 usage limits.
 
     Resend (D-07) is used whenever it is configured. Otherwise only outside prod the console mailer stands
-    in; prod without Resend has no mailer, since the console one would log codes.
+    in; prod without Resend has no mailer, since the console one would log codes. Google and GitHub login
+    (BR-016) are each on only with their keys; without them e-mail and password login is unchanged.
     """
     if engine is None or not settings.redis_url:
-        return None, None, []
+        return None, None, None, []
     closers: list[Closer] = []
     mailer: Mailer
     if settings.resend_configured:
@@ -65,13 +71,14 @@ def build_auth(
     elif not settings.is_prod:
         mailer = ConsoleMailer()
     else:
-        return None, None, []
+        return None, None, None, []
     redis = create_redis(settings.redis_url)
     # Outside prod a missing key gets a random one: codes and sessions then die with the process.
     secret = settings.secret_key.get_secret_value().encode() or secrets.token_bytes(32)
+    accounts = SqlAccountRepository(create_session_factory(engine))
     attempts = RedisAttemptCounter(redis)
     auth = AuthUseCases(
-        accounts=SqlAccountRepository(create_session_factory(engine)),
+        accounts=accounts,
         hasher=BcryptPasswordHasher(),
         access_tokens=JwtAccessTokens(secret, ACCESS_TOKEN_TTL),
         refresh_tokens=RedisRefreshTokenStore(redis),
@@ -79,7 +86,38 @@ def build_auth(
         attempts=attempts,
         mailer=mailer,
     )
-    return auth, attempts, [*closers, redis.aclose]
+    providers, provider_closers = build_identity_providers(settings)
+    provider_login = ProviderLoginUseCases(
+        accounts=accounts,
+        providers=providers,
+        attempts=JwtOAuthAttemptSealer(secret, OAUTH_ATTEMPT_TTL),
+        open_session=auth.open_session,
+    )
+    return auth, provider_login, attempts, [*closers, *provider_closers, redis.aclose]
+
+
+def build_identity_providers(
+    settings: Settings,
+) -> tuple[dict[IdentityProvider, IdentityProviderClient], list[Closer]]:
+    providers: dict[IdentityProvider, IdentityProviderClient] = {}
+    closers: list[Closer] = []
+    if settings.google_configured:
+        google = GoogleIdentityProvider(
+            settings.google_client_id,
+            settings.google_client_secret.get_secret_value(),
+            settings.provider_redirect_uri(IdentityProvider.GOOGLE),
+        )
+        providers[IdentityProvider.GOOGLE] = google
+        closers.append(google.aclose)
+    if settings.github_configured:
+        github = GitHubIdentityProvider(
+            settings.github_client_id,
+            settings.github_client_secret.get_secret_value(),
+            settings.provider_redirect_uri(IdentityProvider.GITHUB),
+        )
+        providers[IdentityProvider.GITHUB] = github
+        closers.append(github.aclose)
+    return providers, closers
 
 
 def build_certificate_verification(engine: AsyncEngine | None) -> CertificateVerification | None:
@@ -184,6 +222,7 @@ def create_app(
     settings: Settings | None = None,
     *,
     auth: AuthUseCases | None = None,
+    provider_login: ProviderLoginUseCases | None = None,
     attempts: AttemptCounter | None = None,
     certificate_verification: CertificateVerification | None = None,
 ) -> FastAPI:
@@ -194,7 +233,11 @@ def create_app(
     if settings.database_url and (auth is None or certificate_verification is None):
         engine = create_engine(settings.database_url)
     if auth is None:
-        auth, attempts, closers = build_auth(settings, engine)
+        auth, built_provider_login, built_attempts, closers = build_auth(settings, engine)
+        if provider_login is None:
+            provider_login = built_provider_login
+        if attempts is None:
+            attempts = built_attempts
     if certificate_verification is None:
         certificate_verification = build_certificate_verification(engine)
     if engine is not None:
@@ -224,6 +267,7 @@ def create_app(
     )
     app.state.settings = settings
     app.state.auth = auth
+    app.state.provider_login = provider_login
     app.state.certificate_verification = certificate_verification
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
     app.state.challenge_generator = challenge_generator

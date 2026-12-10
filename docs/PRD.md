@@ -182,7 +182,7 @@ New ids continue from the highest one; a removed requirement keeps its id retire
   - Logging in with Google or GitHub with the e-mail of a verified account logs into that account, and its password still works afterwards.
   - Logging in with Google or GitHub with the e-mail of an account that was never verified logs into it, marks it verified, and its old password no longer works.
   - An account linked to both Google and GitHub logs in with either one.
-  - A Google or GitHub account already linked to another account is refused, and neither account changes.
+  - A Google or GitHub login whose e-mail belongs to an account already linked to a different account of that provider is refused, and no account changes.
   - A provider e-mail not marked verified is refused, and no account is created or linked.
   - A password login on an account created through a provider gets the same answer as a wrong password (BR-012).
   - A return from the provider without the matching attempt from the same browser, or after 10 minutes, is refused and opens no session.

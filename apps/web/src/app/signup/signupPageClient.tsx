@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 
 import { AuthCard } from "@/components/auth/authCard";
+import { ProviderButtons } from "@/components/auth/providerButtons";
 import { SignupForm } from "@/components/auth/signupForm";
 import { TextLink } from "@/components/common/textLink";
 import { ROUTES } from "@/constants/routes";
@@ -22,6 +23,7 @@ export function SignupPageClient() {
         </>
       }
     >
+      <ProviderButtons />
       <SignupForm />
     </AuthCard>
   );

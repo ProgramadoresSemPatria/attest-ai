@@ -1,5 +1,6 @@
 import { router } from "../../trpc";
 import { forgotPassword } from "./forgotPassword";
+import { getProviders } from "./getProviders";
 import { getSession } from "./getSession";
 import { login } from "./login";
 import { logout } from "./logout";
@@ -11,6 +12,7 @@ import { verifyEmail } from "./verifyEmail";
 /** Mirrors FastAPI's `/api/v1/auth` routes one to one; FastAPI owns every auth rule. */
 export const authRouter = router({
   getSession,
+  getProviders,
   signup,
   resendVerification,
   verifyEmail,

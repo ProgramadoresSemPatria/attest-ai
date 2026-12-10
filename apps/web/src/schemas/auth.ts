@@ -33,6 +33,10 @@ export const AccountSchema = z.object({
 
 export const MessageSchema = z.object({ message: z.string() });
 
+/** The login providers that are on (BR-016); a provider without credentials is left out. */
+export const IdentityProviderSchema = z.enum(["google", "github"]);
+export const ProvidersSchema = z.object({ providers: z.array(IdentityProviderSchema) });
+
 /** A 204 answer: no body at all. */
 export const NoContentSchema = z.undefined();
 
@@ -42,6 +46,8 @@ export type VerifyEmailInput = z.infer<typeof VerifyEmailInputSchema>;
 export type ResetPasswordInput = z.infer<typeof ResetPasswordInputSchema>;
 export type Account = z.infer<typeof AccountSchema>;
 export type Message = z.infer<typeof MessageSchema>;
+export type IdentityProvider = z.infer<typeof IdentityProviderSchema>;
+export type Providers = z.infer<typeof ProvidersSchema>;
 
 // Forms. Their output is what the mutation sends: the e-mail is trimmed first.
 
