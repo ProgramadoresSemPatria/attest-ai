@@ -52,6 +52,7 @@ Web, from `apps/web`:
 | React Doctor (fails on any warning; offline: no score API, crash reports or supply-chain scan). Not `pnpm doctor`: that is pnpm's own command | `pnpm run react-doctor` | yes (in `check`) |
 | Build | `pnpm build` | yes (in `check`) |
 | All four | `pnpm check` | yes |
+| Tests (`node --test`; `tests/support/register.mjs` transpiles TS/TSX with the project's `typescript`, resolves `@/` and stubs `server-only`; no test framework) | `pnpm test` | yes |
 | Known vulnerabilities | `pnpm audit --prod` | when adding a package |
 | Add a shadcn/ui component (written to `src/components/ui/`; config in `components.json`) | `pnpm dlx shadcn@latest add <name>` | |
 
@@ -102,6 +103,8 @@ apps/web/src/
 │   │                    # here (doctor.config.json)
 │   ├── providers/       # Providers.tsx: TanStack Query, the tRPC client and the toasts (sonner)
 │   ├── auth/            # the auth card frame, forms and their pieces (code input, resend, rules)
+│   ├── certificate/     # server components for a certificate: the QR Code and link to its
+│   │                    # verification page (origin from PUBLIC_ORIGIN, never from the request)
 │   ├── header/          # the logged-in header (wordmark, centre slot for the assessment) and account menu
 │   └── common/          # form pieces shared across flows (field, password input, submit, errors, links)
 ├── hooks/               # one hook per file (useXxx.ts): tRPC queries and mutations, pending e-mail,
@@ -109,12 +112,14 @@ apps/web/src/
 ├── constants/           # errorCodes.ts (every error code, its pt-BR message, field messages), routes,
 │                        # storage keys
 ├── schemas/             # zod: API shapes and form schemas (XxxSchema + type Xxx)
-├── utils/               # plain helpers: password rules, error message lookup, pending e-mail storage
+├── utils/               # plain helpers: password rules, error message lookup, pending e-mail storage,
+│                        # certificate id and verification URL, QR Code as an SVG path (lean-qr)
 ├── trpc/                # browser side: tRPC client, provider and useTRPC; the QueryClient factory
 ├── server/              # server only: client code imports nothing from here but the AppRouter type
 │   ├── api/             # tRPC: trpc.ts (init, middlewares), root.ts, routers/<area>/ one procedure
 │   │                    # per file (verb first) plus index.ts building the router
-│   └── utils/fastapi/   # FastAPI client, header allowlist and cookies (config.ts), errors, Redis cache
+│   └── utils/           # publicOrigin.ts (PUBLIC_ORIGIN); fastapi/: FastAPI client, header allowlist
+│                        # and cookies (config.ts), errors, Redis cache
 ├── lib/                 # utils.ts with shadcn's `cn` only (the alias in components.json)
 ├── types/
 └── proxy.ts             # optimistic redirect of / to /login when there is no session cookie
@@ -168,7 +173,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 - uvicorn's access log, and any request-path logging in the hosting layer, writes each request's raw path, so `GET /api/v1/certificate/{certificate_hash}` puts the whole identifier there. ADR 0004 accepts that for HTTP access logs only, and requires them to be kept with restricted access (the identifier is a bearer link); nothing sets up that restriction yet (D-04). Logs the application writes never hold the whole identifier: at most its first 12 characters, and the crash log writes the route template.
 - The client IP is the TCP peer. Behind a proxy (Railway, Vercel), the per-IP sign-up limit sees the proxy's IP until uvicorn is started with `--proxy-headers` and the proxy's address in `--forwarded-allow-ips`.
 - On Windows, use `127.0.0.1` instead of `localhost` in `REDIS_URL`: `localhost` tries IPv6 first and times out, which the API reports as 503.
-- The web has no tests yet: its gate proves only lint, types and build. Nothing checks the BFF against a running API: the refresh-and-retry, the cookie copy, the proxy and the Redis cache were never run.
+- The web's only tests (`pnpm test`) cover the certificate QR Code: id and origin validation, the URL, and decoding the drawn code back to that URL with jsQR. Nothing renders it on a page yet, and it was never scanned by a phone or printed. A page that renders it must render dynamically (after `await connection()` or another request-time read) with `PUBLIC_ORIGIN` set: in a prerendered page Next freezes the build machine's value into the HTML. The rest of the web gate proves only lint, types and build. Nothing checks the BFF against a running API: the refresh-and-retry, the cookie copy, the proxy and the Redis cache were never run.
 - The auth screens (`/login`, `/signup`, `/forgotPassword`, `/verifyEmail`, `/resetPassword`) and the home page were checked by the gate and by a headless-browser run against `pnpm start` with no API (tRPC answers mocked by route interception), never clicked through against a running API.
 - The refresh dedupe is per web instance: two instances refreshing the same token at once end that login (ADR 0005).
 - CI (`.github/workflows/ci.yml`, push and pull request to `main`) runs ruff, mypy, import-linter, eslint, typecheck, React Doctor, `next build`, the docs gate and the API tests; web jobs share the `.github/actions/setup-web` composite action. All of these have run green on GitHub; the API test job first ran on PR #14. The API test job (`api (pytest)`, SQLite and fakeredis) loads a CI-only pytest plugin (`.github/scripts/ci_pytest_completion.py`) that records how far the session got, and `.github/scripts/pytest_report.py` fails the job when pytest failed, its JUnit report or completion record is missing or malformed, the run stopped before every selected test reached an outcome (`pytest.exit(returncode=0)`, `os._exit(0)`), or every test was skipped; partial skips pass. It guards against accidents, not hostile test code. Its failure paths were exercised locally only (the job's `run:` scripts replayed under `bash -e` against disposable copies), never as a red run on GitHub. Not in CI: the PostgreSQL variants of the certificate tests (CI has no PostgreSQL, so they skip), the web tests (none yet; their setup is in #13), `pip-audit` and `pnpm audit`; run those locally. `pr-labels.yml` has run on GitHub. It runs on `pull_request` (GitHub blocks `pull_request_target` on public repositories by default), so it labels only PRs from branches of this repository; a PR from a fork gets a read-only token and its label job fails.
@@ -196,6 +201,6 @@ Each of these is decided only on the server. A change near one runs its tests an
 
 ## Done when
 
-- The API gate (`ruff check .`, `ruff format --check .`, `mypy src`, `lint-imports`, `pytest -q`, `pip-audit`) and `pnpm check` in `apps/web` pass for the side the change touches.
+- The API gate (`ruff check .`, `ruff format --check .`, `mypy src`, `lint-imports`, `pytest -q`, `pip-audit`) and `pnpm check` and `pnpm test` in `apps/web` pass for the side the change touches.
 - The PRD (requirements and tasks), `CONTEXT.md` and `docs/adr/` are updated in the same change when a rule, a term or a decision changed.
 - No secret, credential or personal data in code, logs, commits or docs.
