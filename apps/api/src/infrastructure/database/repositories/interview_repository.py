@@ -1,6 +1,6 @@
 from sqlalchemy.orm import Session
 
-from src.infrastructure.database.models.interview import InterviewModel
+from src.infrastructure.database.models import InterviewRow
 
 
 class InterviewRepository:
@@ -14,8 +14,8 @@ class InterviewRepository:
         question: str,
         candidate_answer: str | None = None,
         ai_feedback: str | None = None,
-    ) -> InterviewModel:
-        interview = InterviewModel(
+    ) -> InterviewRow:
+        interview = InterviewRow(
             attempt_id=attempt_id,
             round_number=round_number,
             question=question,
@@ -27,9 +27,10 @@ class InterviewRepository:
         self.db.refresh(interview)
         return interview
 
-    def get_by_attempt_and_round(self, attempt_id: str, round_number: int) -> InterviewModel | None:
+    def get_by_attempt_and_round(self, attempt_id: str, round_number: int) -> InterviewRow | None:
         return (
-            self.db.query(InterviewModel)
-            .filter(InterviewModel.attempt_id == attempt_id, InterviewModel.round_number == round_number)
+            self.db.query(InterviewRow)
+            .filter(InterviewRow.attempt_id == attempt_id, InterviewRow.round_number == round_number)
             .first()
         )
+
