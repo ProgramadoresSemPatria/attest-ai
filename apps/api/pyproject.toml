@@ -6,6 +6,7 @@ dependencies = [
     "alembic",
     "asyncpg",
     "bcrypt",
+    "duckdb",
     "fastapi[standard]",
     "httpx",
     "pydantic-settings",
@@ -71,7 +72,7 @@ layers = [
 name = "Domain and application import no web framework, database driver, token or hashing library (ADR 0003)"
 type = "forbidden"
 source_modules = ["src.domain", "src.application"]
-forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "redis", "httpx", "jwt", "bcrypt"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "redis", "httpx", "jwt", "bcrypt", "duckdb"]
 
 [[tool.importlinter.contracts]]
 name = "utils imports no layer (AGENTS.md: standard-library helpers any layer may import)"
