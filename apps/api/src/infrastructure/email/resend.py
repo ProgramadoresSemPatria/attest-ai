@@ -23,14 +23,6 @@ def _retryable(status: int) -> bool:
 
 
 class ResendMailer:
-    """Sends through the Resend HTTP API (D-07); SMTP is blocked on the hosting plan we target.
-
-    Each method only schedules the send and returns: an HTTP call inside the request would make a known
-    e-mail (which gets a message) slower than an unknown one (which gets none), and leak which e-mails have
-    an account (BR-011, BR-013). Sending never raises; a failure is logged with the e-mail kind and the
-    HTTP status or exception class only, never the address, the code or the key.
-    """
-
     def __init__(
         self,
         api_key: str,

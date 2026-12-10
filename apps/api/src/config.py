@@ -23,6 +23,13 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr = SecretStr("")
     # The model id comes from config, not code: providers retire models (ADR 0001). Empty also refuses.
     gemini_model: str = ""
+    # AI circuit breaker and rate limit, per provider (ADR 0001). The per-minute budgets must stay below
+    # each provider's free tier; the per-assessment cap counts both providers together.
+    ai_circuit_failure_threshold: int = 3
+    ai_circuit_cooldown_seconds: int = 60
+    ai_calls_per_assessment: int = 30
+    gemini_calls_per_minute: int = 8
+    groq_calls_per_minute: int = 25
 
     @property
     def is_prod(self) -> bool:
@@ -53,6 +60,24 @@ class Settings(BaseSettings):
             raise ValueError("e-mail settings incomplete: EMAIL_FROM is missing (RESEND_API_KEY is set)")
         if self.email_from and not has_key:
             raise ValueError("e-mail settings incomplete: RESEND_API_KEY is missing (EMAIL_FROM is set)")
+        return self
+
+    @model_validator(mode="after")
+    def _ai_limits_are_positive(self) -> Self:
+        # Any environment: zero or a negative value would open every circuit or refuse every AI call.
+        below_one = [
+            name
+            for name, value in (
+                ("AI_CIRCUIT_FAILURE_THRESHOLD", self.ai_circuit_failure_threshold),
+                ("AI_CIRCUIT_COOLDOWN_SECONDS", self.ai_circuit_cooldown_seconds),
+                ("AI_CALLS_PER_ASSESSMENT", self.ai_calls_per_assessment),
+                ("GEMINI_CALLS_PER_MINUTE", self.gemini_calls_per_minute),
+                ("GROQ_CALLS_PER_MINUTE", self.groq_calls_per_minute),
+            )
+            if value < 1
+        ]
+        if below_one:
+            raise ValueError(f"AI limits must be 1 or more: {', '.join(below_one)}")
         return self
 
     @model_validator(mode="after")

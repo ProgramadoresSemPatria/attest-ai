@@ -25,3 +25,7 @@ def code_attempts(purpose: CodePurpose, email: str) -> str:
 
 def attempts(key: str) -> str:
     return f"attempts:{key}"
+
+
+def ai_circuit_open(provider: str) -> str:
+    return f"ai_circuit_open:{provider}"
