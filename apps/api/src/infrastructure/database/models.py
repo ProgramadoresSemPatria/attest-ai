@@ -41,7 +41,7 @@ class CertificateRow(Base):
     )
 
     certificate_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
-    assessment_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    assessment_id: Mapped[uuid.UUI                 D] = mapped_column(Uuid)
     format: Mapped[str] = mapped_column(String(64))
     # PostgreSQL counts varchar length in characters: the 120 code points of ADR 0004.
     candidate_name: Mapped[str] = mapped_column(String(120))
