@@ -246,7 +246,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 
 ### Step 3: Telemetry and interview
 
-- [ ] D-09: run the LangGraph spike against its acceptance criteria; if it passes, record the decision as an ADR; if not, option 2
+- [x] Decide D-09: option 2, our own state machine, without the LangGraph spike (ADR 0009)
 - [ ] Editor telemetry: pastes with the pasted snippet, tab switches and time (BR-005)
 - [ ] AI clients for Gemini and Groq, each on when its key and model id are set; fallback to the other when both are on; timeout and retries (ADR 0001)
 - [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006)
@@ -339,7 +339,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
   - **Volume:** about 5,000 characters per candidate per language (internal estimate covering the page and the feedback; BR-009 keeps feedback off the public page, so the real figure is likely lower; to confirm on a real certificate), which is about 100 candidates per month in one language on the free plan.
   - **Validate before deciding:** translate one sample certificate with options 1 and 2, both with the glossary, and compare; count the real characters per candidate. Also open: whether the PoC needs translation at all, and which languages.
   - **Sources:** support.deepl.com (DeepL API Free), developers.deepl.com (usage limits, estimating character usage, voice overview).
-- **D-09: Interview orchestration.** How the turns of the BR-006 interview are driven; which AI provider answers is ADR 0001. The interview must wait for the candidate without holding a server worker, resume from the same point after a dropped connection or a restart (BR-006: the assessment stays pending and can be resumed), cap questions at 2 to 3 plus 1 deeper (BR-006), and validate each question against a schema before it is shown (BR-007). It does not grade: grading runs after the interview ends. Owner: product owner, before step 3. **Chosen 2026-12-08: option 1, LangGraph, if the spike below passes its acceptance criteria; otherwise option 2.** It becomes an ADR only after the spike, when the decision is settled.
+- **D-09: Interview orchestration.** How the turns of the BR-006 interview are driven; which AI provider answers is ADR 0001. The interview must wait for the candidate without holding a server worker, resume from the same point after a dropped connection or a restart (BR-006: the assessment stays pending and can be resumed), cap questions at 2 to 3 plus 1 deeper (BR-006), and validate each question against a schema before it is shown (BR-007). It does not grade: grading runs after the interview ends. Owner: product owner, before step 3. **Chosen 2026-12-08: option 1, LangGraph, if the spike below passes its acceptance criteria; otherwise option 2.** It becomes an ADR only after the spike, when the decision is settled. **Decided 2026-12-09: option 2, without the spike** (ADR 0009): the interview rules settled since leave a linear flow whose hard parts are ours either way.
   - **Spike acceptance criteria (half a day, all must hold):**
     - A graph with 2 questions and 1 deeper question pauses waiting for the answer, with the assessment id as the thread id.
     - The process is killed between a question and its answer; after a restart the interview resumes at the same question from PostgreSQL, without calling the model again for steps already done (no repeated question, no extra AI cost).
