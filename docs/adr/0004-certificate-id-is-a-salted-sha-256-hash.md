@@ -89,3 +89,21 @@ The amendment above left the canonical record to be fixed before the first certi
 - The account needs a name before the first certificate is issued, entered under the name rules above.
 - Changing v1 after the first certificate means a v2 format; before it, a change updates the reference vector in the same change.
 - Look-alike letters from other scripts, and invisible marks after a base character, are not refused; the name is self-declared.
+
+## Amendment (2026-12-09: no score in the certificate)
+
+The product owner decided that the scores belong to the candidate only: the certificate states that the candidate passed a track, and the recruiter sees no number (BR-009). No certificate has been issued yet, so v1 is not frozen and changes in place, without a v2.
+
+- **Canonical record v1 has five fields:** `assessment_id`, `candidate_name`, `format`, `issued_at` and `track`, serialized in that byte order under the rules above. `independence_score`, `reasoning_score` and `technical_score` leave the record and its validation; the scores live only in the report (BR-007).
+- **Reference vectors.** The vector above and the three others are recomputed without the scores in the same change that updates the hashing code; until then the code still hashes eight fields and disagrees with this amendment (PRD, Step 5).
+
+### Rejected in this amendment
+
+- **Keep the scores in the record and hide them on the page.** No code change, and the hash would still prove the scores were not edited. But it keeps private data inside the one object built for the public, so anything that ever publishes the record, such as the anchoring in D-10, would publish the scores too; the report already holds them for the candidate.
+- **A v2 format.** The rule above for changes after the first certificate. Nothing has been issued, so a second format would only add a verifier path that no certificate uses.
+
+### Consequences of the amendment
+
+- A recruiter cannot tell a pass at 70 from a pass at 100 on the certificate; the certificate is a pass or nothing.
+- The certificate hash core loses three fields and every reference vector changes; the tests fail until they are recomputed, which is loud.
+- Once the first certificate is issued, adding a score back is a v2 format.

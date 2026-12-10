@@ -103,7 +103,7 @@ The certificate's public id, used in the link and the QR Code (ADR 0004). Sealin
 _Avoid_: code, token, key.
 
 **Canonical record**:
-The fixed, versioned set of certificate fields the certificate hash covers: the public facts on the verification page (the candidate's name copied from the account at issue, track, issue time and the three scores) and internal fields never shown (assessment id and format version). The salt is hashed with it but is not part of it (ADR 0004). Code: `CertificateRecord`.
+The fixed, versioned set of certificate fields the certificate hash covers: the public facts on the verification page (the candidate's name copied from the account at issue, track and issue time; never a score) and internal fields never shown (assessment id and format version). The salt is hashed with it but is not part of it (ADR 0004). Code: `CertificateRecord`.
 _Avoid_: payload, body, certificate data.
 
 **Verification page**:
