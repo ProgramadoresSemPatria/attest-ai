@@ -1,11 +1,12 @@
 import re
+from typing import Any
 
 import duckdb
 
 
 class SandboxService:
     @staticmethod
-    def execute_sql_challenge(dataset_payload: str, solution_code: str) -> dict:
+    def execute_sql_challenge(dataset_payload: str, solution_code: str) -> dict[str, Any]:
         forbidden_keywords = [
             "drop",
             "delete",

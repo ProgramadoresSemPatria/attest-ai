@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
@@ -19,7 +21,7 @@ async def generate_challenge(payload: ChallengeGenerateRequest) -> ChallengeResp
     """Gera um novo desafio técnico utilizando o Gemini e persiste."""
     try:
         ai_service = GeminiChallengeService()
-        generated = ai_service.generate_challenge(track=payload.track)
+        generated = await ai_service.generate_challenge(track=payload.track)
 
         return ChallengeResponse(
             id="mock-challenge-id",
@@ -27,7 +29,7 @@ async def generate_challenge(payload: ChallengeGenerateRequest) -> ChallengeResp
             seed=generated.seed,
             scenario=generated.scenario,
             dataset=generated.dataset,
-            created_at=None,  # type: ignore
+            created_at=datetime.now(UTC),
         )
     except Exception as e:
         raise HTTPException(

@@ -16,7 +16,7 @@ async def submit_challenge(payload: ChallengeSubmitRequest) -> ChallengeSubmitRe
         )
 
         evaluator = GeminiEvaluatorService()
-        evaluation = evaluator.evaluate_submission(
+        evaluation = await evaluator.evaluate_submission(
             scenario="Sample technical scenario",
             solution_code=payload.solution_code,
             paste_count=payload.telemetry.paste_count,
