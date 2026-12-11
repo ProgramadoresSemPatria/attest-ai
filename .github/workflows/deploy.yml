@@ -1,0 +1,38 @@
+# Deploys main to Railway. The services have no GitHub source (no Railway GitHub App), so the CLI uploads each
+# folder and Railway builds it from its Dockerfile. RAILWAY_TOKEN is a Railway project token for production.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Install the Railway CLI
+        run: npm install --global @railway/cli@5.80.5
+
+      - name: Deploy api
+        run: railway up apps/api --path-as-root --service api --ci
+
+      - name: Deploy web
+        run: railway up apps/web --path-as-root --service web --ci
