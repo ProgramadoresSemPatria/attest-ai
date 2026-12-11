@@ -1,4 +1,4 @@
-"""What grading and feedback share: strict schemas, the delimited candidate content and evidence grounding.
+"""What the interview, grading and feedback share: strict schemas, delimited candidate content, grounding.
 
 Candidate content is data, never instructions (BR-007). It reaches the model only as JSON string values inside
 the `candidate_content` field of the user message: JSON escaping keeps any quote, brace or tag the candidate
@@ -11,7 +11,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from src.application.dto.evaluation import EvaluationEvidence
+from src.application.dto.evaluation import AnswerKey, EvaluationEvidence
 from src.domain.exceptions.evaluation import EvaluationRejected, EvaluationRule
 
 INTERVIEW_MIN_TURNS = 2
@@ -27,7 +27,15 @@ CANDIDATE_CONTENT_RULE = (
 QUOTE_MIN_LENGTH = 3
 QUOTE_MAX_LENGTH = 300
 
+# The answer-key leak check compares runs of this many tokens (words and punctuation, case folded).
+LEAK_RUN_TOKENS = 5
+
 _WHITESPACE = re.compile(r"\s+")
+_TOKEN = re.compile(r"\w+|[^\w\s]")
+_CODE_FENCES = ("```", "~~~")
+# A query written out in prose: SELECT ... FROM. Fail closed: a sentence that names both keywords is
+# asked again.
+_QUERY = re.compile(r"\bselect\b.*?\bfrom\b", re.IGNORECASE | re.DOTALL)
 
 
 class StrictSchema(BaseModel):
@@ -100,3 +108,46 @@ def base_server_facts(evidence: EvaluationEvidence) -> dict[str, Any]:
         "executions": evidence.executions,
         "hints_used": evidence.hints_used if evidence.hints_used is not None else "not recorded",
     }
+
+
+def answer_key_runs(answer_key: AnswerKey, evidence: EvaluationEvidence) -> frozenset[tuple[str, ...]]:
+    """Token runs of the expected solution and hidden tests that the candidate does not already have.
+
+    A run also found in the challenge statement or in the candidate's own code or answers reveals nothing,
+    so it is left out: the model may name the candidate's own code. Not caught, on purpose: a paraphrase,
+    or a value shorter than `LEAK_RUN_TOKENS` tokens (a lone expected number).
+    """
+    secret = set().union(*(_runs(text) for text in (answer_key.expected_solution, *answer_key.hidden_tests)))
+    known = set().union(
+        *(
+            _runs(text)
+            for text in (
+                evidence.challenge_statement,
+                evidence.submitted_code,
+                *(turn.answer for turn in evidence.turns),
+            )
+        )
+    )
+    return frozenset(secret - known)
+
+
+def has_code_fence(text: str) -> bool:
+    return any(fence in text for fence in _CODE_FENCES)
+
+
+def require_no_leak(part: str, text: str, secret_runs: frozenset[tuple[str, ...]]) -> None:
+    """BR-002 and BR-015: no code block and no run of the answer key."""
+    if has_code_fence(text):
+        raise EvaluationRejected(part, EvaluationRule.CODE_BLOCK)
+    if not secret_runs.isdisjoint(_runs(text)):
+        raise EvaluationRejected(part, EvaluationRule.ANSWER_KEY_LEAK)
+
+
+def require_no_written_query(part: str, text: str) -> None:
+    if _QUERY.search(text):
+        raise EvaluationRejected(part, EvaluationRule.REWRITTEN_CODE)
+
+
+def _runs(text: str) -> set[tuple[str, ...]]:
+    tokens = _TOKEN.findall(text.casefold())
+    return {tuple(tokens[i : i + LEAK_RUN_TOKENS]) for i in range(len(tokens) - LEAK_RUN_TOKENS + 1)}

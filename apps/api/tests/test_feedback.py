@@ -166,3 +166,10 @@ async def test_naming_the_candidates_own_code_in_prose_is_not_a_leak() -> None:
     )
 
     assert feedback.strengths[0].text.startswith("Your partition")
+
+
+async def test_an_extra_field_in_a_nested_entry_is_refused() -> None:
+    entry = point("You picked a window function.") | {"severity": "low"}
+
+    with pytest.raises(ValidationError):
+        await review(proposal(strengths=[entry]))

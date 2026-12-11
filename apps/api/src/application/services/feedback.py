@@ -5,15 +5,10 @@ The model never sees the answer key: the prompt carries the hidden test counts a
 a correct query on its own. A refused feedback raises `EvaluationRejected`; asking again is the platform's,
 not this module's.
 
-The leak check compares runs of 5 tokens (words and punctuation, case folded): a run of the expected
-solution or of a hidden test found in the feedback is a leak, unless the run is also in the candidate's own
-code or answers or in the challenge statement, which the candidate already has. Its limits, on purpose: a
-paraphrase or a value shorter than 5 tokens (a lone expected number) is not caught; and evidence quotes are
-exempt, since they must be verbatim
-from the candidate's own code or answers and reveal nothing new to them.
+The leak check and its limits are `answer_key_runs` in `evaluation_content`. Evidence quotes are exempt
+from it: they must be verbatim from the candidate's own code or answers and reveal nothing new to them.
 """
 
-import re
 from dataclasses import dataclass
 from typing import Annotated
 
@@ -24,24 +19,20 @@ from src.application.services.evaluation_content import (
     CANDIDATE_CONTENT_RULE,
     Quote,
     StrictSchema,
+    answer_key_runs,
     base_server_facts,
     candidate_document,
     grounding_sources,
+    has_code_fence,
     require_finished_interview,
     require_grounded,
+    require_no_leak,
+    require_no_written_query,
 )
 from src.domain.exceptions.evaluation import EvaluationRejected, EvaluationRule
 from src.domain.value_objects.report_scores import ReportScores
 
-LEAK_RUN_TOKENS = 5
-
 Text = Annotated[str, StringConstraints(min_length=1, max_length=600, pattern=r"\S")]
-
-_CODE_FENCES = ("```", "~~~")
-# A query written out in prose: SELECT ... FROM. Fail closed: a sentence that names both keywords is asked
-# again.
-_QUERY = re.compile(r"\bselect\b.*?\bfrom\b", re.IGNORECASE | re.DOTALL)
-_TOKEN = re.compile(r"\w+|[^\w\s]")
 
 
 class FeedbackPoint(StrictSchema):
@@ -110,7 +101,7 @@ def accept_feedback(
 ) -> CandidateFeedback:
     require_finished_interview(evidence)
     sources = grounding_sources(evidence)
-    secret_runs = _answer_key_runs(answer_key, evidence)
+    secret_runs = answer_key_runs(answer_key, evidence)
     for part, points in (
         ("strengths", proposal.strengths),
         ("mistakes", proposal.mistakes),
@@ -119,7 +110,7 @@ def accept_feedback(
         require_grounded(f"feedback.{part}", tuple(point.evidence for point in points), sources)
         for point in points:
             _require_clean(f"feedback.{part}", point.text, secret_runs)
-            if any(fence in point.evidence for fence in _CODE_FENCES):
+            if has_code_fence(point.evidence):
                 raise EvaluationRejected(f"feedback.{part}", EvaluationRule.CODE_BLOCK)
     for text in proposal.recommendations:
         _require_clean("feedback.recommendations", text, secret_runs)
@@ -131,30 +122,8 @@ def accept_feedback(
     )
 
 
-def _runs(text: str) -> set[tuple[str, ...]]:
-    tokens = _TOKEN.findall(text.casefold())
-    return {tuple(tokens[i : i + LEAK_RUN_TOKENS]) for i in range(len(tokens) - LEAK_RUN_TOKENS + 1)}
-
-
-def _answer_key_runs(answer_key: AnswerKey, evidence: EvaluationEvidence) -> frozenset[tuple[str, ...]]:
-    secret = set().union(*(_runs(text) for text in (answer_key.expected_solution, *answer_key.hidden_tests)))
-    known = set().union(
-        *(
-            _runs(text)
-            for text in (
-                evidence.challenge_statement,
-                evidence.submitted_code,
-                *(t.answer for t in evidence.turns),
-            )
-        )
-    )
-    return frozenset(secret - known)
-
-
 def _require_clean(part: str, text: str, secret_runs: frozenset[tuple[str, ...]]) -> None:
-    if any(fence in text for fence in _CODE_FENCES):
+    if has_code_fence(text):
         raise EvaluationRejected(part, EvaluationRule.CODE_BLOCK)
-    if _QUERY.search(text):
-        raise EvaluationRejected(part, EvaluationRule.REWRITTEN_CODE)
-    if not secret_runs.isdisjoint(_runs(text)):
-        raise EvaluationRejected(part, EvaluationRule.ANSWER_KEY_LEAK)
+    require_no_written_query(part, text)
+    require_no_leak(part, text, secret_runs)
