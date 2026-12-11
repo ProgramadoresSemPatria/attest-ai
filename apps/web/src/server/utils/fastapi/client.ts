@@ -44,15 +44,23 @@ interface RefreshOutcome {
 
 /** The only way server code reaches FastAPI. Renews an expired access token once, then retries. */
 export async function callApi<T>(ctx: ApiCallContext, call: ApiCall<T>): Promise<T> {
+  return (await callApiWithStatus(ctx, call)).data;
+}
+
+/** `callApi`, plus the success status, for a route whose 200 and 201 mean different things. */
+export async function callApiWithStatus<T>(
+  ctx: ApiCallContext,
+  call: ApiCall<T>,
+): Promise<{ status: number; data: T }> {
   const response = await send(ctx, call);
-  if (response.ok) return parse(response, call.schema);
+  if (response.ok) return { status: response.status, data: await parse(response, call.schema) };
 
   const body: unknown = await response.json().catch(() => null);
   const error = apiErrorFrom(response.status, body);
   if (error.status === 401 && error.code === ERROR_CODES.UNAUTHENTICATED && call.path !== REFRESH_PATH) {
     if (await renewSession(ctx)) {
       const retried = await send(ctx, call);
-      if (retried.ok) return parse(retried, call.schema);
+      if (retried.ok) return { status: retried.status, data: await parse(retried, call.schema) };
       throw apiErrorFrom(retried.status, await retried.json().catch(() => null));
     }
   }

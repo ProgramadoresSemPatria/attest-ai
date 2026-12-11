@@ -83,4 +83,6 @@ export const FIELD_ERRORS = {
   PASSWORD_TOO_LONG: "A senha deve ter no máximo 128 caracteres.",
   PASSWORD_WEAK: "A senha não atende aos requisitos.",
   CODE_INVALID: "Digite os 6 dígitos do código.",
+  NAME_REQUIRED: "Informe seu nome.",
+  NAME_TOO_LONG: "O nome deve ter no máximo 120 caracteres.",
 } as const;
