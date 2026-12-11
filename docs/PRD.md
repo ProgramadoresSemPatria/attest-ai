@@ -269,7 +269,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Groq adapter behind the same guard and probe, with the fallback between providers: a provider is on only with its key and model id; with both, generation and grading ask Gemini first and Groq when Gemini gave no valid answer or its circuit is open; with one, it does everything. A refusal by the per-assessment cap no longer spends the shared per-minute budget. Tested for Gemini only, Groq only and both, with fake endpoints; Llama's structured output was never checked against the schemas with the real model (ADR 0001)
 - [ ] Apply the per-assessment AI cap: the services and the guard already take the assessment id; the routes pass none until the assessment is stored, so the cap counts nothing yet (ADR 0001)
 - [ ] Prepared questions written with the challenge, in the same validated output, and kept on the server; a challenge filled from a Blueprint takes the Blueprint's; with both providers unavailable, a new challenge is filled from a Blueprint, and until Blueprints exist generation refuses (BR-006, ADR 0001)
-- [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006)
+- [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006). Built: asking and checking each question (cites lines of the submitted code, covers a paste by the 2nd question, never ends before the 2nd answer or asks a 4th, reveals no answer key); still to do: the orchestration (D-09), storing the turns and the routes
 - [ ] Interview screen
 - [ ] The "before starting" step tells the candidate that AI assistants are not allowed and that documentation and web search are (BR-005)
 - [ ] Decide D-13 (control of documentation and web access, and what follows a suspicion of AI use)
@@ -277,9 +277,9 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 ### Step 4: Report
 
 - [ ] Decide D-03 (weights, Independence Score formula and minimum score)
-- [ ] Structured AI grading, validated before it becomes a score (BR-007)
+- [ ] Structured AI grading, validated before it becomes a score (BR-007). Built: three integer scores 0 to 100 from a strict schema, each citing the candidate's code or answers, after a finished interview, requested again when invalid or ungrounded; still to do: storing the report, and the D-03 weights and pass mark
 - [ ] Results screen with the 3 scores
-- [ ] Feedback after the assessment ends, without the answer key, validated before it is shown (BR-015)
+- [ ] Feedback after the assessment ends, without the answer key, validated before it is shown (BR-015). Built: the four parts, each entry tied to the candidate's code or answers, refused with a code block, a written query or a piece of the answer key; still to do: storing it, the owner-only route and the screen
 
 ### Step 5: Certificate
 

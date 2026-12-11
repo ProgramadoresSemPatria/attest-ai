@@ -78,17 +78,29 @@ _Avoid_: chat, oral exam, defense.
 One turn of the interview: the AI asks, the candidate answers.
 _Avoid_: follow-up, message.
 
+**Citation**:
+The lines of the submitted code a question is about and a snippet that must sit on them, checked by the server before the question is shown (BR-006). Code: `CodeCitation`, checked by `check_question`.
+_Avoid_: reference, quote (a quote is evidence for a score or a feedback entry).
+
 **Hint**:
 Help the candidate asks for during the challenge; it counts toward the Independence Score (see D-05 in the PRD). Code: `hint`.
 _Avoid_: help, tip, clue.
 
 **Report**:
-The technical competence, reasoning and Independence Score of an assessment (BR-007). Code: `report`.
+The technical competence, reasoning and Independence Score of an assessment (BR-007). Code: `report`; its three scores are `ReportScores`.
 _Avoid_: result (a result belongs to an execution), scorecard.
 
 **Feedback**:
 What the candidate did well, what went wrong, what to improve and what to study next, shown to them when an assessment ends (BR-015). Never contains the expected solution or the hidden tests. Code: `feedback`.
 _Avoid_: correction, answer key, review (an answer key is exactly what it must not be).
+
+**Evidence**:
+What the server stored about an assessment and hands to the AI to question, grade and give feedback: the submitted code, the test counts, the telemetry and the interview turns. Every score and feedback entry quotes it, and a quote not found in the candidate's code or answers is refused (BR-007). Code: `EvaluationEvidence`.
+_Avoid_: context, input, transcript (the transcript is only the turns).
+
+**Answer key**:
+The challenge's expected solution and hidden tests (BR-002). Never sent to the AI for the interview or the feedback, never in a response; used only to check that AI output does not reveal it (BR-015). Code: `AnswerKey`.
+_Avoid_: solution (alone), gabarito, expected output.
 
 **Abandon**:
 The candidate ending an assessment in progress on their own; it counts as not passed (BR-014). Code: `abandon`, status `abandoned`.
