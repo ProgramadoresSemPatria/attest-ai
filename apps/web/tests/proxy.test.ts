@@ -90,6 +90,7 @@ describe("proxy on /verify/<id>", () => {
       const response = proxy(request(`/verify/${ID}`, cookie));
       assert.equal(passesThrough(response), true);
       assert.equal(response.headers.get("location"), null);
+      assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
     }
   });
 

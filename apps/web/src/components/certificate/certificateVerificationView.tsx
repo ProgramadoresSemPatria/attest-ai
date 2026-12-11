@@ -4,13 +4,8 @@ import type { ReactNode } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { VERIFICATION_COPY, VERIFICATION_TITLE_ID } from "@/constants/certificateVerification";
 import { cn } from "@/lib/utils";
-import {
-  type CertificateSummary,
-  type CertificateVerificationViewResult,
-  formatIssueDate,
-  SCORE_MAX,
-  TRACK_LABELS,
-} from "@/utils/certificateSummary";
+import type { CertificateSummary, CertificateVerificationResult } from "@/schemas/certificateVerification";
+import { formatIssueDate, SCORE_MAX, TRACK_LABELS } from "@/utils/certificateSummary";
 
 const SCORES = [
   { key: "technicalScore", label: "Competência técnica" },
@@ -19,7 +14,7 @@ const SCORES = [
 ] as const satisfies ReadonlyArray<{ key: keyof CertificateSummary; label: string }>;
 
 type CertificateVerificationViewProps = {
-  result: CertificateVerificationViewResult;
+  result: CertificateVerificationResult;
   /** Where "Tentar de novo" points: this page's own path, built by the caller from the id as received. */
   retryHref?: string;
 };

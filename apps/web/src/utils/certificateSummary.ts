@@ -1,6 +1,14 @@
+import {
+  type CertificateSummary,
+  CertificateSummarySchema,
+  type CertificateVerificationResult,
+  IssuedAtSchema,
+  type Track,
+} from "@/schemas/certificateVerification";
+
 /**
- * Display helpers for a certificate's public summary (BR-009): the track's name, the issue date and the
- * score bounds. Presentation only: they never decide whether a certificate is valid.
+ * Display helpers for a certificate's public summary (BR-009). The contract (fields, tracks, score and
+ * timestamp rules) is the BFF's, in `@/schemas/certificateVerification`: nothing here redefines it.
  */
 
 /** Track names stay in English on every screen (docs/frontend-plan.md glossary). */
@@ -8,53 +16,11 @@ export const TRACK_LABELS = {
   data_engineer: "Data Engineer",
   ai_engineer: "AI Engineer",
   full_stack_engineer: "Full Stack Engineer",
-} as const;
+} as const satisfies Record<Track, string>;
 
-export type CertificateTrack = keyof typeof TRACK_LABELS;
-
-/**
- * What the verification page renders: its input, not a second API contract. The BFF's
- * `verifyCertificate` owns the contract and its zod schemas. Once the BFF exports its result type,
- * either alias these two types to it or keep them and add a compile-time check that the BFF's type is
- * assignable to `CertificateVerificationViewResult`; never keep two hand-written copies that can drift.
- * `toViewResult` stays either way: it is the page's own fail-closed allowlist, not the BFF's validation.
- */
-export type CertificateSummary = {
-  candidateName: string;
-  track: CertificateTrack;
-  /** UTC timestamp, e.g. `2026-12-08T14:03:07Z`. */
-  issuedAt: string;
-  technicalScore: number;
-  reasoningScore: number;
-  independenceScore: number;
-};
-
-export type CertificateVerificationViewResult =
-  | { status: "valid"; certificate: CertificateSummary }
-  | { status: "invalid" }
-  | { status: "not_found" }
-  | { status: "unavailable" };
-
-const UNAVAILABLE = { status: "unavailable" } as const satisfies CertificateVerificationViewResult;
-
-export const SCORE_MIN = 0;
 export const SCORE_MAX = 100;
 
-export function isCertificateTrack(value: unknown): value is CertificateTrack {
-  return typeof value === "string" && Object.hasOwn(TRACK_LABELS, value);
-}
-
-/** A whole number from 0 to 100, the only score the page shows. */
-export function isCertificateScore(value: unknown): value is number {
-  return Number.isInteger(value) && (value as number) >= SCORE_MIN && (value as number) <= SCORE_MAX;
-}
-
-// A UTC instant with an explicit `Z` or offset: a bare local time would be read in the server's time zone.
-const UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
-
-export function isIssuedAt(value: unknown): value is string {
-  return typeof value === "string" && UTC_TIMESTAMP.test(value) && Number.isFinite(Date.parse(value));
-}
+const UNAVAILABLE = { status: "unavailable" } as const satisfies CertificateVerificationResult;
 
 const ISSUE_DATE = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
@@ -64,17 +30,19 @@ const ISSUE_DATE = new Intl.DateTimeFormat("pt-BR", {
   timeZone: "UTC",
 });
 
-/** `2026-12-08T14:03:07Z` → `08/12/2026`. Throws on a value `isIssuedAt` refuses. */
+/** `2026-12-08T14:03:07Z` → `08/12/2026`. Throws on a value the BFF's `IssuedAtSchema` refuses. */
 export function formatIssueDate(issuedAt: string): string {
-  if (!isIssuedAt(issuedAt)) throw new Error("issuedAt must be a UTC timestamp.");
+  if (!IssuedAtSchema.safeParse(issuedAt).success) throw new Error("issuedAt must be a UTC timestamp.");
   return ISSUE_DATE.format(new Date(issuedAt));
 }
 
 /**
- * Keeps only what the page may show: the status, and for a valid certificate the six BR-009 fields copied
- * one by one. Anything else on the answer (salt, assessment id, hash, feedback) is dropped here.
+ * The page's own fail-closed allowlist, applied to whatever `verify` answers (the BFF already validated it;
+ * this guards the page against a wrong `verify` or a future change). Keeps the status, and for a valid
+ * certificate only the six BR-009 fields, picked one by one and checked with the BFF's schema. A name of
+ * only spaces is refused too: the page would show an empty name. Anything else is "unavailable".
  */
-export function toViewResult(answer: unknown): CertificateVerificationViewResult {
+export function toViewResult(answer: unknown): CertificateVerificationResult {
   if (typeof answer !== "object" || answer === null) return UNAVAILABLE;
   const { status } = answer as { status?: unknown };
   if (status === "invalid" || status === "not_found" || status === "unavailable") return { status };
@@ -89,15 +57,14 @@ function toSummary(value: unknown): CertificateSummary | null {
     keyof CertificateSummary,
     unknown
   >;
-  if (typeof candidateName !== "string" || candidateName.trim() === "") return null;
-  if (!isCertificateTrack(track) || !isIssuedAt(issuedAt)) return null;
-  if (![technicalScore, reasoningScore, independenceScore].every(isCertificateScore)) return null;
-  return {
+  const parsed = CertificateSummarySchema.safeParse({
     candidateName,
     track,
     issuedAt,
-    technicalScore: technicalScore as number,
-    reasoningScore: reasoningScore as number,
-    independenceScore: independenceScore as number,
-  };
+    technicalScore,
+    reasoningScore,
+    independenceScore,
+  });
+  if (!parsed.success || parsed.data.candidateName.trim() === "") return null;
+  return parsed.data;
 }

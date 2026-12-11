@@ -1,15 +1,16 @@
 import { CertificateVerificationView } from "@/components/certificate/certificateVerificationView";
 import { ROUTES } from "@/constants/routes";
-import { type CertificateVerificationViewResult, toViewResult } from "@/utils/certificateSummary";
+import type { CertificateVerificationResult } from "@/schemas/certificateVerification";
+import { toViewResult } from "@/utils/certificateSummary";
 import { isCertificateId } from "@/utils/certificateVerification";
 
 /**
- * Verifies one certificate id. In production this is the BFF's `verifyCertificate` (not built here: owned
- * by the BFF); tests pass a fixture. It must not cache: every call asks the API again.
+ * Verifies one certificate id: the BFF's `verifyCertificate` in production (`@/server/services/
+ * certificateVerification`, never cached), a fixture in tests.
  */
-export type VerifyCertificate = (certificateId: string) => Promise<unknown>;
+export type VerifyCertificate = (certificateId: string) => Promise<CertificateVerificationResult>;
 
-const NOT_FOUND = { status: "not_found" } as const satisfies CertificateVerificationViewResult;
+const NOT_FOUND = { status: "not_found" } as const satisfies CertificateVerificationResult;
 
 type CertificateVerificationResultProps = {
   /** The route param exactly as received: never trimmed, lower-cased or decoded again. */
@@ -29,6 +30,7 @@ type CertificateVerificationResultProps = {
 export async function CertificateVerificationResult({ certificateId, verify }: CertificateVerificationResultProps) {
   if (!isCertificateId(certificateId)) return <CertificateVerificationView result={NOT_FOUND} />;
 
+  // `unknown`: `toViewResult` re-checks the answer whatever `verify`'s type promises.
   let answer: unknown;
   try {
     answer = await verify(certificateId);

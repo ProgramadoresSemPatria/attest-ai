@@ -8,12 +8,11 @@ import { CertificateVerificationSkeleton } from "@/components/certificate/certif
 import { CertificateVerificationView } from "@/components/certificate/certificateVerificationView";
 import { VERIFICATION_COPY } from "@/constants/certificateVerification";
 import { ROUTES } from "@/constants/routes";
-import {
-  type CertificateSummary,
-  type CertificateVerificationViewResult,
-  formatIssueDate,
-  toViewResult,
-} from "@/utils/certificateSummary";
+import type {
+  CertificateSummary,
+  CertificateVerificationResult as VerificationResult,
+} from "@/schemas/certificateVerification";
+import { formatIssueDate, toViewResult } from "@/utils/certificateSummary";
 import { certificateVerificationUrl } from "@/utils/certificateVerification";
 
 const ID = "0123456789abcdef".repeat(4);
@@ -38,8 +37,13 @@ const PRIVATE = {
   formatVersion: "SENTINEL-FORMAT-v1",
 };
 
-function view(result: CertificateVerificationViewResult, retryHref?: string): string {
+function view(result: VerificationResult, retryHref?: string): string {
   return renderToStaticMarkup(<CertificateVerificationView result={result} retryHref={retryHref} />);
+}
+
+/** A `verify` that breaks the BFF's contract, as a wrong or future `verify` could: the page must not trust it. */
+function offContract(answer: unknown): VerifyCertificate {
+  return async () => answer as VerificationResult;
 }
 
 async function page(certificateId: string, verify: VerifyCertificate): Promise<string> {
@@ -161,7 +165,7 @@ describe("states without a certificate", () => {
 });
 
 describe("accessibility", () => {
-  const all: CertificateVerificationViewResult[] = [
+  const all: VerificationResult[] = [
     { status: "valid", certificate: SUMMARY },
     { status: "invalid" },
     { status: "not_found" },
@@ -246,15 +250,11 @@ describe("CertificateVerificationResult (with an injected verify)", () => {
   });
 
   it("drops every field outside the six public ones", async () => {
-    const markup = await page(ID, async () => ({
-      status: "valid",
-      ...PRIVATE,
-      certificate: { ...SUMMARY, ...PRIVATE },
-    }));
+    const markup = await page(ID, offContract({ status: "valid", ...PRIVATE, certificate: { ...SUMMARY, ...PRIVATE } }));
     assert.match(text(markup), /Certificado válido/);
     assertNoPrivateData(markup);
     for (const status of ["invalid", "not_found", "unavailable"]) {
-      const other = await page(ID, async () => ({ status, ...PRIVATE, certificate: SUMMARY }));
+      const other = await page(ID, offContract({ status, ...PRIVATE, certificate: SUMMARY }));
       assertNoPrivateData(other);
       assertNoCertificateData(other);
     }
@@ -286,7 +286,7 @@ describe("CertificateVerificationResult (with an injected verify)", () => {
     ];
     for (const answer of broken) {
       assert.deepEqual(toViewResult(answer), { status: "unavailable" }, JSON.stringify(answer));
-      const markup = await page(ID, async () => answer);
+      const markup = await page(ID, offContract(answer));
       assert.doesNotMatch(text(markup), /Certificado válido/);
     }
   });
@@ -314,14 +314,13 @@ describe("compatibility with QR Code links", () => {
 });
 
 describe("formatIssueDate", () => {
-  it("formats the UTC calendar date, whatever the offset", () => {
+  it("formats the UTC calendar date, not the server's or the reader's", () => {
     assert.equal(formatIssueDate("2026-12-08T00:00:00Z"), "08/12/2026");
-    assert.equal(formatIssueDate("2026-12-08T23:59:59.999Z"), "08/12/2026");
-    assert.equal(formatIssueDate("2026-12-09T01:00:00+03:00"), "08/12/2026");
+    assert.equal(formatIssueDate("2026-12-08T23:59:59Z"), "08/12/2026");
   });
 
   it("refuses a value that is not a UTC timestamp", () => {
-    for (const value of ["", "2026-12-08", "2026-12-08T14:03:07", "not a date"]) {
+    for (const value of ["", "2026-12-08", "2026-12-08T14:03:07", "2026-12-08T14:03:07.5Z", "2026-12-09T01:00:00+03:00", "2026-02-30T00:00:00Z", "not a date"]) {
       assert.throws(() => formatIssueDate(value), value);
     }
   });
