@@ -15,6 +15,8 @@ import type {
 import { formatIssueDate, toViewResult } from "@/utils/certificateSummary";
 import { certificateVerificationUrl } from "@/utils/certificateVerification";
 
+import { at } from "./support/at";
+
 const ID = "0123456789abcdef".repeat(4);
 
 const SUMMARY: CertificateSummary = {
@@ -183,7 +185,7 @@ describe("accessibility", () => {
   });
 
   it("the valid state lists facts and scores as description lists, with a scores heading", () => {
-    const markup = view(all[0]);
+    const markup = view(at(all, 0));
     assert.equal(markup.match(/<dl/g)?.length, 2);
     assert.equal(markup.match(/<dt/g)?.length, 5);
     assert.equal(markup.match(/<dd/g)?.length, 5);
@@ -202,7 +204,7 @@ describe("accessibility", () => {
   });
 
   it("is mobile first: one column up to a reading width, long names wrap", () => {
-    const markup = view(all[0]);
+    const markup = view(at(all, 0));
     assert.match(markup, /class="flex w-full max-w-md flex-col gap-6"/);
     assert.match(markup, /break-words/);
   });

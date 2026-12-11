@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { CertificateQrCode } from "@/components/certificate/certificateQrCode";
 
+import { at } from "./support/at";
 import { Chrome, type Page } from "./support/chrome";
 import { decodeSvg } from "./support/decodeQrSvg";
 
@@ -31,7 +32,7 @@ interface Fixture {
   valid: Certificate[];
   tampered: { id: string; name: string };
   removable: Certificate;
-  removeCommand: string[];
+  removeCommand: [string, ...string[]];
   unknown: string;
   /** Stored values that are not public (salts, assessment ids, the record format): never in HTML or RSC. */
   privateValues: string[];
@@ -155,7 +156,7 @@ describe("public certificate verification, browser to database", { skip: fixture
       assertValid(await snapshot(), certificate);
       const requests = await certificateRequests();
       assert.equal(requests.length, 1, "one API lookup per visit");
-      assert.equal(requests[0].path, `/api/v1/certificate/${certificate.id}`);
+      assert.equal(at(requests, 0).path, `/api/v1/certificate/${certificate.id}`);
     });
   }
 
@@ -185,7 +186,7 @@ describe("public certificate verification, browser to database", { skip: fixture
   });
 
   it("answers 404 to malformed ids before rendering, and never asks the API", async () => {
-    const id = f.valid[0].id;
+    const id = at(f.valid, 0).id;
     const malformed = [id.toUpperCase(), id.slice(1), `${id}0`, `${id.slice(1)}g`, `%20${id}`, `${id}%0A`, `${id}/extra`, "x"];
     await resetRequests();
 
@@ -199,14 +200,14 @@ describe("public certificate verification, browser to database", { skip: fixture
       }
     }
     assert.equal(bodies.size, 1, "one fixed 404 page whatever the id: it never echoes it");
-    assert.ok(!bodies.has(id) && ![...bodies][0].toLowerCase().includes(id.slice(1, 63)));
+    assert.ok(!bodies.has(id) && !at([...bodies], 0).toLowerCase().includes(id.slice(1, 63)));
     const response = await page.visit(url(id.toUpperCase()));
     assert.equal(response.status, 404);
     assert.deepEqual(await certificateRequests(), [], "no malformed id reached the API");
   });
 
   it("shows unavailable when the API drops the connection, and the retry link verifies again", async () => {
-    const certificate = f.valid[0];
+    const certificate = at(f.valid, 0);
     await upstream("down");
     try {
       const response = await page.visit(url(certificate.id));
@@ -229,7 +230,7 @@ describe("public certificate verification, browser to database", { skip: fixture
   it("shows unavailable when the API answers something malformed, never a certificate", async () => {
     await upstream("garbage");
     try {
-      await page.visit(url(f.valid[0].id));
+      await page.visit(url(at(f.valid, 0).id));
       const view = await snapshot();
       assert.deepEqual(view.h1, [TITLES.unavailable]);
       assert.equal(view.name, null);
@@ -239,7 +240,7 @@ describe("public certificate verification, browser to database", { skip: fixture
   });
 
   it("streams the loading skeleton first while the API is slow", async () => {
-    const certificate = f.valid[0];
+    const certificate = at(f.valid, 0);
     await upstream("pass", 2);
     try {
       const { response, loaded } = await page.start(url(certificate.id));
@@ -285,7 +286,7 @@ describe("public certificate verification, browser to database", { skip: fixture
   });
 
   it("stays anonymous for a visitor with session cookies", async () => {
-    const certificate = f.valid[0];
+    const certificate = at(f.valid, 0);
     for (const name of ["attest_access", "attest_refresh", "unrelated"]) await page.setCookie(f.web, name, `${name}-value`);
     await resetRequests();
 
@@ -322,7 +323,7 @@ describe("public certificate verification, browser to database", { skip: fixture
   });
 
   it("decodes the certificate QR Code to a link that opens the valid certificate", async () => {
-    const certificate = f.valid[0];
+    const certificate = at(f.valid, 0);
     process.env.PUBLIC_ORIGIN = f.web;
     const decoded = decodeSvg(renderToStaticMarkup(<CertificateQrCode certificateId={certificate.id} />));
     assert.equal(decoded, url(certificate.id));

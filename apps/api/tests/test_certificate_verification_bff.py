@@ -14,7 +14,6 @@ import dataclasses
 import json
 import os
 from pathlib import Path
-from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -97,7 +96,7 @@ asyncio.run(main())
 """
 
 
-def _valid(certificate: StoredCertificate) -> dict[str, Any]:
+def _valid(certificate: StoredCertificate) -> dict[str, object]:
     record = certificate.record
     return {
         "status": VALID,
@@ -112,11 +111,13 @@ def _valid(certificate: StoredCertificate) -> dict[str, Any]:
     }
 
 
-def _case(label: str, certificate_id: str, expected: dict[str, Any], *, answers: bool) -> dict[str, Any]:
+def _case(
+    label: str, certificate_id: str, expected: dict[str, object], *, answers: bool
+) -> dict[str, object]:
     return {"label": label, "id": certificate_id, "expected": expected, "answers": answers}
 
 
-def _run_bff(api_url: str, fixture: dict[str, Any], extra_env: dict[str, str] | None = None) -> str:
+def _run_bff(api_url: str, fixture: dict[str, object], extra_env: dict[str, str] | None = None) -> str:
     checks = sum(2 if case["answers"] else 1 for case in fixture["cases"])
     expected = checks + (1 if "change" in fixture else 0)
     env = {"API_URL": api_url, "ATTEST_BFF_INTEGRATION": json.dumps(fixture), **(extra_env or {})}

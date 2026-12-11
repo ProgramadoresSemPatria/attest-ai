@@ -11,7 +11,7 @@ const css = read("../src/app/globals.css").toString("utf8");
 
 const [, range = ""] = /prop: "unicode-range",\s*value: "([^"]+)"/.exec(layout) ?? [];
 const intervals = range.split(",").map((part) => {
-  const [start, end = start] = part.trim().replace(/^U\+/, "").split("-");
+  const [start = "", end = start] = part.trim().replace(/^U\+/, "").split("-");
   return [Number.parseInt(start, 16), Number.parseInt(end, 16)] as const;
 });
 const covers = (char: string) => intervals.some(([start, end]) => char.codePointAt(0)! >= start && char.codePointAt(0)! <= end);

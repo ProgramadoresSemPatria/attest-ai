@@ -23,7 +23,7 @@ interface Change {
   before: CertificateVerificationResult;
   after: CertificateVerificationResult;
   /** The command that changes storage (argv), run by this process between the two reads. */
-  command: string[];
+  command: [string, ...string[]];
 }
 
 interface Fixture {

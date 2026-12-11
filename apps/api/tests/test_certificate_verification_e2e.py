@@ -15,7 +15,6 @@ import os
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -80,7 +79,7 @@ TRACK_LABELS = {
 FIXED_NODE_TESTS = 10
 
 
-def _sealed(**changes: Any) -> StoredCertificate:
+def _sealed(**changes: object) -> StoredCertificate:
     """A synthetic certificate sealed by the production `seal`, under an assessment of its own."""
     record = dataclasses.replace(V1_RECORD, assessment_id=uuid4(), **changes)
     sealed = HASHER.seal(record)
@@ -119,7 +118,7 @@ VALID = [
 ]
 
 
-def _expected(label: str, certificate: StoredCertificate) -> dict[str, Any]:
+def _expected(label: str, certificate: StoredCertificate) -> dict[str, object]:
     record = certificate.record
     return {
         "label": label,

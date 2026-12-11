@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import { GET, POST } from "@/app/api/v1/[...path]/route";
 
+import { at } from "./support/at";
+
 const API = "http://api.internal:8000";
 const ID = "0123456789abcdef".repeat(4);
 const SESSION = "__Host-attest_access=access-token; __Secure-attest_refresh=refresh-token; other=1";
@@ -51,9 +53,9 @@ describe("/api/v1 proxy: the public certificate read is anonymous", () => {
 
     assert.equal(response.status, 200);
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].url, `${API}/api/v1/certificate/${ID}`);
-    assert.equal(sent[0].headers.get("cookie"), null);
-    assert.equal(sent[0].headers.get("authorization"), null);
+    assert.equal(at(sent, 0).url, `${API}/api/v1/certificate/${ID}`);
+    assert.equal(at(sent, 0).headers.get("cookie"), null);
+    assert.equal(at(sent, 0).headers.get("authorization"), null);
   });
 
   it("copies no Set-Cookie back from it", async () => {
@@ -88,8 +90,8 @@ describe("/api/v1 proxy: every other route keeps the session", () => {
       );
 
       assert.equal(sent.length, 1);
-      assert.equal(sent[0].headers.get("cookie"), SESSION);
-      assert.equal(sent[0].headers.get("authorization"), null);
+      assert.equal(at(sent, 0).headers.get("cookie"), SESSION);
+      assert.equal(at(sent, 0).headers.get("authorization"), null);
       assert.deepEqual(response.headers.getSetCookie(), ["__Host-attest_access=renewed; Path=/; Secure; HttpOnly"]);
     });
   }

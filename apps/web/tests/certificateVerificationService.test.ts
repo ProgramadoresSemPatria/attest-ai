@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import { verifyCertificate } from "@/server/services/certificateVerification";
 
+import { at } from "./support/at";
+
 const API = "http://api.internal:8000";
 const ID = "0123456789abcdef".repeat(4);
 const ROUTE = `${API}/api/v1/certificate/${ID}`;
@@ -74,8 +76,8 @@ describe("verifyCertificate: supported answers", () => {
 
     assert.deepEqual(await verifyCertificate(ID), { status: "valid", certificate: SUMMARY });
     assert.equal(fetchMock.mock.callCount(), 1);
-    assert.equal(requests()[0].url, ROUTE);
-    assert.equal(requests()[0].init.method, "GET");
+    assert.equal(at(requests(), 0).url, ROUTE);
+    assert.equal(at(requests(), 0).init.method, "GET");
   });
 
   it("accepts each track and the score bounds", async () => {
@@ -146,7 +148,7 @@ describe("verifyCertificate: failures are unavailable, never a verdict", () => {
     answer(json(VALID));
 
     await verifyCertificate(ID);
-    assert.ok(requests()[0].init.signal instanceof AbortSignal);
+    assert.ok(at(requests(), 0).init.signal instanceof AbortSignal);
   });
 });
 
@@ -247,18 +249,18 @@ describe("verifyCertificate: anonymous and never stored", () => {
     answer(json(VALID));
 
     await verifyCertificate(ID);
-    const headers = new Headers(requests()[0].init.headers);
+    const headers = new Headers(at(requests(), 0).init.headers);
     assert.deepEqual([...headers.keys()], ["accept"]);
     assert.equal(headers.get("accept"), "application/json");
-    assert.equal(requests()[0].init.body, undefined);
+    assert.equal(at(requests(), 0).init.body, undefined);
   });
 
   it("asks fetch not to store the answer and does not follow redirects", async () => {
     answer(json(VALID));
 
     await verifyCertificate(ID);
-    assert.equal(requests()[0].init.cache, "no-store");
-    assert.equal(requests()[0].init.redirect, "manual");
+    assert.equal(at(requests(), 0).init.cache, "no-store");
+    assert.equal(at(requests(), 0).init.redirect, "manual");
   });
 
   it("asks FastAPI again on every call: no memoized answer", async () => {

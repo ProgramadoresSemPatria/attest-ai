@@ -17,7 +17,6 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -84,9 +83,10 @@ def wait_until_up(url: str, process: subprocess.Popen[bytes], log_path: Path, *,
             pytest.fail(f"{url} exited at start:\n{log_path.read_text()}")
         try:
             httpx.get(url, timeout=1)
-            return
         except httpx.TransportError:
             time.sleep(0.2)
+        else:
+            return
     pytest.fail(f"{url} did not answer within {timeout:.0f} seconds")
 
 
@@ -140,6 +140,7 @@ def run_node_test(test_file: str, env: dict[str, str], *, expected_passes: int, 
         cwd=WEB_DIR,
         env={"PATH": os.environ["PATH"], **env},
         capture_output=True,
+        check=False,
         text=True,
         timeout=timeout,
     )
@@ -162,7 +163,7 @@ def assert_no_identifier(text: str, identifiers: list[str], *, prefix: int) -> N
         assert identifier[:prefix] not in text, "a certificate identifier reached a log"
 
 
-def as_json(value: Any) -> str:
+def as_json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
@@ -171,7 +172,7 @@ class _UpstreamState:
         self.target = target
         self.mode = "pass"
         self.delay = 0.0
-        self.requests: list[dict[str, Any]] = []
+        self.requests: list[dict[str, object]] = []
         self.lock = threading.Lock()
 
 
@@ -183,7 +184,8 @@ def _upstream_handler(state: _UpstreamState) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
-        def log_message(self, format: str, *args: Any) -> None:
+        # `format` is the parameter's name in BaseHTTPRequestHandler.log_message, which this overrides.
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
             return None
 
         def do_GET(self) -> None:
@@ -231,7 +233,7 @@ def _upstream_handler(state: _UpstreamState) -> type[BaseHTTPRequestHandler]:
                 if url.path == "/__live/mode":
                     state.mode = query["mode"][0]
                     state.delay = float(query.get("delay", ["0"])[0])
-                    payload: Any = {"mode": state.mode, "delay": state.delay}
+                    payload: object = {"mode": state.mode, "delay": state.delay}
                 elif url.path == "/__live/requests":
                     payload = state.requests
                 elif url.path == "/__live/reset":
