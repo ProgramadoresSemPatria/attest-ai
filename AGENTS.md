@@ -52,7 +52,7 @@ Web, from `apps/web`:
 | React Doctor (fails on any warning; offline: no score API, crash reports or supply-chain scan). Not `pnpm doctor`: that is pnpm's own command | `pnpm run react-doctor` | yes (in `check`) |
 | Build | `pnpm build` | yes (in `check`) |
 | All four | `pnpm check` | yes |
-| Tests (`node --test`; `tests/support/register.mjs` transpiles TS/TSX with the project's `typescript`, resolves `@/` and stubs `server-only`; no test framework) | `pnpm test` | yes |
+| Tests (`node --test`; `tests/support/register.mjs` transpiles TS/TSX with the project's `typescript`, resolves `@/` and extensionless `next/*` imports, and stubs `server-only`; no test framework) | `pnpm test` | yes |
 | Known vulnerabilities | `pnpm audit --prod` | when adding a package |
 | Add a shadcn/ui component (written to `src/components/ui/`; config in `components.json`) | `pnpm dlx shadcn@latest add <name>` | |
 
@@ -122,7 +122,8 @@ apps/web/src/
 │                        # and cookies (config.ts), errors, Redis cache
 ├── lib/                 # utils.ts with shadcn's `cn` only (the alias in components.json)
 ├── types/
-└── proxy.ts             # optimistic redirect of / to /login when there is no session cookie
+└── proxy.ts             # optimistic redirect of / to /login when there is no session cookie; 404 for
+                         # /verify/<id> when the id is not 64 lowercase hex (BR-009), public otherwise
 ```
 
 ## Rules
@@ -173,7 +174,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 - uvicorn's access log, and any request-path logging in the hosting layer, writes each request's raw path, so `GET /api/v1/certificate/{certificate_hash}` puts the whole identifier there. ADR 0004 accepts that for HTTP access logs only, and requires them to be kept with restricted access (the identifier is a bearer link); nothing sets up that restriction yet (D-04). Logs the application writes never hold the whole identifier: at most its first 12 characters, and the crash log writes the route template.
 - The client IP is the TCP peer. Behind a proxy (Railway, Vercel), the per-IP sign-up limit sees the proxy's IP until uvicorn is started with `--proxy-headers` and the proxy's address in `--forwarded-allow-ips`.
 - On Windows, use `127.0.0.1` instead of `localhost` in `REDIS_URL`: `localhost` tries IPv6 first and times out, which the API reports as 503.
-- The web's only tests (`pnpm test`) cover the certificate QR Code: id and origin validation, the URL, and decoding the drawn code back to that URL with jsQR. Nothing renders it on a page yet, and it was never scanned by a phone or printed. A page that renders it must render dynamically (after `await connection()` or another request-time read) with `PUBLIC_ORIGIN` set: in a prerendered page Next freezes the build machine's value into the HTML. The rest of the web gate proves only lint, types and build. Nothing checks the BFF against a running API: the refresh-and-retry, the cookie copy, the proxy and the Redis cache were never run.
+- The web's only tests (`pnpm test`) cover the certificate QR Code (id and origin validation, the URL, and decoding the drawn code back to that URL with jsQR) and `proxy.ts` (its matcher through Next's `unstable_doesMiddlewareMatch`, the 404 for a malformed verification id, public access for a well-formed one, the redirect of `/` to `/login`). The proxy's HTTP answers were also checked with curl against a local production build; a well-formed id still ends in Next's own 404 because the verification page does not exist yet. Nothing renders it on a page yet, and it was never scanned by a phone or printed. A page that renders it must render dynamically (after `await connection()` or another request-time read) with `PUBLIC_ORIGIN` set: in a prerendered page Next freezes the build machine's value into the HTML. The rest of the web gate proves only lint, types and build. Nothing checks the BFF against a running API: the refresh-and-retry, the cookie copy, the proxy and the Redis cache were never run.
 - The auth screens (`/login`, `/signup`, `/forgotPassword`, `/verifyEmail`, `/resetPassword`) and the home page were checked by the gate and by a headless-browser run against `pnpm start` with no API (tRPC answers mocked by route interception), never clicked through against a running API.
 - The refresh dedupe is per web instance: two instances refreshing the same token at once end that login (ADR 0005).
 - CI (`.github/workflows/ci.yml`, push and pull request to `main`) runs ruff, mypy, import-linter, eslint, typecheck, React Doctor, `next build`, the docs gate and the API tests; web jobs share the `.github/actions/setup-web` composite action. All of these have run green on GitHub; the API test job first ran on PR #14. The API test job (`api (pytest)`, SQLite and fakeredis) loads a CI-only pytest plugin (`.github/scripts/ci_pytest_completion.py`) that records how far the session got, and `.github/scripts/pytest_report.py` fails the job when pytest failed, its JUnit report or completion record is missing or malformed, the run stopped before every selected test reached an outcome (`pytest.exit(returncode=0)`, `os._exit(0)`), or every test was skipped; partial skips pass. It guards against accidents, not hostile test code. Its failure paths were exercised locally only (the job's `run:` scripts replayed under `bash -e` against disposable copies), never as a red run on GitHub. Not in CI: the PostgreSQL variants of the certificate tests (CI has no PostgreSQL, so they skip), the web tests (none yet; their setup is in #13), `pip-audit` and `pnpm audit`; run those locally. `pr-labels.yml` has run on GitHub. It runs on `pull_request` (GitHub blocks `pull_request_target` on public repositories by default), so it labels only PRs from branches of this repository; a PR from a fork gets a read-only token and its label job fails.
@@ -183,7 +184,7 @@ Each of these is decided only on the server. A change near one runs its tests an
 
 ## How to work
 
-- Web schemas are zod, named `XxxSchema`, with `export type Xxx = z.infer<typeof XxxSchema>`. Import `server-only` only in modules that read server env (`server/utils/fastapi/config.ts`, `server/utils/fastapi/redis.ts`); whatever imports them is server-only too.
+- Web schemas are zod, named `XxxSchema`, with `export type Xxx = z.infer<typeof XxxSchema>`. Import `server-only` only in modules that read server env (`server/utils/fastapi/config.ts`, `server/utils/fastapi/redis.ts`, `server/utils/publicOrigin.ts`); whatever imports them is server-only too.
 - Make the smallest change that solves the task; reuse before adding a library or an abstraction.
 - Changes reach `main` through a pull request. Its title follows Conventional Commits: `type(scope): subject`, at most 100 characters, type one of `feat`, `fix`, `chore`, `docs`, `style`, `refactor`, `perf`, `test`, `ci`, `build`, `revert`. The type sets the PR's type label (`feat` → `feature`, `fix` → `bug`, `docs` → `documentation`, `perf` → `performance`, the rest by name); a size label (`size/XS` to `size/XL`) counts changed lines without lockfiles. Both are applied by `.github/workflows/pr-labels.yml`; an invalid title only gets a warning.
 - Report honestly: if a check fails or was skipped, say so with the output.
