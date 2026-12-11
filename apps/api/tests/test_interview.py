@@ -15,9 +15,11 @@ from src.application.services.interview import (
     interview_prompt,
 )
 from src.domain.exceptions.evaluation import EvaluationRejected, EvaluationRule
+from src.domain.value_objects.code_citation import CodeCitation
 from tests.evaluation_fakes import (
     ANSWER_KEY,
     ANSWER_ONE,
+    SUBMITTED_CODE,
     ProviderDown,
     ScriptedTextModel,
     evidence,
@@ -26,25 +28,39 @@ from tests.evaluation_fakes import (
 
 pytestmark = pytest.mark.anyio
 
+# Line 2 of SUBMITTED_CODE holds both the pasted snippet and ROW_NUMBER(); line 4 holds neither.
 PASTED = "PARTITION BY customer_id"
+ELSEWHERE = "WHERE status = 'paid'"
+
+
+def line_of(snippet: str) -> int:
+    return next(n for n, line in enumerate(SUBMITTED_CODE.splitlines(), start=1) if snippet in line)
 
 
 def draft(
-    text: str = "Why ROW_NUMBER() and not RANK() on this line?", cites: str = "ROW_NUMBER() OVER"
+    text: str = "Why ROW_NUMBER() and not RANK() on this line?",
+    snippet: str = "ROW_NUMBER() OVER",
+    line: int | None = None,
 ) -> str:
-    return json.dumps({"question": {"text": text, "cites": cites}})
+    number = line_of(snippet) if line is None else line
+    body = {"text": text, "line_start": number, "line_end": number, "snippet": snippet}
+    return json.dumps({"question": body})
 
 
-def with_turns(case: EvaluationEvidence, *cites: str | None) -> EvaluationEvidence:
+def cited(snippet: str) -> CodeCitation:
+    return CodeCitation(line_start=line_of(snippet), line_end=line_of(snippet), snippet=snippet)
+
+
+def with_turns(case: EvaluationEvidence, *snippets: str | None) -> EvaluationEvidence:
     turns = tuple(
-        InterviewTurn(question=f"Question {n + 1} about the code?", answer=ANSWER_ONE, cites=cite)
-        for n, cite in enumerate(cites)
+        InterviewTurn(
+            question=f"Question {n + 1} about the code?",
+            answer=ANSWER_ONE,
+            citation=None if snippet is None else cited(snippet),
+        )
+        for n, snippet in enumerate(snippets)
     )
     return dataclasses.replace(case, turns=turns)
-
-
-def without_paste(case: EvaluationEvidence) -> EvaluationEvidence:
-    return dataclasses.replace(case, telemetry=None)
 
 
 async def ask(reply: str, case: EvaluationEvidence) -> InterviewQuestion | None:
@@ -54,13 +70,28 @@ async def ask(reply: str, case: EvaluationEvidence) -> InterviewQuestion | None:
 
 
 async def test_a_question_grounded_in_the_submitted_code_is_accepted() -> None:
-    question = await ask(draft(), with_turns(evidence()))
+    text = "Why filter paid orders in the WHERE clause?"
+    question = await ask(draft(text, snippet=ELSEWHERE), with_turns(evidence()))
 
-    assert question == InterviewQuestion(
-        text="Why ROW_NUMBER() and not RANK() on this line?",
-        cites="ROW_NUMBER() OVER",
-        covers_pasted_snippet=False,
-    )
+    assert question == InterviewQuestion(text=text, citation=cited(ELSEWHERE), covers_pasted_snippet=False)
+
+
+async def test_curly_quotes_and_spacing_in_the_snippet_still_ground_it() -> None:
+    snippet = "WHERE  status = \u2018paid\u2019"
+
+    assert await ask(draft(snippet=snippet, line=line_of(ELSEWHERE)), with_turns(evidence())) is not None
+
+
+QUESTION_FIELDS: dict[str, object] = {
+    "text": "Why ROW_NUMBER() not RANK()?",
+    "line_start": 2,
+    "line_end": 2,
+    "snippet": "ROW_NUMBER()",
+}
+
+
+def without(field: str) -> dict[str, object]:
+    return {key: value for key, value in QUESTION_FIELDS.items() if key != field}
 
 
 @pytest.mark.parametrize(
@@ -70,39 +101,50 @@ async def test_a_question_grounded_in_the_submitted_code_is_accepted() -> None:
         "Why ROW_NUMBER?",
         "{}",
         '{"question": "Why ROW_NUMBER() and not RANK()?"}',
-        '{"question": {"text": "Why ROW_NUMBER() and not RANK()?"}}',
-        '{"question": {"cites": "ROW_NUMBER() OVER"}}',
-        '{"question": {"text": "Why?", "cites": "ROW_NUMBER() OVER"}}',
-        '{"question": {"text": "          ", "cites": "ROW_NUMBER() OVER"}}',
-        '{"question": {"text": "Why ROW_NUMBER() not RANK()?", "cites": "ROW_NUMBER() OVER", "x": 3}}',
+        json.dumps({"question": without("text")}),
+        json.dumps({"question": without("line_start")}),
+        json.dumps({"question": without("snippet")}),
+        json.dumps({"question": QUESTION_FIELDS | {"text": "Why?"}}),
+        json.dumps({"question": QUESTION_FIELDS | {"text": "          "}}),
+        json.dumps({"question": QUESTION_FIELDS | {"line_start": 2.0}}),
+        json.dumps({"question": QUESTION_FIELDS | {"line_start": "2"}}),
+        json.dumps({"question": QUESTION_FIELDS | {"line_start": True}}),
+        json.dumps({"question": QUESTION_FIELDS | {"line_start": 0}}),
+        json.dumps({"question": QUESTION_FIELDS | {"level": 3}}),
+        json.dumps({"question": {"text": "Why ROW_NUMBER() and not RANK()?", "cites": "ROW_NUMBER() OVER"}}),
         '{"question": null, "reason": "done"}',
         '[{"question": null}]',
     ],
 )
 async def test_output_outside_the_format_is_refused(reply: str) -> None:
     with pytest.raises(ValidationError):
-        await ask(reply, with_turns(evidence(), None, None))
+        await ask(reply, with_turns(evidence(), PASTED, None))
 
 
 @pytest.mark.parametrize(
-    "cites",
+    ("snippet", "line", "part"),
     [
-        "ties on created_at must still yield one row",  # an answer, not the code
-        "Question 1 about the code?",  # a question
-        "SELECT DISTINCT ON (customer_id)",  # nothing the candidate wrote
+        ("ties on created_at must still yield one row", 2, "snippet_mismatch"),  # an answer, not the code
+        ("Question 1 about the code?", 2, "snippet_mismatch"),  # a question
+        ("SELECT DISTINCT ON (customer_id)", 1, "snippet_mismatch"),  # nothing the candidate wrote
+        ("ROW_NUMBER() OVER", 3, "snippet_mismatch"),  # in the code, but not on the cited line
+        ("ROW_NUMBER() OVER", 9, "lines_out_of_range"),
     ],
 )
-async def test_a_question_not_citing_the_submitted_code_is_refused(cites: str) -> None:
+async def test_a_question_not_citing_the_submitted_code_is_refused(
+    snippet: str, line: int, part: str
+) -> None:
     with pytest.raises(EvaluationRejected) as refused:
-        await ask(draft(cites=cites), with_turns(evidence(), None))
+        await ask(draft(snippet=snippet, line=line), with_turns(evidence(), PASTED))
 
+    assert refused.value.part == f"interview.question.{part}"
     assert refused.value.rule is EvaluationRule.UNGROUNDED_EVIDENCE
     assert refused.value.rule.regenerable
 
 
 @pytest.mark.parametrize("asked", [0, 1])
 async def test_the_ai_may_not_end_before_the_second_answer(asked: int) -> None:
-    case = with_turns(evidence(), *([None] * asked))
+    case = with_turns(evidence(), *([PASTED] * asked))
 
     with pytest.raises(EvaluationRejected) as refused:
         await ask('{"question": null}', case)
@@ -128,26 +170,46 @@ def test_a_fourth_question_is_never_requested() -> None:
 
 
 async def test_the_second_question_must_cover_a_pasted_snippet_still_in_the_code() -> None:
-    case = with_turns(evidence(), "WHERE status = 'paid'")
+    case = with_turns(evidence(), ELSEWHERE)
 
     with pytest.raises(EvaluationRejected) as refused:
-        await ask(draft(cites="ROW_NUMBER() OVER"), case)
+        await ask(draft("Why is the paid filter applied there?", snippet=ELSEWHERE), case)
     assert refused.value.rule is EvaluationRule.PASTED_SNIPPET_NOT_COVERED
 
-    question = await ask(draft("Why partition by customer here?", cites=PASTED), case)
+    question = await ask(draft("Why partition by customer here?", snippet=PASTED), case)
+    assert question is not None
+    assert question.covers_pasted_snippet
+
+
+async def test_a_question_on_the_pasted_lines_covers_the_paste_whatever_its_snippet() -> None:
+    # Coverage is by cited lines (BR-005): ROW_NUMBER() shares line 2 with the pasted snippet.
+    question = await ask(draft(), with_turns(evidence(), ELSEWHERE))
+
     assert question is not None
     assert question.covers_pasted_snippet
 
 
 async def test_a_paste_covered_earlier_is_not_required_again() -> None:
-    question = await ask(draft(), with_turns(evidence(), PASTED))
+    question = await ask(
+        draft("Why filter paid orders there?", snippet=ELSEWHERE), with_turns(evidence(), PASTED)
+    )
 
     assert question is not None
     assert not question.covers_pasted_snippet
 
 
+async def test_a_turn_stored_without_its_citation_does_not_count_as_coverage() -> None:
+    with pytest.raises(EvaluationRejected) as refused:
+        await ask(draft("Why filter paid orders there?", snippet=ELSEWHERE), with_turns(evidence(), None))
+
+    assert refused.value.rule is EvaluationRule.PASTED_SNIPPET_NOT_COVERED
+
+
 async def test_the_first_question_may_be_about_anything_in_the_code() -> None:
-    assert await ask(draft(cites="WHERE status = 'paid'"), with_turns(evidence())) is not None
+    assert (
+        await ask(draft("Why filter paid orders there?", snippet=ELSEWHERE), with_turns(evidence()))
+        is not None
+    )
 
 
 @pytest.mark.parametrize(
@@ -163,9 +225,9 @@ async def test_the_first_question_may_be_about_anything_in_the_code() -> None:
 async def test_no_coverage_is_required_without_a_paste_in_the_code(
     telemetry: TelemetryEvidence | None,
 ) -> None:
-    case = dataclasses.replace(with_turns(evidence(), "WHERE status = 'paid'"), telemetry=telemetry)
+    case = dataclasses.replace(with_turns(evidence(), ELSEWHERE), telemetry=telemetry)
 
-    assert await ask(draft(), case) is not None
+    assert await ask(draft("Why filter paid orders there?", snippet=ELSEWHERE), case) is not None
 
 
 def test_the_prompt_tells_the_model_what_the_server_will_check() -> None:
@@ -173,8 +235,8 @@ def test_the_prompt_tells_the_model_what_the_server_will_check() -> None:
         return dict(json.loads(interview_prompt(case).user)["server_facts"])
 
     first = facts(with_turns(evidence()))
-    second = facts(with_turns(evidence(), "WHERE status = 'paid'"))
-    third = facts(with_turns(without_paste(evidence()), None, None))
+    second = facts(with_turns(evidence(), ELSEWHERE))
+    third = facts(with_turns(dataclasses.replace(evidence(), telemetry=None), None, None))
 
     assert (first["questions_asked"], first["may_end"], first["must_cover_pasted_snippet"]) == (
         0,
@@ -194,6 +256,13 @@ def test_the_prompt_tells_the_model_what_the_server_will_check() -> None:
     assert first["track"] == "data_engineer"
 
 
+def test_the_model_sees_the_code_numbered_as_citations_count_it() -> None:
+    lines = json.loads(interview_prompt(evidence()).user)["candidate_content"]["submitted_code_lines"]
+
+    assert lines[1] == {"line": 2, "code": SUBMITTED_CODE.splitlines()[1]}
+    assert len(lines) == len(SUBMITTED_CODE.splitlines())
+
+
 @pytest.mark.parametrize(
     ("text", "rule"),
     [
@@ -204,7 +273,7 @@ def test_the_prompt_tells_the_model_what_the_server_will_check() -> None:
 )
 async def test_a_question_never_reveals_the_answer_key(text: str, rule: EvaluationRule) -> None:
     with pytest.raises(EvaluationRejected) as refused:
-        await ask(draft(text), with_turns(evidence()))
+        await ask(draft(text), evidence())
 
     assert refused.value.rule is rule
 
@@ -212,7 +281,7 @@ async def test_a_question_never_reveals_the_answer_key(text: str, rule: Evaluati
 async def test_a_question_may_name_the_candidates_own_code() -> None:
     text = "Why PARTITION BY customer_id ORDER BY created_at DESC and not another window?"
 
-    assert await ask(draft(text), with_turns(evidence())) is not None
+    assert await ask(draft(text), evidence()) is not None
 
 
 def test_the_model_never_sees_the_answer_key() -> None:
@@ -244,7 +313,7 @@ async def test_an_injected_early_end_is_still_refused() -> None:
 
 async def test_provider_failure_produces_no_question() -> None:
     model = ScriptedTextModel(ProviderDown())
-    prompt = interview_prompt(with_turns(evidence()))
+    prompt = interview_prompt(evidence())
 
     with pytest.raises(ProviderDown):
         await parse_structured(model, prompt.system, prompt.user, QuestionProposal)

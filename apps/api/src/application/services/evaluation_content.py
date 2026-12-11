@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from src.application.dto.evaluation import AnswerKey, EvaluationEvidence
 from src.domain.exceptions.evaluation import EvaluationRejected, EvaluationRule
+from src.domain.policies.question_check import normalize as canonical
 
 INTERVIEW_MIN_TURNS = 2
 INTERVIEW_MAX_TURNS = 3
@@ -33,7 +34,6 @@ LEAK_RUN_TOKENS = 5
 # What `json.dumps` writes for a prompt: no `Any`, so a value it cannot encode is a type error.
 type Json = str | int | float | bool | list[Json] | dict[str, Json] | None
 
-_WHITESPACE = re.compile(r"\s+")
 _TOKEN = re.compile(r"\w+|[^\w\s]")
 _CODE_FENCES = ("```", "~~~")
 # A query written out in prose: SELECT ... FROM. Fail closed: a sentence that names both keywords is
@@ -55,8 +55,11 @@ Quotes = Annotated[tuple[Quote, ...], Field(min_length=1, max_length=5)]
 
 
 def normalize(text: str) -> str:
-    """Case and whitespace folded, so a re-indented or re-cased quote of the candidate's code matches."""
-    return _WHITESPACE.sub(" ", text).strip().casefold()
+    """The question check's canonical text (NFKC, straight quotes, one space per run), case folded too.
+
+    So a re-indented, re-cased or curly-quoted quote of the candidate's code still grounds a score.
+    """
+    return canonical(text).casefold()
 
 
 def require_finished_interview(evidence: EvaluationEvidence) -> None:
@@ -87,6 +90,11 @@ def candidate_document(evidence: EvaluationEvidence, server_facts: dict[str, Jso
     telemetry = evidence.telemetry
     candidate: dict[str, Json] = {
         "submitted_code": evidence.submitted_code,
+        # 1-based, as a question's line_start and line_end count them (BR-006).
+        "submitted_code_lines": [
+            {"line": number, "code": line}
+            for number, line in enumerate(evidence.submitted_code.splitlines(), start=1)
+        ],
         "interview": [{"question": turn.question, "answer": turn.answer} for turn in evidence.turns],
         "telemetry": None
         if telemetry is None

@@ -6,6 +6,7 @@ solution and no hidden test content: only their counts. The answer key goes apar
 
 from dataclasses import dataclass
 
+from src.domain.value_objects.code_citation import CodeCitation
 from src.domain.value_objects.track import Track
 
 
@@ -33,8 +34,8 @@ class TelemetryEvidence:
 class InterviewTurn:
     question: str
     answer: str
-    # The submitted-code snippet the accepted question cited (BR-006); None for turns stored without it.
-    cites: str | None = None
+    # The submitted-code lines the accepted question cited (BR-006); None for a turn stored without them.
+    citation: CodeCitation | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
