@@ -1,7 +1,8 @@
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 
-from src.application.ports.ai import AiRefused, AiUnavailable, TextModel
+from src.application.ports.ai import AiRefused, AiUnavailable, ModelsFor, TextModel
 from src.application.ports.ai_resilience import AiRateLimited, CircuitStore
 from src.application.ports.auth import AttemptCounter
 from src.domain.exceptions.errors import AppError, ErrorCode
@@ -20,6 +21,11 @@ logger = logging.getLogger(__name__)
 def budget_key(provider: str) -> str:
     """The attempt-counter key of a provider's per-minute budget."""
     return f"ai_budget:{provider}"
+
+
+def assessment_key(assessment_id: str) -> str:
+    """The attempt-counter key of an assessment's AI calls, both providers together."""
+    return f"ai_calls:{assessment_id}"
 
 
 def failures_key(provider: str) -> str:
@@ -90,14 +96,15 @@ class GuardedModel:
     async def _admit(self) -> None:
         if await self._circuit.is_open(self._provider):
             raise AiRefused(self._provider)
+        cap_key = assessment_key(self._assessment_id) if self._assessment_id is not None else None
+        if cap_key is not None and await self._counter.count(cap_key) >= self._limits.calls_per_assessment:
+            raise AiRateLimited(self._provider)
         calls = await self._counter.increment(budget_key(self._provider), BUDGET_WINDOW_SECONDS)
         if calls > self._limits.calls_per_minute:
             raise AiRateLimited(self._provider)
-        if self._assessment_id is not None:
+        if cap_key is not None:
             # Shared by both providers on purpose: the cap is on the assessment, not on one provider.
-            calls = await self._counter.increment(
-                f"ai_calls:{self._assessment_id}", ASSESSMENT_WINDOW_SECONDS
-            )
+            calls = await self._counter.increment(cap_key, ASSESSMENT_WINDOW_SECONDS)
             if calls > self._limits.calls_per_assessment:
                 raise AiRateLimited(self._provider)
 
@@ -137,3 +144,34 @@ def guard(
         limits=limits,
         assessment_id=assessment_id,
     )
+
+
+def guarded_in_order(
+    models: Mapping[str, TextModel],
+    *,
+    counter: AttemptCounter,
+    circuit: CircuitStore,
+    limits_by_provider: Mapping[str, AiLimits],
+) -> ModelsFor:
+    """The providers' models, each behind its guard, in the mapping's order (the ADR 0001 fallback order).
+
+    A guard per call: cheap, and it carries the assessment whose cap the calls count toward.
+    """
+    missing = [provider for provider in models if provider not in limits_by_provider]
+    if missing:
+        raise ValueError(f"AI limits missing for providers: {', '.join(missing)}")
+
+    def for_assessment(assessment_id: str | None) -> list[TextModel]:
+        return [
+            guard(
+                model,
+                provider=provider,
+                counter=counter,
+                circuit=circuit,
+                limits=limits_by_provider[provider],
+                assessment_id=assessment_id,
+            )
+            for provider, model in models.items()
+        ]
+
+    return for_assessment

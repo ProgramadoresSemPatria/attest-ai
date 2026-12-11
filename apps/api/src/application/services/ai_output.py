@@ -7,6 +7,7 @@ next attempt would be refused too and would only spend budget.
 
 import asyncio
 import logging
+from collections.abc import Sequence
 
 from pydantic import BaseModel, ValidationError
 
@@ -36,3 +37,18 @@ async def validated[T: BaseModel](
             # The class only: a validation error quotes the model's text, which may echo candidate content.
             logger.warning("AI attempt discarded: %s", type(err).__name__)
     raise AiUnavailable("no valid answer after retries")
+
+
+async def validated_any[T: BaseModel](
+    models: Sequence[TextModel], system: str, user: str, output: type[T]
+) -> T:
+    """Ask each provider in order (the ADR 0001 fallback): the next only after the previous one failed.
+
+    An open circuit or a spent budget skips a provider at once, with no wait. None valid: `AiUnavailable`.
+    """
+    for model in models:
+        try:
+            return await validated(model, system, user, output)
+        except AiUnavailable as err:
+            logger.warning("AI provider gave no valid answer, trying the next: %s", type(err).__name__)
+    raise AiUnavailable("no provider gave a valid answer")

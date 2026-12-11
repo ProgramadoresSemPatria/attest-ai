@@ -1,3 +1,4 @@
+from collections.abc import Callable, Sequence
 from typing import Protocol
 
 
@@ -24,3 +25,9 @@ class TextModel(Protocol):
     async def complete(self, system: str, user: str) -> str:
         """Return the model's JSON text. The caller validates it with a Pydantic schema (BR-007)."""
         ...
+
+
+type ModelsFor = Callable[[str | None], Sequence[TextModel]]
+"""The guarded models for one assessment id (None outside an assessment), in the ADR 0001 preference order:
+the first is asked first and the next only when it gave no valid answer. The guard counts the assessment's
+calls toward its cap."""

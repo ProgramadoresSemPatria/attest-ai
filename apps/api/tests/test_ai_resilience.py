@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from src.application.ports.ai import AiUnavailable, TextModel
 from src.application.ports.ai_resilience import AiRateLimited
 from src.application.services.ai_circuit_probe import PROBE_SYSTEM, PROBE_USER, AiCircuitProbe
-from src.application.services.ai_resilience import AiLimits, failures_key, guard
+from src.application.services.ai_resilience import AiLimits, assessment_key, budget_key, failures_key, guard
 from src.domain.exceptions.errors import AppError, ErrorCode
 from src.infrastructure.jobs.runner import JobRunner
 from src.infrastructure.redis import keys
@@ -198,6 +198,48 @@ async def test_adr0001_per_assessment_cap_is_shared_by_both_providers(
         await groq.complete("s", "u")
 
     assert await other.complete("s", "u") == "ok"
+
+
+async def test_adr0001_call_refused_by_the_assessment_cap_spends_no_per_minute_budget(
+    counter: RedisAttemptCounter, circuit: RedisCircuitStore
+) -> None:
+    # The budget is shared by every candidate: one assessment at its cap must not spend the others' calls.
+    limits = AiLimits(
+        failure_threshold=3,
+        cooldown_seconds=60,
+        max_open_seconds=900,
+        calls_per_minute=100,
+        calls_per_assessment=1,
+    )
+    model = FakeModel()
+    ai = guarded(model, counter, circuit, limits=limits, assessment_id="a-1")
+    await ai.complete("s", "u")
+
+    for _ in range(3):
+        with pytest.raises(AiRateLimited):
+            await ai.complete("s", "u")
+
+    assert len(model.calls) == 1
+    assert await counter.count(budget_key("gemini")) == 1
+
+
+async def test_adr0001_call_refused_by_the_per_minute_budget_spends_no_assessment_cap(
+    counter: RedisAttemptCounter, circuit: RedisCircuitStore
+) -> None:
+    limits = AiLimits(
+        failure_threshold=3,
+        cooldown_seconds=60,
+        max_open_seconds=900,
+        calls_per_minute=1,
+        calls_per_assessment=100,
+    )
+    ai = guarded(FakeModel(), counter, circuit, limits=limits, assessment_id="a-1")
+    await ai.complete("s", "u")
+
+    with pytest.raises(AiRateLimited):
+        await ai.complete("s", "u")
+
+    assert await counter.count(assessment_key("a-1")) == 1
 
 
 # --- Guard: Redis down (fail closed) -----------------------------------------------------------------

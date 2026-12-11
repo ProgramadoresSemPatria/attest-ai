@@ -41,7 +41,7 @@ The obvious option, one provider for everything, forces a choice between structu
 
 Accepted by the team, with this change: the PoC must run with whichever provider has a key and quota, so the pair is no longer required.
 
-- A provider is on when its key and model id are set in configuration (`apps/api/src/config.py`; neither exists yet). A deployment runs with Gemini only, Groq only, or both.
+- A provider is on when its key and model id are set in configuration (`apps/api/src/config.py`). A deployment runs with Gemini only, Groq only, or both.
 - **One provider:** it generates the challenge, grades and runs the interview. There is no fallback.
 - **Both:** the split in the Decision above holds (Gemini generates and grades, Groq interviews), and each one is the other's fallback, now also for generation and grading.
 - **None:** the API refuses to boot in prod, like the other required settings.
@@ -68,7 +68,7 @@ Retries alone make every call pay the whole cycle during an outage: up to three 
 - **An output that fails its schema or the question check (BR-006) is not an availability failure** and never opens the circuit: it is requested again within the retries above.
 - **Both providers unavailable:** a new challenge is filled from a Blueprint instead of generated; until Blueprints exist, generation refuses (fail closed). The interview asks a prepared question at once (BR-006): the AI writes the prepared questions together with the challenge, in the same validated output, so each one is about that challenge's code and costs no extra call; a challenge filled from a Blueprint takes the Blueprint's. Grading waits and tries again later. Nothing passes or is certified meanwhile.
 - **Redis unavailable:** the circuit state cannot be read, so the provider counts as unavailable (fail closed): the interview uses a prepared question and grading waits.
-- One guard wraps the AI model port (circuit, budget, cap, in that order), so callers do not change. It reuses the attempt counter the auth limits already use (`apps/api/src/infrastructure/redis/attempt_counter.py`).
+- One guard wraps the AI model port, so callers do not change. It checks the circuit, then reads the cap, then spends the budget and then the cap: a call refused by one limit never spends the other, and an assessment at its cap never takes the shared budget from other candidates. It reuses the attempt counter the auth limits already use (`apps/api/src/infrastructure/redis/attempt_counter.py`).
 
 ### Rejected in this amendment
 

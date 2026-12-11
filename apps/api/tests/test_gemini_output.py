@@ -11,7 +11,7 @@ import pytest
 from fakeredis import FakeAsyncRedis, FakeServer
 
 from src.application.dto.challenge import SubmissionEvaluation
-from src.application.ports.ai import AiRefused, AiUnavailable, TextModel
+from src.application.ports.ai import AiUnavailable, TextModel
 from src.application.services import ai_output
 from src.application.services.ai_resilience import AiLimits, failures_key, guard
 from src.infrastructure.ai import gemini_evaluator
@@ -87,7 +87,7 @@ def guarded(provider: Provider, counter: RedisAttemptCounter, circuit: RedisCirc
 
 
 async def evaluate(model: TextModel, code: str = "select 1") -> SubmissionEvaluation:
-    return await GeminiEvaluatorService(model).evaluate_submission(
+    return await GeminiEvaluatorService(lambda _assessment: [model]).evaluate_submission(
         scenario="Orders per day",
         solution_code=code,
         paste_count=0,
@@ -198,7 +198,7 @@ async def test_adr0001_availability_failures_open_the_circuit_and_then_skip_the_
     assert len(provider.requests) == LIMITS.failure_threshold
     assert await circuit.is_open("gemini")
     # Open: refused at once, no request and no retry.
-    with pytest.raises(AiRefused):
+    with pytest.raises(AiUnavailable):
         await evaluate(guarded(provider, counter, circuit))
     assert len(provider.requests) == LIMITS.failure_threshold
 
@@ -209,7 +209,7 @@ async def test_adr0001_rejected_request_is_refused_without_retry_or_circuit_coun
 ) -> None:
     provider = Provider(httpx.Response(status))
 
-    with pytest.raises(AiRefused):
+    with pytest.raises(AiUnavailable):
         await evaluate(guarded(provider, counter, circuit))
 
     assert len(provider.requests) == 1
@@ -229,7 +229,7 @@ async def test_adr0001_spent_budget_is_refused_without_retry(
     )
     model = guard(raw_model(provider), provider="gemini", counter=counter, circuit=circuit, limits=tight)
 
-    with pytest.raises(AiRefused):
+    with pytest.raises(AiUnavailable):
         await evaluate(model)
 
     assert provider.requests == []

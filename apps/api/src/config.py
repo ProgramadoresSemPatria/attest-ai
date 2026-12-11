@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr = SecretStr("")
     # The model id comes from config, not code: providers retire models (ADR 0001). Empty also refuses.
     gemini_model: str = ""
+    # Groq (ADR 0001), same rules: a provider is on only with both its key and its model id.
+    groq_api_key: SecretStr = SecretStr("")
+    groq_model: str = ""
     # AI circuit breaker and rate limit, per provider (ADR 0001). The per-minute budgets must stay below
     # each provider's free tier; the per-assessment cap counts both providers together.
     ai_circuit_failure_threshold: int = 3

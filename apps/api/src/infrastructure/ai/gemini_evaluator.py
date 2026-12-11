@@ -1,8 +1,8 @@
 from pydantic import BaseModel, Field
 
 from src.application.dto.challenge import SubmissionEvaluation
-from src.application.ports.ai import TextModel
-from src.application.services.ai_output import validated
+from src.application.ports.ai import ModelsFor
+from src.application.services.ai_output import validated_any
 
 
 class EvaluationResultPayload(BaseModel):
@@ -40,9 +40,12 @@ SYSTEM = (
 
 
 class GeminiEvaluatorService:
-    def __init__(self, model: TextModel) -> None:
-        """`model` answers in `RESPONSE_SCHEMA`; main wraps it in the ADR 0001 guard."""
-        self._model = model
+    def __init__(self, models_for: ModelsFor) -> None:
+        """`models_for` gives the guarded providers in fallback order; Gemini's answers in `RESPONSE_SCHEMA`.
+
+        The prompt and the output schema are the same for every provider (ADR 0001).
+        """
+        self._models_for = models_for
 
     async def evaluate_submission(
         self,
@@ -53,6 +56,7 @@ class GeminiEvaluatorService:
         time_spent_seconds: float,
         sandbox_success: bool,
         sandbox_error: str | None,
+        assessment_id: str | None = None,
     ) -> SubmissionEvaluation:
         code = solution_code.replace("</candidate_code>", "")
         prompt = (
@@ -65,7 +69,9 @@ class GeminiEvaluatorService:
             f"- Sandbox Error: {sandbox_error or 'None'}\n\n"
             f"<candidate_code>{code}</candidate_code>"
         )
-        checked = await validated(self._model, SYSTEM, prompt, EvaluationResultPayload)
+        checked = await validated_any(
+            self._models_for(assessment_id), SYSTEM, prompt, EvaluationResultPayload
+        )
         return SubmissionEvaluation(
             technical_score=checked.technical_score,
             reasoning_score=checked.reasoning_score,

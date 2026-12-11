@@ -1,16 +1,16 @@
 import secrets
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from src.application.ports.ai import TextModel
+from src.application.ports.ai import ModelsFor, TextModel
 from src.application.ports.auth import AttemptCounter, Mailer
 from src.application.ports.challenge import ChallengeGenerator, SubmissionEvaluator
 from src.application.services.ai_circuit_probe import AiCircuitProbe
-from src.application.services.ai_resilience import AiLimits, guard
+from src.application.services.ai_resilience import AiLimits, guarded_in_order
 from src.application.use_cases.auth import AuthUseCases
 from src.application.use_cases.certificate_verification import CertificateVerification
 from src.config import Settings, get_settings
@@ -20,6 +20,8 @@ from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
 from src.infrastructure.ai.gemini_client import PROVIDER as GEMINI
 from src.infrastructure.ai.gemini_client import GeminiTextModel
 from src.infrastructure.ai.gemini_evaluator import GeminiEvaluatorService
+from src.infrastructure.ai.groq_client import PROVIDER as GROQ
+from src.infrastructure.ai.groq_client import GroqTextModel
 from src.infrastructure.cryptography.access_tokens import JwtAccessTokens
 from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHasher
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher
@@ -109,41 +111,70 @@ def ai_limits(settings: Settings, provider: str) -> AiLimits:
     )
 
 
+# Makes one provider's raw model: with a response schema (Gemini's format; Groq gets JSON mode) and a
+# temperature for a service, with neither for the probe.
+type RawModelFactory = Callable[[dict[str, Any] | None, float | None], TextModel]
+
+
+def ai_providers(settings: Settings) -> dict[str, RawModelFactory]:
+    """The providers that are on, in the generation and grading order of ADR 0001: Gemini first, then Groq.
+
+    A provider is on only with both its key and its model id: never another provider's key or a stand-in.
+    """
+    providers: dict[str, RawModelFactory] = {}
+    gemini_key = settings.gemini_api_key.get_secret_value()
+    if gemini_key and settings.gemini_model:
+        gemini_model = settings.gemini_model
+
+        def gemini(schema: dict[str, Any] | None, temperature: float | None) -> TextModel:
+            return GeminiTextModel(gemini_key, gemini_model, response_schema=schema, temperature=temperature)
+
+        providers[GEMINI] = gemini
+    groq_key = settings.groq_api_key.get_secret_value()
+    if groq_key and settings.groq_model:
+        groq_model = settings.groq_model
+
+        def groq(schema: dict[str, Any] | None, temperature: float | None) -> TextModel:
+            return GroqTextModel(
+                groq_key, groq_model, json_output=schema is not None, temperature=temperature
+            )
+
+        providers[GROQ] = groq
+    return providers
+
+
 def build_ai(
     settings: Settings,
 ) -> tuple[ChallengeGenerator | None, SubmissionEvaluator | None, JobRunner | None, list[Closer]]:
-    """Wire the AI services behind the ADR 0001 guard, and the circuit probe that reopens or closes it.
+    """Wire the AI services behind the ADR 0001 guard, with fallback, and the probe of every provider.
 
-    None (the AI routes answer 503) without a Gemini key and model id, never another provider's key, and
-    without Redis: it holds the circuit and the budgets, so without it every call is refused (fail closed).
+    None (the AI routes answer 503) with no provider on, and without Redis: it holds the circuits and the
+    budgets, so without it every call is refused (fail closed).
     """
-    key = settings.gemini_api_key.get_secret_value()
-    if not key or not settings.gemini_model or not settings.redis_url:
+    providers = ai_providers(settings)
+    if not providers or not settings.redis_url:
         return None, None, None, []
     redis = create_redis(settings.redis_url)
     counter = RedisAttemptCounter(redis)
     circuit = RedisCircuitStore(redis)
-    limits = ai_limits(settings, GEMINI)
+    limits = {provider: ai_limits(settings, provider) for provider in providers}
 
-    def guarded(response_schema: dict[str, Any], temperature: float) -> TextModel:
-        model = GeminiTextModel(
-            key, settings.gemini_model, response_schema=response_schema, temperature=temperature
-        )
-        return guard(model, provider=GEMINI, counter=counter, circuit=circuit, limits=limits)
+    def models_for(schema: dict[str, Any], temperature: float) -> ModelsFor:
+        raw = {provider: make(schema, temperature) for provider, make in providers.items()}
+        return guarded_in_order(raw, counter=counter, circuit=circuit, limits_by_provider=limits)
 
     generator = GeminiChallengeService(
-        guarded(gemini_challenge.RESPONSE_SCHEMA, gemini_challenge.TEMPERATURE)
+        models_for(gemini_challenge.RESPONSE_SCHEMA, gemini_challenge.TEMPERATURE)
     )
     evaluator = GeminiEvaluatorService(
-        guarded(gemini_evaluator.RESPONSE_SCHEMA, gemini_evaluator.TEMPERATURE)
+        models_for(gemini_evaluator.RESPONSE_SCHEMA, gemini_evaluator.TEMPERATURE)
     )
-    # The probe calls the raw model, not the guard, which refuses every call while the circuit is open.
-    probe_models: Mapping[str, TextModel] = {GEMINI: GeminiTextModel(key, settings.gemini_model)}
+    # The probe calls the raw models, not the guard, which refuses every call while a circuit is open.
     probe = AiCircuitProbe(
-        models=probe_models,
+        models={provider: make(None, None) for provider, make in providers.items()},
         circuit=circuit,
         counter=counter,
-        limits_by_provider={provider: ai_limits(settings, provider) for provider in probe_models},
+        limits_by_provider=limits,
     )
     runner = JobRunner(RedisJobLock(redis))
     runner.add("ai_circuit_probe", settings.ai_probe_interval_seconds, probe.run)
