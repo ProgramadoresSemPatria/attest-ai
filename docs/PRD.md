@@ -243,7 +243,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Sign-up, login and recovery screens in the web
 - [x] Auth screens on their own routes (`/login`, `/signup`, `/forgotPassword`, `/verifyEmail`, `/resetPassword`), forms validated with react-hook-form and zod, toasts for confirmations, pt-BR 404 and error pages
 - [x] Logged-in header: the wordmark, a centre slot for the assessment pages and an account menu with the e-mail and logout
-- [ ] Login with Google and GitHub: accounts linked by the provider's id, one account per e-mail, each provider off without its credentials (BR-016, ADR 0007)
+- [x] Login with Google and GitHub: accounts linked by the provider's id, one account per e-mail, each provider off without its credentials (BR-016, ADR 0007)
+- [x] Tests for BR-016, with the providers faked
 - [ ] Logged-in password change and account deletion
 - [ ] First migration (accounts), run against a real PostgreSQL
 
