@@ -209,9 +209,11 @@ async def provider_callback(
     error: ProviderParam = None,
 ) -> RedirectResponse:
     """Always a redirect: this is a page load, so an error goes to the login page as `?error=<code>`."""
+    if provider_login is None:
+        response = _redirect(f"{_LOGIN}?{urlencode({'error': ErrorCode.SERVICE_UNAVAILABLE.value})}")
+        _clear_oauth_attempt(response, settings)
+        return response
     try:
-        if provider_login is None:
-            raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
         _, tokens = await provider_login.complete(
             provider, sealed_attempt=sealed_attempt, state=state, code=code, error=error
         )
