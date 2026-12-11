@@ -51,8 +51,16 @@ One pass of a candidate through one track, from challenge generation to certific
 _Avoid_: session (clashes with a login session), attempt, exam, test.
 
 **Challenge**:
-The statement and dataset/schema generated for an assessment from a seed (BR-002). Code: `challenge`, id `challenge_id`.
+The scenario generated for an assessment from a seed, split into **Parts**, each with its statement (BR-002). Code: `challenge`, `GeneratedChallenge`, id `challenge_id`.
 _Avoid_: question, exercise, problem.
+
+**Part**:
+One step of a challenge's scenario, solved in order: a statement, the starter code the candidate edits, the visible tables or files and tests, and, kept on the server, the expected solution, the hidden checks and the **Prepared questions** (BR-002). Code: `ChallengePart`, `parts`.
+_Avoid_: step, stage, task, section, exercise.
+
+**Prepared question**:
+A question about one **Part**, written by the AI together with the challenge and kept on the server, that the **Interview** asks after the **Submission** (BR-002, BR-006). Code: `prepared_questions`.
+_Avoid_: question bank, quiz, follow-up.
 
 **Seed**:
 The value that generates the challenge and lets it be reproduced for audit.
@@ -135,6 +143,7 @@ _Avoid_: breaker (alone), health check, fuse.
 - A **Candidate** has one **Account**, which has many **Login sessions**.
 - An **Account** has at most one Google and one GitHub **Linked provider**; each provider account is linked to one **Account**.
 - An **Assessment** belongs to one **Candidate** and one **Track**, and has one **Challenge**.
+- A **Challenge** has the **Parts** its **Track** sets; each **Part** has its **Prepared questions**.
 - An **Assessment** has many **Executions**, one **Submission**, one **Interview** with 2 to 3 **Questions**, one **Report** and at most one **Certificate**.
 - A **Certificate** is found by its **Certificate hash** on the **Verification page**.
 
