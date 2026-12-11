@@ -130,6 +130,10 @@ _Avoid_: Next cache, CDN cache.
 Per AI provider, open after repeated availability failures; while open the provider is skipped at once. After the cool-down, a background **Probe** makes a trial call and closes it on success (ADR 0001). Code: `CircuitStore`, `AiCircuitProbe`; Redis keys `ai_circuit_open`, `ai_circuit_cooldown`.
 _Avoid_: breaker (alone), health check, fuse.
 
+**AI operation**:
+Everything one AI answer costs, under one deadline and one cap on outbound requests: each request, retry and wait, the fallback to the other provider and each new request after invalid output (ADR 0001, BR-007). A call made inside an operation joins it and never resets its limits. Code: `ai_operation`, `AiOperation`.
+_Avoid_: AI call (one operation can make several), session, request budget (the cap is one of its two limits, and the per-minute provider budget is another limit, shared by all operations).
+
 ## Relationships
 
 - A **Candidate** has one **Account**, which has many **Login sessions**.
