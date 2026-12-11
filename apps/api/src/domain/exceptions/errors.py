@@ -20,6 +20,8 @@ class ErrorCode(StrEnum):
     PROVIDER_EMAIL_NOT_VERIFIED = "PROVIDER_EMAIL_NOT_VERIFIED"
     PROVIDER_ALREADY_LINKED = "PROVIDER_ALREADY_LINKED"
     PROVIDER_LOGIN_FAILED = "PROVIDER_LOGIN_FAILED"
+    CERTIFICATE_NOT_ELIGIBLE = "CERTIFICATE_NOT_ELIGIBLE"
+    CANDIDATE_NAME_REQUIRED = "CANDIDATE_NAME_REQUIRED"
 
 
 class ErrorInfo(NamedTuple):
@@ -62,6 +64,13 @@ ERROR_CATALOG: dict[ErrorCode, ErrorInfo] = {
     ),
     ErrorCode.PROVIDER_LOGIN_FAILED: ErrorInfo(
         HTTPStatus.BAD_REQUEST, "Login with the provider did not complete, please try again."
+    ),
+    ErrorCode.CERTIFICATE_NOT_ELIGIBLE: ErrorInfo(
+        HTTPStatus.CONFLICT,
+        "This assessment cannot be certified yet: it must end as passed, with its report.",
+    ),
+    ErrorCode.CANDIDATE_NAME_REQUIRED: ErrorInfo(
+        HTTPStatus.CONFLICT, "Add your name to your account before requesting the certificate."
     ),
 }
 

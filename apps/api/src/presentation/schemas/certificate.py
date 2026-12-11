@@ -1,4 +1,4 @@
-"""Public certificate verification answers (BR-009, ADR 0004).
+"""Certificate answers: public verification (BR-009) and the candidate's own issue (BR-008), ADR 0004.
 
 `valid` carries exactly the six public fields; `invalid` carries none. Every field is listed here explicitly
 and filled one by one from the verification's public summary, never from a record or a row.
@@ -6,6 +6,7 @@ and filled one by one from the verification's public summary, never from a recor
 
 from datetime import datetime
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import Field
 
@@ -43,3 +44,19 @@ class InvalidCertificateResponse(ApiModel):
 CertificateVerificationResponse = Annotated[
     ValidCertificateResponse | InvalidCertificateResponse, Field(discriminator="status")
 ]
+
+
+class CertificateIssueRequest(ApiModel):
+    """Only the assessment id: everything in the certificate comes from stored data (BR-004, BR-008)."""
+
+    assessment_id: UUID
+
+
+class IssuedCertificateResponse(ApiModel):
+    """The candidate's own certificate: its hash (the verification link's id) and its public summary.
+
+    No salt, no assessment id, no record format: the same six fields the public page shows, plus the hash.
+    """
+
+    certificate_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    certificate: CertificateSummaryResponse

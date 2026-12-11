@@ -1,4 +1,12 @@
-"""Public certificate verification (BR-008, BR-009, ADR 0004). No login: the recruiter has no account.
+"""Certificates (ADR 0004): the candidate's own issue (BR-008), and public verification (BR-009).
+
+`POST /certificate/generate` needs a login: it issues the logged-in account's certificate for one of its
+assessments, or returns the one already issued (201 when this call stored it, 200 after, the same hash).
+Another account's assessment and an unknown one answer the same 404. Not eligible yet answers 409
+`CERTIFICATE_NOT_ELIGIBLE` with the reason, no stored name 409 `CANDIDATE_NAME_REQUIRED`; with no assessment
+store wired it answers 503, never a certificate built from guesses.
+
+`GET /certificate/{hash}` is public: no login, the recruiter has no account.
 
 - valid: 200, `{"status": "valid", "certificate": {...the six BR-009 fields...}}`
 - invalid: 200, `{"status": "invalid"}`, with no certificate data
@@ -13,7 +21,7 @@ prefix, and the crash log writes the route template, never the path.
 
 from typing import assert_never
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Request, Response, status
 from fastapi.responses import JSONResponse
 
 from src.application.dto.certificate_verification import (
@@ -22,13 +30,24 @@ from src.application.dto.certificate_verification import (
     VerificationNotFound,
     VerificationValid,
 )
+from src.application.use_cases.certificate_issue import (
+    AssessmentNotEligible,
+    AssessmentNotFound,
+    CandidateNameMissing,
+    CertificateGranted,
+    CertificateIssueFailed,
+)
+from src.domain.entities.certificate import StoredCertificate
 from src.domain.exceptions.errors import ErrorCode
 from src.presentation.api.errors import error_response, mark_no_store
-from src.presentation.dependencies.certificate import CertificateVerificationDep
+from src.presentation.dependencies.auth import CurrentAccountDep
+from src.presentation.dependencies.certificate import CertificateVerificationDep, IssueCertificateDep
 from src.presentation.schemas.certificate import (
+    CertificateIssueRequest,
     CertificateSummaryResponse,
     CertificateVerificationResponse,
     InvalidCertificateResponse,
+    IssuedCertificateResponse,
     ValidCertificateResponse,
 )
 
@@ -43,6 +62,42 @@ def _no_store(request: Request, response: Response) -> None:
 
 
 router = APIRouter(prefix="/certificate", tags=["certificate"], dependencies=[Depends(_no_store)])
+
+
+@router.post(
+    "/generate",
+    response_model=IssuedCertificateResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Issue the logged-in candidate's certificate for one of their assessments",
+    responses={
+        200: {"description": "Already issued: the same certificate", "model": IssuedCertificateResponse},
+        404: {"description": "No such assessment for this account"},
+        409: {"description": "Not eligible yet, or no name on the account"},
+    },
+)
+async def issue_certificate(
+    payload: CertificateIssueRequest,
+    account: CurrentAccountDep,
+    issue: IssueCertificateDep,
+    response: Response,
+) -> IssuedCertificateResponse | JSONResponse:
+    result = await issue.issue(account.id, payload.assessment_id)
+    match result:
+        case CertificateGranted(certificate=certificate, created=created):
+            if not created:
+                response.status_code = status.HTTP_200_OK
+            return _issued(certificate)
+        case AssessmentNotFound():
+            return _error(ErrorCode.NOT_FOUND)
+        case AssessmentNotEligible(reason=reason):
+            return _error(ErrorCode.CERTIFICATE_NOT_ELIGIBLE, reason=reason.value)
+        case CandidateNameMissing():
+            return _error(ErrorCode.CANDIDATE_NAME_REQUIRED)
+        case CertificateIssueFailed():
+            # Logged with the field and rule only; the answer says nothing about the record.
+            return _error(ErrorCode.INTERNAL_ERROR)
+        case _:
+            assert_never(result)
 
 
 @router.get(
@@ -68,6 +123,29 @@ async def verify_certificate(
             return not_found
         case _:
             assert_never(result)
+
+
+def _error(code: ErrorCode, **extra: object) -> JSONResponse:
+    """A response built here skips the dependency's headers: `no-store` is set again."""
+    answer = error_response(code, **extra)
+    answer.headers["Cache-Control"] = _NO_STORE
+    return answer
+
+
+def _issued(certificate: StoredCertificate) -> IssuedCertificateResponse:
+    """The hash and the BR-009 fields, copied one by one from the stored record: no salt, no assessment id."""
+    record = certificate.record
+    return IssuedCertificateResponse(
+        certificate_hash=certificate.certificate_hash,
+        certificate=CertificateSummaryResponse(
+            candidate_name=record.candidate_name,
+            track=record.track,
+            issued_at=record.issued_at,
+            technical_score=record.technical_score,
+            reasoning_score=record.reasoning_score,
+            independence_score=record.independence_score,
+        ),
+    )
 
 
 def _summary(summary: PublicCertificateSummary) -> CertificateSummaryResponse:

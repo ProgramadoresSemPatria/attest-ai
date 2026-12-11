@@ -11,6 +11,7 @@ from src.application.ports.challenge import ChallengeGenerator, SubmissionEvalua
 from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
 from src.application.use_cases.auth import AuthUseCases
+from src.application.use_cases.certificate_issue import IssueCertificate
 from src.application.use_cases.certificate_verification import CertificateVerification
 from src.application.use_cases.provider_login import ProviderLoginUseCases
 from src.config import Settings, get_settings
@@ -225,6 +226,7 @@ def create_app(
     provider_login: ProviderLoginUseCases | None = None,
     attempts: AttemptCounter | None = None,
     certificate_verification: CertificateVerification | None = None,
+    certificate_issue: IssueCertificate | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     closers: list[Closer] = []
@@ -269,6 +271,9 @@ def create_app(
     app.state.auth = auth
     app.state.provider_login = provider_login
     app.state.certificate_verification = certificate_verification
+    # Not built from settings: no assessment store or account name exists yet, so the issue route answers 503
+    # unless a caller (a test) injects the use case with its readers.
+    app.state.certificate_issue = certificate_issue
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
     app.state.challenge_generator = challenge_generator
     app.state.submission_evaluator = submission_evaluator
