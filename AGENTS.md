@@ -104,7 +104,9 @@ apps/web/src/
 │   ├── providers/       # Providers.tsx: TanStack Query, the tRPC client and the toasts (sonner)
 │   ├── auth/            # the auth card frame, forms and their pieces (code input, resend, rules)
 │   ├── certificate/     # server components for a certificate: the QR Code and link to its
-│   │                    # verification page (origin from PUBLIC_ORIGIN, never from the request)
+│   │                    # verification page (origin from PUBLIC_ORIGIN, never from the request);
+│   │                    # the verification page's content for its four results, its skeleton, and
+│   │                    # the result component that takes the verify function as a parameter
 │   ├── header/          # the logged-in header (wordmark, centre slot for the assessment) and account menu
 │   └── common/          # form pieces shared across flows (field, password input, submit, errors, links)
 ├── hooks/               # one hook per file (useXxx.ts): tRPC queries and mutations, pending e-mail,
