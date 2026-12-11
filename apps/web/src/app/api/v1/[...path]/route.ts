@@ -7,6 +7,7 @@ import {
   TIMED_OUT,
   UNAVAILABLE,
 } from "@/server/utils/fastapi/errors";
+import { isCertificateId } from "@/utils/certificateVerification";
 
 /**
  * Same-origin pass-through to FastAPI's `/api/v1` for what tRPC does not cover (ADR 0005). The
@@ -19,6 +20,15 @@ import {
 const SAFE_SEGMENT = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*$/;
 
 const MAX_BODY_BYTES = 1_000_000;
+
+/**
+ * FastAPI's public certificate verification read (BR-009): no login, so the visitor's session goes no
+ * further than this server. Sent without the cookie, and no `Set-Cookie` comes back from it. Every other
+ * route, and any other method on this path, keeps the session.
+ */
+function isAnonymousRead(method: string, path: string[]): boolean {
+  return method === "GET" && path.length === 2 && path[0] === "certificate" && isCertificateId(path[1]);
+}
 
 // Hop-by-hop headers, headers fetch already consumed, cookies (copied one by one) and `server`.
 const DROPPED_RESPONSE_HEADERS = new Set([
@@ -50,12 +60,16 @@ async function proxy(req: Request, ctx: RouteContext<"/api/v1/[...path]">): Prom
     }
   }
 
+  const anonymous = isAnonymousRead(req.method, path);
+  const headers = forwardedHeaders(req.headers);
+  if (anonymous) headers.delete("cookie");
+
   const target = `${base}${API_PREFIX}/${path.map(encodeURIComponent).join("/")}${new URL(req.url).search}`;
   let upstream: Response;
   try {
     upstream = await fetch(target, {
       method: req.method,
-      headers: forwardedHeaders(req.headers),
+      headers,
       body,
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       cache: "no-store",
@@ -65,14 +79,16 @@ async function proxy(req: Request, ctx: RouteContext<"/api/v1/[...path]">): Prom
     return fromApiError(isTimeout(error) ? TIMED_OUT() : UNAVAILABLE());
   }
 
-  const headers = new Headers();
+  const answerHeaders = new Headers();
   upstream.headers.forEach((value, name) => {
-    if (!DROPPED_RESPONSE_HEADERS.has(name)) headers.set(name, value);
+    if (!DROPPED_RESPONSE_HEADERS.has(name)) answerHeaders.set(name, value);
   });
-  for (const cookie of upstream.headers.getSetCookie()) headers.append("set-cookie", cookie);
-  headers.set("cache-control", "private, no-store");
+  if (!anonymous) {
+    for (const cookie of upstream.headers.getSetCookie()) answerHeaders.append("set-cookie", cookie);
+  }
+  answerHeaders.set("cache-control", "private, no-store");
 
-  return new Response(upstream.body, { status: upstream.status, headers });
+  return new Response(upstream.body, { status: upstream.status, headers: answerHeaders });
 }
 
 function fromApiError(error: ApiError): Response {

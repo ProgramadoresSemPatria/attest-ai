@@ -34,7 +34,8 @@ export function proxy(request: NextRequest) {
     if (!isCertificateId(pathname.slice(VERIFY_PREFIX.length))) {
       return new NextResponse(NOT_FOUND_BODY, { status: 404, headers: NOT_FOUND_HEADERS });
     }
-    return NextResponse.next();
+    // Every verification answer stays out of search results, whatever the page streams (BR-009).
+    return NextResponse.next({ headers: { "x-robots-tag": "noindex, nofollow" } });
   }
   if (!hasSessionCookie(request.headers.get("cookie") ?? "")) {
     return NextResponse.redirect(new URL(ROUTES.LOGIN, request.url));
