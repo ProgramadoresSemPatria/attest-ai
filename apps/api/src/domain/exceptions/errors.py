@@ -24,6 +24,7 @@ class ErrorCode(StrEnum):
     CANDIDATE_NAME_REQUIRED = "CANDIDATE_NAME_REQUIRED"
     INVALID_CANDIDATE_NAME = "INVALID_CANDIDATE_NAME"
     CANDIDATE_NAME_NOT_CERTIFIABLE = "CANDIDATE_NAME_NOT_CERTIFIABLE"
+    CHALLENGE_TRACK_UNAVAILABLE = "CHALLENGE_TRACK_UNAVAILABLE"
 
 
 class ErrorInfo(NamedTuple):
@@ -80,6 +81,9 @@ ERROR_CATALOG: dict[ErrorCode, ErrorInfo] = {
     ),
     ErrorCode.CANDIDATE_NAME_NOT_CERTIFIABLE: ErrorInfo(
         HTTPStatus.CONFLICT, "Your saved name cannot appear on a certificate. Save it again, then retry."
+    ),
+    ErrorCode.CHALLENGE_TRACK_UNAVAILABLE: ErrorInfo(
+        HTTPStatus.UNPROCESSABLE_CONTENT, "This track has no challenge available yet."
     ),
 }
 

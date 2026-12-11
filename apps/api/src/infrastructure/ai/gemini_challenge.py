@@ -1,53 +1,418 @@
+"""The whole challenge of a track generated in one AI call, validated before use (BR-007).
+
+The answer holds the answer key (expected solutions, hidden datasets and tests, prepared questions), which
+never leaves the server and is never logged (BR-002). Pydantic is the authority on the shape: Gemini also
+gets `RESPONSE_SCHEMAS`, Groq only JSON mode and the shape spelled out in the system prompt (ADR 0001).
+"""
+
 import random
+from collections.abc import Mapping
+from types import MappingProxyType
+from typing import Annotated, Self
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from src.application.dto.challenge import GeneratedChallenge
+from src.application.dto.challenge import (
+    ChallengePart,
+    GeneratedChallenge,
+    HiddenDataset,
+    SourceFile,
+    SqlPartContent,
+    TableColumn,
+    TableData,
+    TypeScriptPartContent,
+)
 from src.application.ports.ai import ModelsFor
 from src.application.services.ai_output import validated_any
+from src.domain.exceptions.errors import AppError, ErrorCode
+from src.domain.policies.challenge_shape import (
+    PARTS_PER_TRACK,
+    PREPARED_QUESTIONS_PER_PART,
+    SQL_COLUMN_TYPES,
+    generates_challenge,
+)
 from src.domain.value_objects.track import Track
 
-
-class GeneratedChallengePayload(BaseModel):
-    """The model's answer; every field is required: a missing one is discarded, never filled in (BR-007)."""
-
-    seed: int = Field(..., description="Unique seed integer for reproducibility")
-    scenario: str = Field(..., min_length=1, description="Technical engineering scenario description")
-    dataset: str = Field(
-        ..., min_length=1, description="Raw dataset or payload content formatted as text/json"
-    )
-
-
-RESPONSE_SCHEMA = {
-    "type": "OBJECT",
-    "properties": {
-        "seed": {"type": "INTEGER"},
-        "scenario": {"type": "STRING"},
-        "dataset": {"type": "STRING"},
-    },
-    "required": ["seed", "scenario", "dataset"],
-}
 TEMPERATURE = 0.7
 
-SYSTEM = (
-    "You write rigorous technical challenges. "
-    "Return a JSON object matching the requested schema with 'seed', 'scenario', and 'dataset'. "
-    "Return strictly JSON."
+# The module the Full Stack candidate edits; tests and read-only files import it by this path.
+SOLUTION_MODULE = "solution.ts"
+
+type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+def _known_sql_type(value: str) -> str:
+    if value not in SQL_COLUMN_TYPES:
+        raise ValueError(f"sql_type must be one of {', '.join(SQL_COLUMN_TYPES)}")
+    return value
+
+
+def _unique(names: list[str], what: str) -> None:
+    """Refuse a repeated name, case-insensitively: DuckDB identifiers and many file systems ignore case."""
+    folded = [name.casefold() for name in names]
+    if len(set(folded)) != len(folded):
+        raise ValueError(f"{what} must be unique")
+
+
+def _check_part_count(parts: int, track: Track) -> None:
+    if parts != PARTS_PER_TRACK[track]:
+        raise ValueError(f"{track.value} needs exactly {PARTS_PER_TRACK[track]} parts")
+
+
+class _Payload(BaseModel):
+    """Every field is required and no other key is accepted: a wrong answer is discarded, never filled in."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class ColumnPayload(_Payload):
+    name: Text
+    sql_type: Annotated[Text, AfterValidator(_known_sql_type)]
+
+
+class TablePayload(_Payload):
+    name: Text
+    columns: list[ColumnPayload] = Field(min_length=1)
+    # Data, not text to tidy: an empty or padded string is a legitimate edge case, so cells are not stripped.
+    rows: list[list[str | None]]
+
+    @model_validator(mode="after")
+    def _consistent(self) -> Self:
+        _unique([column.name for column in self.columns], "column names")
+        width = len(self.columns)
+        if any(len(row) != width for row in self.rows):
+            raise ValueError(f"every row of {self.name} needs {width} cells")
+        return self
+
+
+class HiddenDatasetPayload(_Payload):
+    edge_case: Text
+    tables: list[TablePayload] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _unique_tables(self) -> Self:
+        _unique([table.name for table in self.tables], "table names")
+        return self
+
+
+type PreparedQuestions = Annotated[
+    list[Text], Field(min_length=PREPARED_QUESTIONS_PER_PART, max_length=PREPARED_QUESTIONS_PER_PART)
+]
+
+
+class SqlPartPayload(_Payload):
+    statement: Text
+    starter_code: Text
+    expected_solution: Text
+    prepared_questions: PreparedQuestions
+    visible_tables: list[TablePayload] = Field(min_length=1)
+    hidden_datasets: list[HiddenDatasetPayload] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _hidden_within_visible(self) -> Self:
+        visible = [table.name for table in self.visible_tables]
+        _unique(visible, "visible table names")
+        for dataset in self.hidden_datasets:
+            if not {table.name for table in dataset.tables} <= set(visible):
+                raise ValueError("a hidden dataset may only hold tables the part shows")
+        return self
+
+
+class SourceFilePayload(_Payload):
+    path: Text
+    content: Text
+
+
+class TsPartPayload(_Payload):
+    statement: Text
+    starter_code: Text
+    expected_solution: Text
+    prepared_questions: PreparedQuestions
+    files: list[SourceFilePayload]
+    visible_tests: list[SourceFilePayload] = Field(min_length=1)
+    hidden_tests: list[SourceFilePayload] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _unique_paths(self) -> Self:
+        every = [*self.files, *self.visible_tests, *self.hidden_tests]
+        _unique([SOLUTION_MODULE, *(source.path for source in every)], "file paths")
+        return self
+
+
+class DataEngineerChallengePayload(_Payload):
+    scenario: Text
+    parts: list[SqlPartPayload]
+
+    @model_validator(mode="after")
+    def _part_count(self) -> Self:
+        _check_part_count(len(self.parts), Track.DATA_ENGINEER)
+        return self
+
+
+class FullStackChallengePayload(_Payload):
+    scenario: Text
+    parts: list[TsPartPayload]
+
+    @model_validator(mode="after")
+    def _part_count(self) -> Self:
+        _check_part_count(len(self.parts), Track.FULL_STACK_ENGINEER)
+        return self
+
+
+# Gemini's `responseSchema` (its OpenAPI subset), mirroring the payloads above field by field.
+
+
+def _object(properties: dict[str, object]) -> dict[str, object]:
+    return {"type": "OBJECT", "properties": properties, "required": list(properties)}
+
+
+def _array(
+    items: dict[str, object], min_items: int | None = None, max_items: int | None = None
+) -> dict[str, object]:
+    schema: dict[str, object] = {"type": "ARRAY", "items": items}
+    if min_items is not None:
+        schema["minItems"] = min_items
+    if max_items is not None:
+        schema["maxItems"] = max_items
+    return schema
+
+
+_TEXT: dict[str, object] = {"type": "STRING"}
+_TABLE = _object(
+    {
+        "name": _TEXT,
+        "columns": _array(
+            _object({"name": _TEXT, "sql_type": {"type": "STRING", "enum": list(SQL_COLUMN_TYPES)}}), 1
+        ),
+        "rows": _array(_array({"type": "STRING", "nullable": True})),
+    }
+)
+_SOURCE_FILE = _object({"path": _TEXT, "content": _TEXT})
+_QUESTIONS = _array(_TEXT, PREPARED_QUESTIONS_PER_PART, PREPARED_QUESTIONS_PER_PART)
+_PART_TEXT: dict[str, object] = {
+    "statement": _TEXT,
+    "starter_code": _TEXT,
+    "expected_solution": _TEXT,
+    "prepared_questions": _QUESTIONS,
+}
+
+
+def _challenge_schema(track: Track, part: dict[str, object]) -> dict[str, object]:
+    """A plain dict, not a read-only view: the HTTP client serializes it with `json`, which refuses one."""
+    parts = PARTS_PER_TRACK[track]
+    return _object({"scenario": _TEXT, "parts": _array(part, parts, parts)})
+
+
+RESPONSE_SCHEMAS: Mapping[Track, Mapping[str, object]] = MappingProxyType(
+    {
+        Track.DATA_ENGINEER: _challenge_schema(
+            Track.DATA_ENGINEER,
+            _object(
+                {
+                    **_PART_TEXT,
+                    "visible_tables": _array(_TABLE, 1),
+                    "hidden_datasets": _array(_object({"edge_case": _TEXT, "tables": _array(_TABLE, 1)}), 1),
+                }
+            ),
+        ),
+        Track.FULL_STACK_ENGINEER: _challenge_schema(
+            Track.FULL_STACK_ENGINEER,
+            _object(
+                {
+                    **_PART_TEXT,
+                    "files": _array(_SOURCE_FILE),
+                    "visible_tests": _array(_SOURCE_FILE, 1),
+                    "hidden_tests": _array(_SOURCE_FILE, 1),
+                }
+            ),
+        ),
+    }
+)
+
+# The system prompts. Groq gets no schema, so each spells out the whole shape; no candidate content goes here.
+
+_RULES = """You write a rigorous technical challenge that certifies a candidate's skill.
+The scenario is one realistic business situation split into {parts} parts, solved in order, each harder than
+the one before. Each part has:
+- "statement": what the candidate must do in this part, precise enough to have one correct behaviour.
+- "starter_code": the code the candidate starts editing. It must fail the hidden checks.
+- "expected_solution": a correct solution. It must pass every visible and hidden check.
+- "prepared_questions": exactly {questions} questions asked in an interview after the test. Each asks the
+  candidate to justify a decision they had to make in this part (a trade-off, an edge case, a design
+  choice); never one answered by restating the statement.
+{track_rules}
+Return strictly one JSON object in exactly this shape, with no other key, no markdown and no code fence.
+Every string is non-empty unless stated otherwise.
+{shape}"""
+
+_DATA_ENGINEER_RULES = """Track: Data Engineer. Every query is DuckDB SQL: "starter_code" and
+"expected_solution" are each one SELECT query over the part's tables.
+- "visible_tables": the tables the candidate sees, with a few representative rows.
+- "hidden_datasets": edge cases the visible rows do not show (nulls, duplicates, empty tables, boundary
+  values). Each replaces the rows of the visible tables it names, with the same columns. A hidden dataset
+  holds input data only, never the expected output: the answer comes from running "expected_solution".
+- A cell is a string in its column type's DuckDB literal form (DATE as YYYY-MM-DD, TIMESTAMP as
+  YYYY-MM-DD HH:MM:SS, BOOLEAN as true or false), or null for SQL NULL. Every row has one cell per column.
+- "sql_type" is one of: {sql_types}."""
+
+_DATA_ENGINEER_SHAPE = """{{
+  "scenario": string,
+  "parts": [  // exactly {parts} items
+    {{
+      "statement": string,
+      "starter_code": string,
+      "expected_solution": string,
+      "prepared_questions": [string],  // exactly {questions} items
+      "visible_tables": [table],  // at least 1, unique names
+      "hidden_datasets": [  // at least 1
+        {{"edge_case": string, "tables": [table]}}  // at least 1 table, each one named in visible_tables
+      ]
+    }}
+  ]
+}}
+where table is
+{{
+  "name": string,
+  "columns": [{{"name": string, "sql_type": string}}],  // at least 1, unique names
+  "rows": [[string or null]]  // may be empty; a cell may be an empty string
+}}"""
+
+_FULL_STACK_RULES = """Track: Full Stack Engineer. Code is TypeScript; tests are Vitest.
+- "starter_code" and "expected_solution" are each the whole content of the module "{module}", the only file
+  the candidate edits. Tests and files import it with a relative path, as in import {{ x }} from "./solution".
+- "files": read-only TypeScript files beside it (types, fixtures, helpers); may be empty.
+- "visible_tests": Vitest files the candidate sees and runs.
+- "hidden_tests": Vitest files the candidate never sees, covering edge cases the visible tests leave out
+  (empty input, duplicates, boundaries, invalid values).
+- Every "path" is relative to the project root, unique within the part and never "{module}"."""
+
+_FULL_STACK_SHAPE = """{{
+  "scenario": string,
+  "parts": [  // exactly {parts} items
+    {{
+      "statement": string,
+      "starter_code": string,
+      "expected_solution": string,
+      "prepared_questions": [string],  // exactly {questions} items
+      "files": [file],  // may be empty
+      "visible_tests": [file],  // at least 1
+      "hidden_tests": [file]  // at least 1
+    }}
+  ]
+}}
+where file is {{"path": string, "content": string}}"""
+
+
+def _system_prompt(track: Track, track_rules: str, shape: str) -> str:
+    counts = {"parts": PARTS_PER_TRACK[track], "questions": PREPARED_QUESTIONS_PER_PART}
+    return _RULES.format(**counts, track_rules=track_rules, shape=shape.format(**counts))
+
+
+SYSTEM_PROMPTS: Mapping[Track, str] = MappingProxyType(
+    {
+        Track.DATA_ENGINEER: _system_prompt(
+            Track.DATA_ENGINEER,
+            _DATA_ENGINEER_RULES.format(sql_types=", ".join(SQL_COLUMN_TYPES)),
+            _DATA_ENGINEER_SHAPE,
+        ),
+        Track.FULL_STACK_ENGINEER: _system_prompt(
+            Track.FULL_STACK_ENGINEER, _FULL_STACK_RULES.format(module=SOLUTION_MODULE), _FULL_STACK_SHAPE
+        ),
+    }
 )
 
 
-class GeminiChallengeService:
-    def __init__(self, models_for: ModelsFor) -> None:
-        """`models_for` gives the guarded providers in fallback order; Gemini's answers in `RESPONSE_SCHEMA`.
+def _user_prompt(track: Track, seed: int) -> str:
+    return f"Generate the challenge for the track '{track.value}'. Use seed {seed} to vary the scenario."
 
-        The prompt and the output schema are the same for every provider (ADR 0001).
+
+def _table(table: TablePayload) -> TableData:
+    return TableData(
+        name=table.name,
+        columns=tuple(TableColumn(name=column.name, sql_type=column.sql_type) for column in table.columns),
+        rows=tuple(tuple(row) for row in table.rows),
+    )
+
+
+def _source(source: SourceFilePayload) -> SourceFile:
+    return SourceFile(path=source.path, content=source.content)
+
+
+def _data_engineer_challenge(payload: DataEngineerChallengePayload, seed: int) -> GeneratedChallenge:
+    return GeneratedChallenge(
+        track=Track.DATA_ENGINEER,
+        seed=seed,
+        scenario=payload.scenario,
+        parts=tuple(
+            ChallengePart(
+                statement=part.statement,
+                starter_code=part.starter_code,
+                expected_solution=part.expected_solution,
+                prepared_questions=tuple(part.prepared_questions),
+                content=SqlPartContent(
+                    visible_tables=tuple(_table(table) for table in part.visible_tables),
+                    hidden_datasets=tuple(
+                        HiddenDataset(
+                            edge_case=dataset.edge_case,
+                            tables=tuple(_table(table) for table in dataset.tables),
+                        )
+                        for dataset in part.hidden_datasets
+                    ),
+                ),
+            )
+            for part in payload.parts
+        ),
+    )
+
+
+def _full_stack_challenge(payload: FullStackChallengePayload, seed: int) -> GeneratedChallenge:
+    return GeneratedChallenge(
+        track=Track.FULL_STACK_ENGINEER,
+        seed=seed,
+        scenario=payload.scenario,
+        parts=tuple(
+            ChallengePart(
+                statement=part.statement,
+                starter_code=part.starter_code,
+                expected_solution=part.expected_solution,
+                prepared_questions=tuple(part.prepared_questions),
+                content=TypeScriptPartContent(
+                    files=tuple(_source(source) for source in part.files),
+                    visible_tests=tuple(_source(source) for source in part.visible_tests),
+                    hidden_tests=tuple(_source(source) for source in part.hidden_tests),
+                ),
+            )
+            for part in payload.parts
+        ),
+    )
+
+
+class GeminiChallengeService:
+    def __init__(self, models_for_track: Mapping[Track, ModelsFor]) -> None:
+        """`models_for_track` gives, per track, the guarded providers in fallback order (ADR 0001).
+
+        `main.py` builds one `ModelsFor` per track, Gemini's answering in `RESPONSE_SCHEMAS[track]`; the
+        circuit and the budget are per provider, shared by every track. It must cover exactly the tracks that
+        generate a challenge: a wiring mistake fails at boot, not on a candidate's request.
         """
-        self._models_for = models_for
+        if set(models_for_track) != set(PARTS_PER_TRACK):
+            raise ValueError("models_for_track must cover exactly the tracks that generate a challenge")
+        self._models_for_track: Mapping[Track, ModelsFor] = MappingProxyType(dict(models_for_track))
 
     async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
+        if not generates_challenge(track):
+            raise AppError(ErrorCode.CHALLENGE_TRACK_UNAVAILABLE)
         seed = random.randint(10000, 99999)  # noqa: S311
-        prompt = f"Generate a rigorous technical challenge for the track: '{track.value}'. Use seed {seed}."
-        checked = await validated_any(
-            self._models_for(assessment_id), SYSTEM, prompt, GeneratedChallengePayload
-        )
-        return GeneratedChallenge(seed=checked.seed, scenario=checked.scenario, dataset=checked.dataset)
+        user = _user_prompt(track, seed)
+        match track:
+            case Track.DATA_ENGINEER:
+                models = self._models_for_track[track](assessment_id)
+                sql = await validated_any(models, SYSTEM_PROMPTS[track], user, DataEngineerChallengePayload)
+                return _data_engineer_challenge(sql, seed)
+            case Track.FULL_STACK_ENGINEER:
+                models = self._models_for_track[track](assessment_id)
+                ts = await validated_any(models, SYSTEM_PROMPTS[track], user, FullStackChallengePayload)
+                return _full_stack_challenge(ts, seed)
+            case _:
+                # A track mapped in the domain policy but not converted here yet: refused, never guessed.
+                raise AppError(ErrorCode.CHALLENGE_TRACK_UNAVAILABLE)

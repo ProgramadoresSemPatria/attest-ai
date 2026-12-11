@@ -32,11 +32,13 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-002: A new challenge for every assessment
 
-- **Rule:** each assessment generates a new challenge from a unique seed: its own scenario, table names and data. The server keeps the seed and the challenge for audit. The expected solution and the hidden tests never leave the server.
+- **Rule:** each assessment generates a new challenge from a unique seed: its own scenario, table names and data. The challenge is one scenario split into parts (Data Engineer 2, Full Stack Engineer 3); each part has a statement, starter code, an expected solution, hidden checks and 2 prepared questions for the interview, all from one validated AI output. The server keeps the seed and the challenge for audit. The expected solution, the hidden checks and the prepared questions never leave the server. AI Engineer has no challenge until its shape is mapped, and generation refuses it.
 - **Why:** avoid ready-made answer keys; a repeated challenge can be solved with someone else's answer.
 - **Acceptance criteria:**
   - Two consecutive assessments in the same track get different table names and data.
-  - The generation response carries the statement and the dataset/schema, and no field with the expected solution or the hidden tests.
+  - The generation response carries, per part, only the statement, the starter code and the visible tables (Data Engineer) or the visible files and tests (Full Stack Engineer): no expected solution, hidden datasets or tests, or prepared questions.
+  - An AI output with the wrong number of parts or of prepared questions is discarded and requested again.
+  - Generation for AI Engineer is refused before it counts toward the BR-010 limit.
   - With the stored seed, the server reproduces the same challenge.
 
 ### BR-003: Candidate code runs only in isolation
@@ -228,7 +230,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Local git hooks with lefthook: staged files fixed on commit (eslint, ruff), type checks on push (tsc, mypy)
 - [x] Pull request labels: type from the Conventional Commits title, size from changed lines without lockfiles; a non-conventional title gets a warning, never a failure
 - [x] CI runs the API tests (pytest on SQLite and fakeredis, no service or secret) in their own job, fails closed when the run is incomplete, every test is skipped or the report is unreadable, and puts the pytest outcome and counts on the run page
-- [ ] CI also runs the web tests, the PostgreSQL tests, `pip-audit` and `pnpm audit`
+- [x] CI runs the web tests (`pnpm test`) in their own job, fails closed when a test file reports no test of its own, the run is incomplete or every test is skipped, and lists every skipped test on the run page
+- [ ] CI also runs the PostgreSQL tests, `pip-audit` and `pnpm audit`
 
 ### Step 1b: Candidate accounts
 
@@ -252,11 +255,12 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 
 - [ ] Decide D-05 (the 6th route)
 - [ ] Track picker and candidate name screen (BR-001). The API side of the name is built: stored on the account, optional until a certificate is requested, saved and read only by its own account, refused when it breaks a certificate name rule (the rule is named, the name is never trimmed or changed), and copied into a certificate once at issue, so a later change never reaches an issued one. Sign-up does not ask for it; whether the name is collected at sign-up or on its own screen is still to be decided. The web has the pieces (a reusable name form that sends the name as typed and shows the rule FastAPI refused it for), but no screen places it yet
-- [ ] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server (BR-002)
+- [ ] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server; one call writes every part (BR-002)
 - [ ] Starting an assessment: one in progress per account, the waiting period after not passing, abandoning; enforced by a database constraint, not only by a read before the insert (BR-014, D-11)
 - [ ] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002)
 - [ ] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004)
-- [ ] Monaco Editor on the challenge screen
+- [x] Monaco Editor on the challenge screen, with the statement, the tables and a confirmed submission; the web serves sample data until the API serves a challenge by assessment id
+- [ ] Challenge timer and the mobile tabs (Enunciado, Tabelas, Editor) on the challenge screen
 - [ ] Per-IP limits on public routes (BR-010): the 20 assessments per IP per hour is enforced on `POST /challenge/generate`; the 30 executions per assessment comes with the isolated executor
 
 ### Step 3: Telemetry and interview
@@ -268,7 +272,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Wrap the Gemini adapter with the AI guard and start the probe with it: the adapter returns text and raises unavailable only on timeout, 5xx, 429 or a network error; a rejected request (another 4xx) and an answer without text are neither retried as availability failures nor counted; schema validation and its retries sit above the guard, call it once per attempt and stop at once on an open circuit or a spent budget; challenge generation answers 503 without Redis. Tested with a fake Gemini endpoint and fakeredis, never against the real model. The per-assessment cap is not applied yet: no assessment id exists to count by (ADR 0001)
 - [x] Groq adapter behind the same guard and probe, with the fallback between providers: a provider is on only with its key and model id; with both, generation and grading ask Gemini first and Groq when Gemini gave no valid answer or its circuit is open; with one, it does everything. A refusal by the per-assessment cap no longer spends the shared per-minute budget. Tested for Gemini only, Groq only and both, with fake endpoints; Llama's structured output was never checked against the schemas with the real model (ADR 0001)
 - [ ] Apply the per-assessment AI cap: the services and the guard already take the assessment id; the routes pass none until the assessment is stored, so the cap counts nothing yet (ADR 0001)
-- [ ] Prepared questions written with the challenge, in the same validated output, and kept on the server; a challenge filled from a Blueprint takes the Blueprint's; with both providers unavailable, a new challenge is filled from a Blueprint, and until Blueprints exist generation refuses (BR-006, ADR 0001)
+- [x] Prepared questions written with the challenge, in the same validated output, and kept on the server (2 per part; nothing is stored yet: the assessment does not exist) (BR-006, ADR 0001)
+- [ ] A challenge filled from a Blueprint takes the Blueprint's prepared questions; with both providers unavailable, a new challenge is filled from a Blueprint, and until Blueprints exist generation refuses (BR-006, ADR 0001)
 - [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006)
 - [ ] Interview screen
 - [ ] The "before starting" step tells the candidate that AI assistants are not allowed and that documentation and web search are (BR-005)
