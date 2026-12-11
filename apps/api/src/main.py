@@ -201,7 +201,10 @@ def build_ai(
         return guarded_in_order(raw, counter=counter, circuit=circuit, limits_by_provider=limits)
 
     generator = GeminiChallengeService(
-        models_for(gemini_challenge.RESPONSE_SCHEMA, gemini_challenge.TEMPERATURE)
+        {
+            track: models_for(schema, gemini_challenge.TEMPERATURE)
+            for track, schema in gemini_challenge.RESPONSE_SCHEMAS.items()
+        }
     )
     evaluator = GeminiEvaluatorService(
         models_for(gemini_evaluator.RESPONSE_SCHEMA, gemini_evaluator.TEMPERATURE)

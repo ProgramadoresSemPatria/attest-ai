@@ -20,6 +20,7 @@ class ErrorCode(StrEnum):
     PROVIDER_EMAIL_NOT_VERIFIED = "PROVIDER_EMAIL_NOT_VERIFIED"
     PROVIDER_ALREADY_LINKED = "PROVIDER_ALREADY_LINKED"
     PROVIDER_LOGIN_FAILED = "PROVIDER_LOGIN_FAILED"
+    CHALLENGE_TRACK_UNAVAILABLE = "CHALLENGE_TRACK_UNAVAILABLE"
 
 
 class ErrorInfo(NamedTuple):
@@ -62,6 +63,9 @@ ERROR_CATALOG: dict[ErrorCode, ErrorInfo] = {
     ),
     ErrorCode.PROVIDER_LOGIN_FAILED: ErrorInfo(
         HTTPStatus.BAD_REQUEST, "Login with the provider did not complete, please try again."
+    ),
+    ErrorCode.CHALLENGE_TRACK_UNAVAILABLE: ErrorInfo(
+        HTTPStatus.UNPROCESSABLE_CONTENT, "This track has no challenge available yet."
     ),
 }
 
