@@ -19,7 +19,7 @@ from typing import Final
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from src.domain.exceptions.errors import ErrorCode
-from src.presentation.api.errors import error_response
+from src.presentation.api.errors import error_response, with_request_headers
 
 _logger = logging.getLogger(__name__)
 
@@ -68,7 +68,9 @@ class UnhandledErrors:
                 "Unhandled error on %s %s\n%s", scope["method"], _route(scope), describe_exception(error)
             )
             if not started:
-                await error_response(ErrorCode.INTERNAL_ERROR)(scope, receive, send)
+                # A route that opted in (`mark_no_store`) keeps `no-store` on this answer too.
+                crashed = with_request_headers(scope, error_response(ErrorCode.INTERNAL_ERROR))
+                await crashed(scope, receive, send)
 
 
 def describe_exception(error: BaseException) -> str:

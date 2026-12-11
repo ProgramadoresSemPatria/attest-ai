@@ -3,16 +3,20 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from src.application.ports.auth import Mailer
 from src.application.use_cases.auth import AuthUseCases
+from src.application.use_cases.certificate_verification import CertificateVerification
 from src.config import Settings, get_settings
 from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL
 from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
 from src.infrastructure.ai.gemini_evaluator import GeminiEvaluatorService
 from src.infrastructure.cryptography.access_tokens import JwtAccessTokens
+from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHasher
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher
 from src.infrastructure.database.account_repository import SqlAccountRepository
+from src.infrastructure.database.certificate_repository import SqlCertificateRepository
 from src.infrastructure.database.engine import create_engine, create_session_factory
 from src.infrastructure.email.resend import ResendMailer
 from src.infrastructure.email.senders import ConsoleMailer
@@ -29,13 +33,13 @@ from src.presentation.middleware.unhandled_errors import UnhandledErrors
 Closer = Callable[[], Awaitable[None]]
 
 
-def build_auth(settings: Settings) -> tuple[AuthUseCases | None, list[Closer]]:
+def build_auth(settings: Settings, engine: AsyncEngine | None) -> tuple[AuthUseCases | None, list[Closer]]:
     """Wire the auth use cases; None (routes answer 503) without a database, Redis or a mailer.
 
     Resend (D-07) is used whenever it is configured. Otherwise only outside prod the console mailer stands
     in; prod without Resend has no mailer, since the console one would log codes.
     """
-    if not settings.database_url or not settings.redis_url:
+    if engine is None or not settings.redis_url:
         return None, []
     closers: list[Closer] = []
     mailer: Mailer
@@ -47,7 +51,6 @@ def build_auth(settings: Settings) -> tuple[AuthUseCases | None, list[Closer]]:
         mailer = ConsoleMailer()
     else:
         return None, []
-    engine = create_engine(settings.database_url)
     redis = create_redis(settings.redis_url)
     # Outside prod a missing key gets a random one: codes and sessions then die with the process.
     secret = settings.secret_key.get_secret_value().encode() or secrets.token_bytes(32)
@@ -60,14 +63,38 @@ def build_auth(settings: Settings) -> tuple[AuthUseCases | None, list[Closer]]:
         attempts=RedisAttemptCounter(redis),
         mailer=mailer,
     )
-    return auth, [*closers, redis.aclose, engine.dispose]
+    return auth, [*closers, redis.aclose]
 
 
-def create_app(settings: Settings | None = None, *, auth: AuthUseCases | None = None) -> FastAPI:
+def build_certificate_verification(engine: AsyncEngine | None) -> CertificateVerification | None:
+    """Wire public certificate verification; None (the route answers 503) without a database.
+
+    Needs the database only: no Redis, no mailer, no login, so it stays up when auth is off.
+    """
+    if engine is None:
+        return None
+    hasher = Sha256CertificateHasher()
+    return CertificateVerification(SqlCertificateRepository(create_session_factory(engine), hasher), hasher)
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    auth: AuthUseCases | None = None,
+    certificate_verification: CertificateVerification | None = None,
+) -> FastAPI:
     settings = settings or get_settings()
     closers: list[Closer] = []
+    # One engine, so one connection pool, for every use case wired here; created only if one needs it.
+    engine: AsyncEngine | None = None
+    if settings.database_url and (auth is None or certificate_verification is None):
+        engine = create_engine(settings.database_url)
     if auth is None:
-        auth, closers = build_auth(settings)
+        auth, closers = build_auth(settings, engine)
+    if certificate_verification is None:
+        certificate_verification = build_certificate_verification(engine)
+    if engine is not None:
+        closers.append(engine.dispose)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -86,6 +113,7 @@ def create_app(settings: Settings | None = None, *, auth: AuthUseCases | None = 
     )
     app.state.settings = settings
     app.state.auth = auth
+    app.state.certificate_verification = certificate_verification
     # No Gemini key: the challenge routes answer 503 instead of calling with another key.
     gemini_key = settings.gemini_api_key.get_secret_value()
     app.state.challenge_generator = GeminiChallengeService(gemini_key) if gemini_key else None

@@ -1,6 +1,9 @@
+from collections.abc import MutableMapping
+from typing import Any, Final
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from src.domain.exceptions.errors import ERROR_CATALOG, AppError, ErrorCode
@@ -17,6 +20,24 @@ _STATUS_TO_CODE = {
 }
 
 
+# Set in a request's ASGI scope by a route whose every answer must stay out of caches, errors included.
+_NO_STORE: Final = "attest.no_store"
+
+
+def mark_no_store(scope: MutableMapping[str, Any]) -> None:
+    """Opt this request in: its error answers (a 4xx here, a 503, the crash 500) get `no-store` too.
+
+    Per request, not global: routes that do not opt in answer exactly as before.
+    """
+    scope[_NO_STORE] = True
+
+
+def with_request_headers[R: Response](scope: MutableMapping[str, Any], response: R) -> R:
+    if scope.get(_NO_STORE) is True:
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 def error_body(code: ErrorCode, /, **extra: object) -> dict[str, object]:
     return {"error": {"code": code.value, "message": ERROR_CATALOG[code].message, **extra}}
 
@@ -25,29 +46,30 @@ def error_response(code: ErrorCode, **extra: object) -> JSONResponse:
     return JSONResponse(status_code=ERROR_CATALOG[code].status, content=error_body(code, **extra))
 
 
-async def _app_error(_: Request, exc: Exception) -> JSONResponse:
+async def _app_error(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, AppError):
         raise exc
-    return error_response(exc.code)
+    return with_request_headers(request.scope, error_response(exc.code))
 
 
-async def _validation_error(_: Request, exc: Exception) -> JSONResponse:
+async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, RequestValidationError):
         raise exc
     # Only the field paths: FastAPI's default echoes the input, which may be a password.
     fields = sorted({".".join(str(p) for p in err["loc"][1:]) for err in exc.errors()})
-    return error_response(ErrorCode.VALIDATION_ERROR, fields=fields)
+    return with_request_headers(request.scope, error_response(ErrorCode.VALIDATION_ERROR, fields=fields))
 
 
-async def _http_error(_: Request, exc: Exception) -> JSONResponse:
+async def _http_error(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, StarletteHTTPException):
         raise exc
     code = _STATUS_TO_CODE.get(exc.status_code, ErrorCode.INTERNAL_ERROR)
-    return JSONResponse(
+    response = JSONResponse(
         status_code=exc.status_code,
         content=error_body(code),
         headers=dict(exc.headers) if exc.headers else None,
     )
+    return with_request_headers(request.scope, response)
 
 
 def register_error_handlers(app: FastAPI) -> None:
