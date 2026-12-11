@@ -1,5 +1,7 @@
 import { defaultShouldDehydrateQuery, QueryClient } from "@tanstack/react-query";
-import { TRPCClientError } from "@trpc/client";
+import { isTRPCClientError } from "@trpc/client";
+
+import type { AppRouter } from "@/server/api/root";
 
 export function makeQueryClient() {
   return new QueryClient({
@@ -7,7 +9,7 @@ export function makeQueryClient() {
       queries: {
         staleTime: 30 * 1000,
         retry: (failureCount, error) => {
-          const status = error instanceof TRPCClientError ? error.data?.httpStatus : undefined;
+          const status = isTRPCClientError<AppRouter>(error) ? error.data?.httpStatus : undefined;
           if (typeof status === "number" && status < 500) return false;
           return failureCount < 2;
         },

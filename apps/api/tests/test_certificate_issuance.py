@@ -7,8 +7,8 @@ only for the failures a real database or hasher cannot be made to produce on dem
 
 import asyncio
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, timezone
-from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
@@ -67,7 +67,7 @@ V1_FACTS = IssuanceFacts(
 V1 = StoredCertificate(record=V1_RECORD, certificate_hash=V1_DIGEST, salt=V1_SALT)
 
 
-def _clock(value: datetime = ISSUE_TIME) -> Any:
+def _clock(value: datetime = ISSUE_TIME) -> Callable[[], datetime]:
     return lambda: value
 
 
@@ -86,7 +86,7 @@ class _Loader:
         return self.facts
 
 
-def _facts(**changes: Any) -> IssuanceFacts:
+def _facts(**changes: object) -> IssuanceFacts:
     fields = {name: getattr(V1_FACTS, name) for name in IssuanceFacts.__dataclass_fields__}
     return IssuanceFacts(**{**fields, **changes})
 
@@ -149,7 +149,7 @@ async def test_naive_clock_is_refused_and_nothing_is_stored(
     repository: SqlCertificateRepository,
     sessions: async_sessionmaker[AsyncSession],  # noqa: F811
 ) -> None:
-    issuance = CertificateIssuance(repository, HASHER, _clock(datetime(2026, 12, 12, 14, 3, 7)))
+    issuance = CertificateIssuance(repository, HASHER, _clock(datetime(2026, 12, 12, 14, 3, 7)))  # noqa: DTZ001 (naive on purpose)
     result = await issuance.issue(V1_RECORD.assessment_id, _Loader())
     assert result == CertificateRecordRefused("issued_at", RecordRule.TIMEZONE)
     assert await _count(sessions) == 0
@@ -195,7 +195,7 @@ async def test_an_error_loading_the_facts_propagates_and_issues_nothing(
 async def test_facts_that_break_a_record_rule_are_refused_and_nothing_is_stored(
     issuance: CertificateIssuance,
     sessions: async_sessionmaker[AsyncSession],  # noqa: F811
-    changes: dict[str, Any],
+    changes: dict[str, object],
     field: str,
     rule: RecordRule,
 ) -> None:
@@ -206,7 +206,7 @@ async def test_facts_that_break_a_record_rule_are_refused_and_nothing_is_stored(
 
 
 async def test_facts_of_another_type_are_a_programming_error(issuance: CertificateIssuance) -> None:
-    async def wrong() -> Any:
+    async def wrong() -> object:
         return V1_RECORD
 
     with pytest.raises(TypeError):
@@ -258,7 +258,7 @@ async def test_corrupted_existing_certificate_fails_closed_and_is_never_replaced
     issuance: CertificateIssuance,
     sessions: async_sessionmaker[AsyncSession],  # noqa: F811
     caplog: pytest.LogCaptureFixture,
-    changes: dict[str, Any],
+    changes: dict[str, object],
     field: str,
     rule: RecordRule,
 ) -> None:
@@ -337,7 +337,7 @@ class _ScriptedRepository:
         return self.lookup
 
 
-def _tampered(certificate: StoredCertificate, **changes: Any) -> StoredCertificate:
+def _tampered(certificate: StoredCertificate, **changes: object) -> StoredCertificate:
     fields = {name: getattr(certificate.record, name) for name in CertificateRecord.__dataclass_fields__}
     return StoredCertificate(
         record=CertificateRecord(**{**fields, **changes}),
@@ -401,7 +401,7 @@ class _FailingHasher:
 async def test_a_sealing_failure_propagates_and_nothing_is_stored() -> None:
     repository = _ScriptedRepository()
     issuance = CertificateIssuance(repository, _FailingHasher(seal_error=OSError("no randomness")), _clock())
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match="no randomness"):
         await issuance.issue(V1_RECORD.assessment_id, _Loader())
     assert repository.added == []
 

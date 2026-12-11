@@ -11,7 +11,6 @@ The middleware wraps every route, so the HTTP error contracts the other handlers
 import logging
 from collections.abc import AsyncIterator
 from enum import StrEnum
-from typing import Any
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -46,7 +45,7 @@ class _DriverError(Exception):
 
 def _database_failure() -> None:
     try:
-        raise _DriverError(f"violates check constraint; DETAIL: Failing row contains ({SENTINEL})")
+        raise _DriverError(f"violates check constraint; DETAIL: Failing row contains ({SENTINEL})")  # noqa: TRY301 (builds a chain on purpose)
     except _DriverError as driver:
         raise RuntimeError(f"(IntegrityError) {driver} [{SENTINEL_EMAIL}]") from driver
 
@@ -193,7 +192,7 @@ def test_describe_survives_a_cycle_and_suppressed_context() -> None:
 
     try:
         try:
-            raise ValueError(SENTINEL)
+            raise ValueError(SENTINEL)  # noqa: TRY301 (builds a chain on purpose)
         except ValueError:
             raise LookupError("hidden context") from None
     except LookupError as error:
@@ -217,7 +216,7 @@ async def test_error_after_the_response_started_sends_no_second_response(
     async def receive() -> Message:
         return {"type": "http.request", "body": b"", "more_body": False}
 
-    scope: dict[str, Any] = {"type": "http", "method": "GET", "path": f"/stream/{SENTINEL_HASH}"}
+    scope: Scope = {"type": "http", "method": "GET", "path": f"/stream/{SENTINEL_HASH}"}
     await UnhandledErrors(streaming)(scope, receive, record)  # does not raise to the server
 
     assert [message["type"] for message in sent] == ["http.response.start", "http.response.body"]
@@ -309,9 +308,9 @@ async def test_error_contracts_are_unchanged(
     http: AsyncClient,
     method: str,
     path: str,
-    kwargs: dict[str, Any],
+    kwargs: dict[str, object],
     status: int,
-    body: dict[str, Any],
+    body: dict[str, object],
     header: tuple[str, str] | None,
 ) -> None:
     response = await http.request(method, path, **kwargs)

@@ -62,7 +62,7 @@ class UnhandledErrors:
 
         try:
             await self.app(scope, receive, tracking_send)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 (the crash middleware: every error is logged sanitized)
             # The route template, not the path: a path can hold an identifier (a certificate hash).
             _logger.error(
                 "Unhandled error on %s %s\n%s", scope["method"], _route(scope), describe_exception(error)

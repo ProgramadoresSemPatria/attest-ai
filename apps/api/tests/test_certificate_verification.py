@@ -8,7 +8,7 @@ the literal ADR vectors from `test_certificate_hash.py`.
 import dataclasses
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import NoReturn
 from uuid import UUID
 
 import pytest
@@ -93,7 +93,7 @@ class FakeCertificates:
             raise self.error
         return self.result  # type: ignore[return-value]  # tests feed it off-contract values on purpose
 
-    async def add_once(self, certificate: StoredCertificate) -> Any:
+    async def add_once(self, certificate: StoredCertificate) -> NoReturn:
         raise AssertionError("verification never writes")
 
     async def get_by_assessment(self, assessment_id: UUID) -> LookupResult:
@@ -107,7 +107,7 @@ class RecordingHasher:
         self.calls: list[tuple[CertificateRecord, bytes, str]] = []
         self.error = error
 
-    def seal(self, record: CertificateRecord) -> Any:
+    def seal(self, record: CertificateRecord) -> NoReturn:
         raise AssertionError("verification never seals")
 
     def matches(self, record: CertificateRecord, salt: bytes, certificate_hash: str) -> bool:
@@ -129,7 +129,7 @@ def _found(record: CertificateRecord = V1_RECORD, salt: bytes = V1_SALT) -> Cert
     return CertificateFound(StoredCertificate(record=record, certificate_hash=V1_DIGEST, salt=salt))
 
 
-def _v1(**changes: Any) -> CertificateRecord:
+def _v1(**changes: object) -> CertificateRecord:
     return dataclasses.replace(V1_RECORD, **changes)
 
 
@@ -215,7 +215,7 @@ MALFORMED = [
 
 @pytest.mark.parametrize("identifier", MALFORMED)
 async def test_malformed_identifier_is_not_found_without_lookup_or_log(
-    identifier: Any, caplog: pytest.LogCaptureFixture
+    identifier: object, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
     # Storage holds a valid certificate, so only the check before the lookup can answer not found.
@@ -276,7 +276,7 @@ TAMPERED_FIELDS = [
 
 
 @pytest.mark.parametrize("changes", TAMPERED_FIELDS)
-async def test_each_tampered_field_is_invalid(changes: dict[str, Any]) -> None:
+async def test_each_tampered_field_is_invalid(changes: dict[str, object]) -> None:
     result = await _verification(FakeCertificates(_found(_v1(**changes)))).verify(V1_DIGEST)
 
     assert result == VerificationInvalid()
@@ -309,7 +309,7 @@ async def test_unsupported_format_is_invalid(fmt: str) -> None:
         pytest.param(None, id="none"),
     ],
 )
-async def test_corrupted_salt_is_invalid(salt: Any) -> None:
+async def test_corrupted_salt_is_invalid(salt: object) -> None:
     result = await _verification(FakeCertificates(_found(salt=salt))).verify(V1_DIGEST)
 
     assert result == VerificationInvalid()
@@ -325,14 +325,14 @@ async def test_corrupted_salt_is_invalid(salt: Any) -> None:
         pytest.param({"reasoning_score": -1}, id="score-under-0"),
         pytest.param({"independence_score": True}, id="bool-score"),
         pytest.param({"technical_score": 87.0}, id="float-score"),
-        pytest.param({"issued_at": datetime(2026, 12, 12, 14, 3, 7)}, id="naive-issued-at"),
+        pytest.param({"issued_at": datetime(2026, 12, 12, 14, 3, 7)}, id="naive-issued-at"),  # noqa: DTZ001 (naive on purpose)
         pytest.param({"issued_at": datetime(2026, 12, 12, 14, 3, 7, 1, tzinfo=UTC)}, id="microseconds"),
         pytest.param({"track": "data_engineer"}, id="track-as-text"),
         pytest.param({"assessment_id": UUID("3f1c9e2a-7b4d-1c8e-9a12-5d6e7f809abc")}, id="uuid-v1"),
         pytest.param({"assessment_id": str(V1_RECORD.assessment_id)}, id="uuid-as-text"),
     ],
 )
-async def test_record_breaking_a_structural_rule_is_invalid(changes: dict[str, Any]) -> None:
+async def test_record_breaking_a_structural_rule_is_invalid(changes: dict[str, object]) -> None:
     result = await _verification(FakeCertificates(_found(_v1(**changes)))).verify(V1_DIGEST)
 
     assert result == VerificationInvalid()

@@ -1,10 +1,10 @@
-from collections.abc import MutableMapping
-from typing import Any, Final
+from typing import Final
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import Scope
 
 from src.domain.exceptions.errors import ERROR_CATALOG, AppError, ErrorCode
 
@@ -24,7 +24,7 @@ _STATUS_TO_CODE = {
 _NO_STORE: Final = "attest.no_store"
 
 
-def mark_no_store(scope: MutableMapping[str, Any]) -> None:
+def mark_no_store(scope: Scope) -> None:
     """Opt this request in: its error answers (a 4xx here, a 503, the crash 500) get `no-store` too.
 
     Per request, not global: routes that do not opt in answer exactly as before.
@@ -32,7 +32,7 @@ def mark_no_store(scope: MutableMapping[str, Any]) -> None:
     scope[_NO_STORE] = True
 
 
-def with_request_headers[R: Response](scope: MutableMapping[str, Any], response: R) -> R:
+def with_request_headers[R: Response](scope: Scope, response: R) -> R:
     if scope.get(_NO_STORE) is True:
         response.headers["Cache-Control"] = "no-store"
     return response
