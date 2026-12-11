@@ -1,31 +1,22 @@
 import { z } from "zod";
 
-import { type CandidateNameRule, StoredCandidateNameSchema } from "@/schemas/candidateName";
+import type { CandidateNameRule } from "@/schemas/candidateName";
+import { CertificateSummarySchema } from "@/schemas/certificateVerification";
+import { isCertificateId } from "@/utils/certificateVerification";
 
 // FastAPI `POST /api/v1/certificate/generate` (BR-008, ADR 0004): the logged-in candidate's certificate for one
 // of their assessments. FastAPI decides ownership, eligibility and every score; nothing here derives them.
 //
-// The six summary fields are the same as `CertificateSummarySchema` in the verification BFF's
-// `@/schemas/certificateVerification` (branch `feat/certificate-verification-bff`, not on main yet). Once both
-// are on main, `IssuedCertificateSummarySchema` becomes an import of that one: never keep two copies.
-
-const UTC_SECOND = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+// The certificate is the same six-field summary the public verification page shows, parsed by the same
+// schema (`CertificateSummarySchema`), so an issued certificate and its verification never disagree on what
+// a valid name, track, issue time or score is, and the certificate sheet renders either one.
 
 export const IssueCertificateInputSchema = z.object({ assessmentId: z.uuid() });
 
-export const IssuedCertificateSummarySchema = z.strictObject({
-  candidateName: StoredCandidateNameSchema,
-  track: z.enum(["data_engineer", "ai_engineer", "full_stack_engineer"]),
-  issuedAt: z.string().regex(UTC_SECOND),
-  technicalScore: z.int().min(0).max(100),
-  reasoningScore: z.int().min(0).max(100),
-  independenceScore: z.int().min(0).max(100),
-});
-
 /** The certificate and its hash (the verification link's id). No salt, assessment id or record format. */
 export const IssuedCertificateSchema = z.strictObject({
-  certificateHash: z.string().regex(/^[0-9a-f]{64}$/),
-  certificate: IssuedCertificateSummarySchema,
+  certificateHash: z.string().refine(isCertificateId),
+  certificate: CertificateSummarySchema,
 });
 
 /** Why FastAPI found the assessment not eligible yet (409 `CERTIFICATE_NOT_ELIGIBLE`). */
@@ -54,6 +45,5 @@ export type CertificateIssueOutcome =
   | { status: "name_not_certifiable"; rule: CandidateNameRule };
 
 export type IssueCertificateInput = z.infer<typeof IssueCertificateInputSchema>;
-export type IssuedCertificateSummary = z.infer<typeof IssuedCertificateSummarySchema>;
 export type IssuedCertificate = z.infer<typeof IssuedCertificateSchema>;
 export type NotEligibleReason = z.infer<typeof NotEligibleReasonSchema>;

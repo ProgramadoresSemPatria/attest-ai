@@ -295,6 +295,14 @@ describe("certificate.issueCertificate", () => {
       ...body,
       certificate: { ...CERTIFICATE.certificate, issuedAt: "2026-12-11T10:00:00+01:00" },
     })],
+    ["an impossible date", (body: Record<string, unknown>) => ({
+      ...body,
+      certificate: { ...CERTIFICATE.certificate, issuedAt: "2026-02-30T10:00:00Z" },
+    })],
+    ["a control character in the name", (body: Record<string, unknown>) => ({
+      ...body,
+      certificate: { ...CERTIFICATE.certificate, candidateName: "Ana\u0007Exemplo" },
+    })],
   ] as const) {
     it(`refuses ${what} as a bad gateway`, async () => {
       script = [{ status: 201, body: mutate(CERTIFICATE) }];
