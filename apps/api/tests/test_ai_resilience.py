@@ -134,7 +134,7 @@ async def test_adr0001_an_output_error_never_opens_the_circuit(
     ai = guarded(model, counter, circuit)
 
     for _ in range(LIMITS.failure_threshold * 2):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="invalid output"):
             await ai.complete("s", "u")
 
     assert not await circuit.is_open("gemini")
@@ -548,7 +548,7 @@ async def test_adr0001_runner_refuses_a_double_start_and_a_zero_interval() -> No
         return None
 
     runner = JobRunner(FixedLock(granted=False))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="every_seconds"):
         runner.add("probe", 0, job)
     runner.add("probe", 3600, job)
     await runner.start()

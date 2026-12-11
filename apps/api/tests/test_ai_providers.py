@@ -5,7 +5,6 @@ endpoints stand in for both providers; the real models are never called.
 """
 
 import json
-from typing import Any
 
 import httpx
 import pytest
@@ -133,7 +132,7 @@ async def test_groq_request_carries_model_messages_and_json_mode_with_the_key_ou
     assert str(request.url) == GROQ_URL
     assert GROQ_KEY not in str(request.url)
     assert request.headers["authorization"] == f"Bearer {GROQ_KEY}"
-    body: dict[str, Any] = json.loads(request.content)
+    body: dict[str, object] = json.loads(request.content)
     assert body["model"] == GROQ_MODEL
     assert body["messages"] == [
         {"role": "system", "content": "the rules"},

@@ -81,7 +81,7 @@ class AiCircuitProbe:
             return
         except AppError:
             raise
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001 (a trial must never stop the probe: logged by class only)
             logger.warning(
                 "AI probe error, circuit unchanged: provider=%s error=%s", provider, type(err).__name__
             )

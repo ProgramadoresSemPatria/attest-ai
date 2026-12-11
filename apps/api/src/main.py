@@ -1,7 +1,6 @@
 import secrets
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
-from typing import Any
 
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -113,7 +112,7 @@ def ai_limits(settings: Settings, provider: str) -> AiLimits:
 
 # Makes one provider's raw model: with a response schema (Gemini's format; Groq gets JSON mode) and a
 # temperature for a service, with neither for the probe.
-type RawModelFactory = Callable[[dict[str, Any] | None, float | None], TextModel]
+type RawModelFactory = Callable[[Mapping[str, object] | None, float | None], TextModel]
 
 
 def ai_providers(settings: Settings) -> dict[str, RawModelFactory]:
@@ -126,7 +125,7 @@ def ai_providers(settings: Settings) -> dict[str, RawModelFactory]:
     if gemini_key and settings.gemini_model:
         gemini_model = settings.gemini_model
 
-        def gemini(schema: dict[str, Any] | None, temperature: float | None) -> TextModel:
+        def gemini(schema: Mapping[str, object] | None, temperature: float | None) -> TextModel:
             return GeminiTextModel(gemini_key, gemini_model, response_schema=schema, temperature=temperature)
 
         providers[GEMINI] = gemini
@@ -134,7 +133,7 @@ def ai_providers(settings: Settings) -> dict[str, RawModelFactory]:
     if groq_key and settings.groq_model:
         groq_model = settings.groq_model
 
-        def groq(schema: dict[str, Any] | None, temperature: float | None) -> TextModel:
+        def groq(schema: Mapping[str, object] | None, temperature: float | None) -> TextModel:
             return GroqTextModel(
                 groq_key, groq_model, json_output=schema is not None, temperature=temperature
             )
@@ -159,7 +158,7 @@ def build_ai(
     circuit = RedisCircuitStore(redis)
     limits = {provider: ai_limits(settings, provider) for provider in providers}
 
-    def models_for(schema: dict[str, Any], temperature: float) -> ModelsFor:
+    def models_for(schema: Mapping[str, object], temperature: float) -> ModelsFor:
         raw = {provider: make(schema, temperature) for provider, make in providers.items()}
         return guarded_in_order(raw, counter=counter, circuit=circuit, limits_by_provider=limits)
 

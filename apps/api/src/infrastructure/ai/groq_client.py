@@ -5,7 +5,6 @@ guard). The key travels in the `Authorization` header, never in the URL.
 """
 
 import logging
-from typing import Any
 
 import httpx
 
@@ -41,7 +40,7 @@ class GroqTextModel:
         self._transport = transport
 
     async def complete(self, system: str, user: str) -> str:
-        payload: dict[str, Any] = {
+        payload: dict[str, object] = {
             "model": self._model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         }

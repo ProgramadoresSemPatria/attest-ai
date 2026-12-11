@@ -56,6 +56,6 @@ class JobRunner:
                 if await self._lock.acquire(name, every_seconds):
                     async with asyncio.timeout(every_seconds):
                         await job()
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 (one failed tick must not end the job: logged by class only)
                 logger.warning("Background job failed: job=%s error=%s", name, type(err).__name__)
             await asyncio.sleep(every_seconds)
