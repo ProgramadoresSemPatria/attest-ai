@@ -289,7 +289,7 @@ Components: Card, Textarea ➕, Progress ➕ or text, Alert, Button, Spinner.
 | Passed | "Aprovado" badge (success colour), scores, feedback, certificate block |
 | Not passed | Neutral "Não aprovado" badge, the missing criterion, feedback, "Nova avaliação de Data Engineer disponível em DD/MM" |
 
-The feedback never shows the expected solution or corrected code (BR-015). Components: Card, Badge, Progress ➕, Separator, Button, QR Code image from the API.
+The feedback never shows the expected solution or corrected code (BR-015). Components: Card, Badge, Progress ➕, Separator, Button, and the QR Code drawn by the web server (`CertificateQrCode` in `apps/web/src/components/certificate/`: SVG built locally from `PUBLIC_ORIGIN` and the certificate hash; the API returns no QR image).
 
 ### Verification (`/verify/[certificateId]`)
 
@@ -315,7 +315,8 @@ Mobile first: it is opened from a QR Code.
 |---|---|
 | Loading | Skeleton |
 | Valid | Seal, name (serif), track, date, 3 scores |
-| 404 (removed, unknown or tampered) | "Certificado não encontrado. Ele pode ter sido removido ou o link está incorreto." |
+| Malformed link (id not 64 lowercase hex) | Real 404 answered by `proxy.ts` before rendering: a fixed page, "Certificado não encontrado" (BR-009) |
+| 404 (removed, unknown or tampered) | "Certificado não encontrado. Ele pode ter sido removido ou o link está incorreto." Whether this is a real 404 or a 200 with `noindex` is a proposed open decision in the PRD |
 | 503 | "Não foi possível verificar agora. Tente de novo em alguns minutos." |
 
 Never shows code, telemetry, the interview or the feedback (BR-009).
