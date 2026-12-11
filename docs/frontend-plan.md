@@ -356,8 +356,9 @@ Scores use one blue for every bar, never red/yellow/green and never a lighter bl
 - IBM Plex Sans for the interface.
 - IBM Plex Mono for code, hashes and the timer.
 - IBM Plex Serif only for the candidate's name on the report and the verification page.
+- IBM Plex Sans Arabic for the Arabic-script letters of that name (Arabic, Persian, Urdu): Plex Serif has no Arabic. Self-hosted and limited to the Arabic blocks, so Latin text never changes.
 
-All through `next/font/google`. Scale (px): 12, 14 (UI), 16 (long text, feedback), 18, 20, 24, 30, 36 (landing titles).
+All through `next/font/google`, except IBM Plex Sans Arabic (`next/font/local`, `apps/web/src/fonts/`). Scale (px): 12, 14 (UI), 16 (long text, feedback), 18, 20, 24, 30, 36 (landing titles).
 
 ### Spacing and shape
 

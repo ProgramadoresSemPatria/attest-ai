@@ -11,7 +11,8 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-plex-sans);
   --font-mono: var(--font-plex-mono);
-  --font-serif: var(--font-plex-serif);
+  /* Arabic first: its unicode-range keeps Latin on Plex Serif (layout.tsx). */
+  --font-serif: var(--font-plex-arabic), var(--font-plex-serif);
   --font-heading: var(--font-plex-sans);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
