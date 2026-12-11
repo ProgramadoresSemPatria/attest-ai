@@ -1,0 +1,222 @@
+"""BR-007: the AI only proposes scores; invalid or ungrounded output never becomes a score."""
+
+import json
+import math
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
+from src.application.services.certificate_issuance import IssuanceFacts
+from src.application.services.grading import GradingProposal, accept_grading, grading_prompt
+from src.domain.exceptions.evaluation import EvaluationRejected, EvaluationRule
+from src.domain.policies.certificate_record import SCORE_MAX, SCORE_MIN
+from src.domain.value_objects.report_scores import ReportScores
+from tests.evaluation_fakes import (
+    ANSWER_ONE,
+    ANSWER_TWO,
+    ProviderDown,
+    ScriptedTextModel,
+    evidence,
+    parse_structured,
+)
+
+pytestmark = pytest.mark.anyio
+
+
+def judgement(score: Any = 80, quotes: tuple[str, ...] = ("ROW_NUMBER() OVER",)) -> dict[str, Any]:
+    return {"score": score, "evidence": list(quotes)}
+
+
+def proposal(**overrides: Any) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "technical": judgement(85, ("WHERE status = 'paid'",)),
+        "reasoning": judgement(70, ("ties on created_at must still yield one row",)),
+        "independence": judgement(90, ("keeps refunds out",)),
+    }
+    return body | overrides
+
+
+async def grade(body: dict[str, Any] | str, turns: int = 2) -> ReportScores:
+    reply = body if isinstance(body, str) else json.dumps(body)
+    model = ScriptedTextModel(reply)
+    prompt = grading_prompt(evidence(turns))
+    parsed = await parse_structured(model, prompt.system, prompt.user, GradingProposal)
+    return accept_grading(parsed, evidence(turns))
+
+
+async def test_valid_proposal_becomes_the_three_authoritative_scores() -> None:
+    scores = await grade(proposal())
+
+    assert scores == ReportScores(technical_score=85, reasoning_score=70, independence_score=90)
+
+
+async def test_a_three_question_interview_is_graded_too() -> None:
+    assert (await grade(proposal(), turns=3)).reasoning_score == 70
+
+
+@pytest.mark.parametrize("score", [SCORE_MIN, SCORE_MAX])
+async def test_bounds_are_accepted_as_is(score: int) -> None:
+    scores = await grade(proposal(technical=judgement(score)))
+
+    assert scores.technical_score == score
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"score": 80.0, "evidence": ["ROW_NUMBER() OVER"]}',
+        '{"score": 8e1, "evidence": ["ROW_NUMBER() OVER"]}',
+        '{"score": true, "evidence": ["ROW_NUMBER() OVER"]}',
+        '{"score": "80", "evidence": ["ROW_NUMBER() OVER"]}',
+        '{"score": null, "evidence": ["ROW_NUMBER() OVER"]}',
+        '{"score": NaN, "evidence": ["ROW_NUMBER() OVER"]}',
+        '{"score": Infinity, "evidence": ["ROW_NUMBER() OVER"]}',
+        '{"score": -1, "evidence": ["ROW_NUMBER() OVER"]}',
+        '{"score": 101, "evidence": ["ROW_NUMBER() OVER"]}',
+        '{"evidence": ["ROW_NUMBER() OVER"]}',
+        '{"score": 80}',
+        '{"score": 80, "evidence": []}',
+        '{"score": 80, "evidence": ["ROW_NUMBER() OVER"], "confidence": 0.9}',
+    ],
+)
+async def test_a_malformed_score_is_refused_never_substituted_or_clamped(raw: str) -> None:
+    body = json.dumps(proposal()).replace(json.dumps(proposal()["reasoning"]), raw)
+
+    with pytest.raises(ValidationError):
+        await grade(body)
+
+
+@pytest.mark.parametrize("missing", ["technical", "reasoning", "independence"])
+async def test_a_missing_score_is_refused(missing: str) -> None:
+    body = proposal()
+    del body[missing]
+
+    with pytest.raises(ValidationError):
+        await grade(body)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    ["", "not json", "[]", '{"technical": 85, "reasoning": 70, "independence": 90}', "```json\n{}\n```"],
+)
+async def test_output_outside_the_format_is_refused(reply: str) -> None:
+    with pytest.raises(ValidationError):
+        await grade(reply)
+
+
+async def test_an_extra_top_level_field_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        await grade(proposal(final_score=95))
+
+
+async def test_a_score_citing_text_the_candidate_never_wrote_is_refused() -> None:
+    with pytest.raises(EvaluationRejected) as refused:
+        await grade(proposal(reasoning=judgement(95, ("I benchmarked three window functions",))))
+
+    assert (refused.value.part, refused.value.rule) == (
+        "grading.reasoning",
+        EvaluationRule.UNGROUNDED_EVIDENCE,
+    )
+
+
+async def test_evidence_may_be_re_indented_or_re_cased() -> None:
+    scores = await grade(
+        proposal(technical=judgement(85, ("row_number()   over (partition by customer_id",)))
+    )
+
+    assert scores.technical_score == 85
+
+
+async def test_a_quote_of_a_question_or_a_pasted_snippet_does_not_ground_a_score() -> None:
+    # Questions are the AI's; pasted snippets are forgeable telemetry (BR-005).
+    # Neither is the candidate's work.
+    with pytest.raises(EvaluationRejected):
+        await grade(proposal(reasoning=judgement(70, ("Question 1?",))))
+
+
+async def test_a_trivial_quote_grounds_nothing() -> None:
+    with pytest.raises(ValidationError):
+        await grade(proposal(technical=judgement(85, ("id",))))
+
+
+@pytest.mark.parametrize("turns", [0, 1, 4])
+def test_no_grading_before_the_interview_ends(turns: int) -> None:
+    with pytest.raises(EvaluationRejected) as refused:
+        grading_prompt(evidence(turns))
+
+    assert refused.value.rule is EvaluationRule.INCOMPLETE_INTERVIEW
+
+
+@pytest.mark.parametrize("turns", [1, 4])
+def test_a_valid_proposal_is_refused_for_an_unfinished_interview(turns: int) -> None:
+    parsed = GradingProposal.model_validate_json(json.dumps(proposal()))
+
+    with pytest.raises(EvaluationRejected):
+        accept_grading(parsed, evidence(turns))
+
+
+async def test_provider_failure_produces_no_scores() -> None:
+    model = ScriptedTextModel(ProviderDown())
+    prompt = grading_prompt(evidence())
+
+    with pytest.raises(ProviderDown):
+        await parse_structured(model, prompt.system, prompt.user, GradingProposal)
+    assert len(model.calls) == 1  # no regeneration loop here: retries and fallback are the platform's
+
+
+async def test_the_scores_follow_the_evidence_not_a_fixed_value() -> None:
+    low = await grade(proposal(technical=judgement(20, ("FROM orders",))))
+    high = await grade(proposal(technical=judgement(95, ("FROM orders",))))
+
+    assert (low.technical_score, high.technical_score) == (20, 95)
+
+
+def test_the_prompt_carries_the_evidence_grading_needs() -> None:
+    prompt = grading_prompt(evidence())
+    document = json.loads(prompt.user)
+
+    assert document["server_facts"] == {
+        "track": "data_engineer",
+        "challenge_statement": "Return the latest paid order per customer.",
+        "hidden_tests_passed": 4,
+        "hidden_tests_total": 5,
+        "executions": 3,
+        "hints_used": "not recorded",
+    }
+    candidate = document["candidate_content"]
+    assert [turn["answer"] for turn in candidate["interview"]] == [ANSWER_ONE, ANSWER_TWO]
+    assert candidate["telemetry"]["pasted_snippets"] == ["PARTITION BY customer_id"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "rule"),
+    [
+        ("technical_score", 101, EvaluationRule.RANGE),
+        ("reasoning_score", -1, EvaluationRule.RANGE),
+        ("independence_score", True, EvaluationRule.TYPE),
+        ("technical_score", 80.0, EvaluationRule.TYPE),
+        ("technical_score", math.nan, EvaluationRule.TYPE),
+        ("reasoning_score", "80", EvaluationRule.TYPE),
+    ],
+)
+def test_report_scores_refuse_what_the_certificate_refuses(
+    field: str, value: object, rule: EvaluationRule
+) -> None:
+    values: dict[str, Any] = {"technical_score": 50, "reasoning_score": 50, "independence_score": 50} | {
+        field: value
+    }
+
+    with pytest.raises(EvaluationRejected) as refused:
+        ReportScores(**values)
+
+    assert (refused.value.part, refused.value.rule) == (field, rule)
+
+
+def test_report_scores_fit_the_certificate_fields_one_to_one() -> None:
+    # Certificate invariant (BR-008, ADR 0004): three integer scores with the record's names and bounds.
+    report = ReportScores.__dataclass_fields__
+    facts = IssuanceFacts.__dataclass_fields__
+
+    assert set(report) <= set(facts)
+    assert all(report[name].type == facts[name].type for name in report)
