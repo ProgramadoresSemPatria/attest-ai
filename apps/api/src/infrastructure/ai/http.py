@@ -53,7 +53,8 @@ async def post_in_operation(
     if operation is None:
         raise RuntimeError("an AI request must run inside ai_operation()")
     if not operation.reserve_request():
-        logger.warning("%s call refused: AI operation spent", provider)
+        state = "closed" if operation.closed else "spent"
+        logger.warning("%s call refused: AI operation %s", provider, state)
         raise AiRefused(provider)
     limit = operation.attempt_timeout(attempt_seconds)
     try:

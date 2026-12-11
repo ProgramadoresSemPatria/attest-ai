@@ -6,9 +6,12 @@ from collections.abc import AsyncIterator, Callable
 
 import httpx
 import pytest
+from pydantic import BaseModel
 
 from src.application.ports.ai import AiRefused, AiUnavailable, TextModel
-from src.application.services.ai_operation import ai_operation
+from src.application.services import ai_output
+from src.application.services.ai_operation import ai_operation, independent_ai_operation
+from src.application.services.ai_output import validated_any
 from src.infrastructure.ai.gemini_client import GeminiTextModel
 from src.infrastructure.ai.groq_client import GroqTextModel
 from src.infrastructure.ai.http import ai_http_client, post_in_operation
@@ -149,3 +152,100 @@ async def test_both_providers_send_through_the_one_shared_client() -> None:
 async def test_the_shared_client_follows_no_redirect() -> None:
     async with ai_http_client() as client:
         assert client.follow_redirects is False
+
+
+# A task that outlives the operation it was started in
+
+
+class Ok(BaseModel):
+    ok: bool
+
+
+def counting(sent: list[httpx.Request]) -> httpx.MockTransport:
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json=GEMINI_OK)
+
+    return httpx.MockTransport(handle)
+
+
+async def test_a_task_after_its_operation_closed_sends_nothing() -> None:
+    sent: list[httpx.Request] = []
+    model = GeminiTextModel("g-key", "m", transport=counting(sent))
+    release = asyncio.Event()
+
+    async def child() -> None:
+        await release.wait()
+        await model.complete("s", "u")
+
+    with ai_operation(timeout_seconds=60, max_requests=5) as operation:
+        task = asyncio.create_task(child())
+    release.set()
+    with pytest.raises(AiRefused):
+        await task
+
+    # Budget and time were left, but the operation was over: nothing sent or counted.
+    assert sent == []
+    assert operation.requests_made == 0
+
+
+async def test_validation_in_a_task_after_close_gives_up_without_a_request() -> None:
+    sent: list[httpx.Request] = []
+    model = GeminiTextModel("g-key", "m", transport=counting(sent))
+    release = asyncio.Event()
+
+    async def child() -> Ok:
+        await release.wait()
+        return await validated_any([model, model], "s", "u", Ok)
+
+    with ai_operation(timeout_seconds=60, max_requests=5):
+        task = asyncio.create_task(child())
+    release.set()
+    with pytest.raises(AiUnavailable):
+        await task
+
+    assert sent == []
+
+
+async def test_closing_the_operation_stops_a_task_waiting_to_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ai_output, "RETRY_DELAYS", (0.2, 0.2))
+    sent: list[httpx.Request] = []
+    first_sent = asyncio.Event()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        first_sent.set()
+        return httpx.Response(503)
+
+    model = GeminiTextModel("g-key", "m", transport=httpx.MockTransport(handle))
+
+    async def child() -> Ok:
+        return await validated_any([model], "s", "u", Ok)
+
+    with ai_operation(timeout_seconds=60, max_requests=5):
+        task = asyncio.create_task(child())
+        await first_sent.wait()  # the child is now in its 0.2 s backoff, inside this operation
+    with pytest.raises(AiUnavailable):
+        await task
+
+    # The retry after the backoff would have been the second request: the closed operation refused it.
+    assert len(sent) == 1
+
+
+async def test_a_background_job_with_its_own_operation_still_sends() -> None:
+    sent: list[httpx.Request] = []
+    model = GeminiTextModel("g-key", "m", transport=counting(sent))
+    release = asyncio.Event()
+
+    async def job() -> str:
+        await release.wait()
+        with independent_ai_operation(timeout_seconds=10, max_requests=1):
+            return await model.complete("s", "u")
+
+    with ai_operation(timeout_seconds=60, max_requests=5) as request:
+        task = asyncio.create_task(job())
+    release.set()
+
+    assert await task == '{"ok": true}'
+    assert len(sent) == 1
+    assert request.requests_made == 0

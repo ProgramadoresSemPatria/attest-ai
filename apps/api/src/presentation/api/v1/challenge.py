@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Request, status
 from pydantic import BaseModel, Field
 
 from src.domain.value_objects.track import Track
+from src.presentation.api.ai_deadline import route_ai_operation
 from src.presentation.dependencies.auth import get_current_account
 from src.presentation.dependencies.challenge import ChallengeGeneratorDep, admit_new_assessment
 from src.presentation.schemas.challenge import ChallengeResponse
@@ -28,9 +29,11 @@ async def generate_challenge(
 
     The BR-010 limit is counted only after login, the AI check and body validation pass, so a refused request
     never spends one of the IP's assessments. Any failure reaches the shared error body, never its detail.
+    The AI work gets `SYNC_AI_ROUTE_SECONDS`, so a 503 still arrives before the BFF's 10 s limit.
     """
     await admit_new_assessment(request)
-    generated = await generator.generate_challenge(track=payload.track)
+    with route_ai_operation():
+        generated = await generator.generate_challenge(track=payload.track)
     return ChallengeResponse(
         id="mock-challenge-id",
         track=payload.track,

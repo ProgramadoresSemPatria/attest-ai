@@ -7,8 +7,10 @@ import pytest
 from src.application.services.ai_operation import (
     DEFAULT_MAX_REQUESTS,
     DEFAULT_TIMEOUT_SECONDS,
+    AiOperation,
     ai_operation,
     current_ai_operation,
+    independent_ai_operation,
 )
 
 pytestmark = pytest.mark.anyio
@@ -193,3 +195,127 @@ async def test_an_operation_started_in_a_task_is_not_seen_outside_it() -> None:
         assert current_ai_operation() is outer
     await asyncio.create_task(start())
     assert current_ai_operation() is None
+
+
+# Closure
+
+
+def test_the_block_that_started_an_operation_closes_it() -> None:
+    with ai_operation(timeout_seconds=10, max_requests=3) as operation:
+        closed_inside = operation.closed
+
+    assert not closed_inside
+    assert operation.closed
+    assert operation.exhausted()
+    assert not operation.reserve_request()
+    assert operation.requests_made == 0
+
+
+async def test_a_closed_operation_refuses_to_wait() -> None:
+    clock = FakeClock()
+    with ai_operation(timeout_seconds=10, max_requests=3, clock=clock, sleep=clock.sleep) as operation:
+        pass
+
+    assert not await operation.pause(1)
+    assert clock.slept == []
+
+
+async def test_closing_during_a_wait_ends_it_refused() -> None:
+    async def sleep_then_close(seconds: float) -> None:
+        operation.close()
+
+    with ai_operation(timeout_seconds=10, max_requests=3, sleep=sleep_then_close) as operation:
+        assert not await operation.pause(1)
+
+
+def test_a_nested_block_never_closes_the_operation_it_joined() -> None:
+    with ai_operation(timeout_seconds=10, max_requests=3) as outer:
+        with ai_operation() as inner:
+            assert inner is outer
+        assert not outer.closed
+        assert outer.reserve_request()
+
+    assert outer.closed
+
+
+def test_an_error_closes_the_operation() -> None:
+    with pytest.raises(RuntimeError), ai_operation(timeout_seconds=10, max_requests=1) as operation:
+        raise RuntimeError
+
+    assert operation.closed
+
+
+async def test_cancellation_closes_the_operation() -> None:
+    entered = asyncio.Event()
+    started: list[AiOperation] = []
+
+    async def body() -> None:
+        with ai_operation(timeout_seconds=10, max_requests=1) as operation:
+            started.append(operation)
+            entered.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(body())
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert started[0].closed
+
+
+async def test_a_task_that_outlives_its_operation_is_refused_everything() -> None:
+    release = asyncio.Event()
+
+    async def child() -> tuple[bool, bool]:
+        await release.wait()
+        with ai_operation() as joined:  # joins the inherited, closed operation: no fresh limits
+            return joined is started, joined.reserve_request()
+
+    with ai_operation(timeout_seconds=10, max_requests=5) as started:
+        task = asyncio.create_task(child())
+    release.set()
+
+    assert await task == (True, False)
+    assert started.requests_made == 0
+
+
+def test_an_independent_operation_has_its_own_limits_and_restores_the_outer_one() -> None:
+    with ai_operation(timeout_seconds=10, max_requests=2) as outer:
+        assert outer.reserve_request()
+        with independent_ai_operation(timeout_seconds=30, max_requests=5) as job:
+            assert job is not outer
+            assert current_ai_operation() is job
+            with ai_operation() as joined:
+                assert joined is job
+            assert (job.remaining_requests(), job.remaining_seconds() > 10) == (5, True)
+            assert job.reserve_request()
+        assert job.closed
+        assert current_ai_operation() is outer
+        assert not outer.closed
+        assert (outer.requests_made, outer.remaining_requests()) == (1, 1)
+
+
+async def test_a_background_job_escapes_its_closed_inherited_operation() -> None:
+    release = asyncio.Event()
+
+    async def job() -> int:
+        await release.wait()
+        with independent_ai_operation(timeout_seconds=10, max_requests=2) as own:
+            return sum(own.reserve_request() for _ in range(3))
+
+    with ai_operation(timeout_seconds=10, max_requests=1) as request:
+        task = asyncio.create_task(job())
+    release.set()
+
+    assert await task == 2
+    assert request.requests_made == 0
+
+
+@pytest.mark.parametrize(("timeout", "requests"), [(0, 1), (10, 0)])
+def test_an_independent_operation_must_allow_something(timeout: float, requests: int) -> None:
+    with (
+        pytest.raises(ValueError, match="positive timeout"),
+        independent_ai_operation(timeout_seconds=timeout, max_requests=requests),
+    ):
+        pass
