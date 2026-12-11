@@ -2,9 +2,11 @@ from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.domain.value_objects.track import Track
+
 
 class ChallengeBase(BaseModel):
-    track: str = Field(..., description="Trilha do desafio: Data Engineer, Full Stack Engineer, AI Engineer")
+    track: Track = Field(..., description="Challenge track (BR-001)")
 
 
 class ChallengeCreate(ChallengeBase):

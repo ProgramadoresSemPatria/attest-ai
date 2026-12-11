@@ -106,10 +106,10 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-010: Usage limits on public routes
 
-- **Rule:** each IP may start at most 5 assessments per hour and run at most 30 executions per assessment (initial PoC values). Over the limit, the request is refused with "too many attempts, please wait".
+- **Rule:** each IP may start at most 20 assessments per hour and run at most 30 executions per assessment (initial PoC values). Over the limit, the request is refused with "too many attempts, please wait".
 - **Why:** every challenge and every interview calls a paid or quota-limited AI; without a limit, a script drains the quota and takes the demo down.
 - **Acceptance criteria:**
-  - The 6th assessment from the same IP within an hour is refused with status 429.
+  - The 21st assessment from the same IP within an hour is refused with status 429.
   - If the limit check itself fails, the request is refused (fail closed), not allowed.
 
 ### BR-011: Candidate account with a verified e-mail
@@ -238,7 +238,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002)
 - [ ] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004)
 - [ ] Monaco Editor on the challenge screen
-- [ ] Per-IP limits on public routes (BR-010)
+- [ ] Per-IP limits on public routes (BR-010): the 20 assessments per IP per hour is enforced on `POST /challenge/generate`; the 30 executions per assessment comes with the isolated executor
 
 ### Step 3: Telemetry and interview
 

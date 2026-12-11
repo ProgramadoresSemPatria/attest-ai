@@ -14,6 +14,7 @@ from dataclasses import dataclass, field  # noqa: E402
 
 import pytest  # noqa: E402
 from fakeredis import FakeAsyncRedis, FakeServer  # noqa: E402
+from fastapi import FastAPI  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
@@ -87,23 +88,29 @@ def outbox() -> Outbox:
 
 
 @pytest.fixture
-async def client(redis_server: FakeServer, outbox: Outbox) -> AsyncIterator[AsyncClient]:
+async def app(redis_server: FakeServer, outbox: Outbox) -> AsyncIterator[FastAPI]:
+    """The API on SQLite and fakeredis. A test may swap `app.state.challenge_generator` for a fake."""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     redis = FakeAsyncRedis(server=redis_server, decode_responses=True)
+    attempts = RedisAttemptCounter(redis)
     auth = AuthUseCases(
         accounts=SqlAccountRepository(create_session_factory(engine)),
         hasher=BcryptPasswordHasher(rounds=4),  # minimum cost: same algorithm, faster tests
         access_tokens=JwtAccessTokens(SECRET, ACCESS_TOKEN_TTL),
         refresh_tokens=RedisRefreshTokenStore(redis),
         codes=RedisCodeStore(redis, SECRET),
-        attempts=RedisAttemptCounter(redis),
+        attempts=attempts,
         mailer=outbox,
     )
-    app = create_app(make_settings(), auth=auth)
+    yield create_app(make_settings(), auth=auth, attempts=attempts)
+    await redis.aclose()
+    await engine.dispose()
+
+
+@pytest.fixture
+async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
     transport = ASGITransport(app=app, client=("203.0.113.7", 50000))
     async with AsyncClient(transport=transport, base_url="http://testserver") as http:
         yield http
-    await redis.aclose()
-    await engine.dispose()

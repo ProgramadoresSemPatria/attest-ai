@@ -10,7 +10,7 @@ router = APIRouter(prefix="/challenge", tags=["Challenge"])
 async def submit_challenge(
     payload: ChallengeSubmitRequest, sandbox: SqlRunnerDep, evaluator: SubmissionEvaluatorDep
 ) -> ChallengeSubmitResponse:
-    """Submete a solução de código para o desafio."""
+    """Submit the candidate's solution to the challenge."""
     try:
         sandbox_res = sandbox.execute_sql_challenge(
             dataset_payload="id,value\n1,100", solution_code=payload.solution_code

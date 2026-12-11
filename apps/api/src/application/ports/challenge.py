@@ -6,10 +6,11 @@ The routes reach the implementations only through these interfaces; `main.py` wi
 from typing import Any, Protocol
 
 from src.application.dto.challenge import GeneratedChallenge, SubmissionEvaluation
+from src.domain.value_objects.track import Track
 
 
 class ChallengeGenerator(Protocol):
-    async def generate_challenge(self, track: str) -> GeneratedChallenge: ...
+    async def generate_challenge(self, track: Track) -> GeneratedChallenge: ...
 
 
 class SubmissionEvaluator(Protocol):
