@@ -11,6 +11,14 @@ class GeneratedChallenge:
 
 
 @dataclass(frozen=True, slots=True)
+class SqlExecution:
+    success: bool
+    error: str | None
+    result: list[dict[str, object]] | None
+    technical_score: float
+
+
+@dataclass(frozen=True, slots=True)
 class SubmissionEvaluation:
     technical_score: float
     reasoning_score: float

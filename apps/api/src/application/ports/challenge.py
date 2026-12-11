@@ -3,9 +3,9 @@
 The routes reach the implementations only through these interfaces; `main.py` wires them.
 """
 
-from typing import Any, Protocol
+from typing import Protocol
 
-from src.application.dto.challenge import GeneratedChallenge, SubmissionEvaluation
+from src.application.dto.challenge import GeneratedChallenge, SqlExecution, SubmissionEvaluation
 from src.domain.value_objects.track import Track
 
 
@@ -27,4 +27,4 @@ class SubmissionEvaluator(Protocol):
 
 
 class SqlRunner(Protocol):
-    def execute_sql_challenge(self, dataset_payload: str, solution_code: str) -> dict[str, Any]: ...
+    def execute_sql_challenge(self, dataset_payload: str, solution_code: str) -> SqlExecution: ...

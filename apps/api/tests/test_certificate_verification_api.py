@@ -10,7 +10,6 @@ import dataclasses
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Any
 from uuid import UUID
 
 import pytest
@@ -90,7 +89,7 @@ async def _store(repository: SqlCertificateRepository, certificate: StoredCertif
     assert isinstance(await repository.add_once(certificate), CertificateStored)
 
 
-async def _tamper(sessions: async_sessionmaker[AsyncSession], **values: Any) -> None:
+async def _tamper(sessions: async_sessionmaker[AsyncSession], **values: object) -> None:
     async with sessions.begin() as session:
         await session.execute(update(CertificateRow).values(**values))
 
@@ -241,7 +240,7 @@ async def test_tampered_certificate_answers_invalid_with_no_data(
     repository: SqlCertificateRepository,
     sessions: async_sessionmaker[AsyncSession],
     http: AsyncClient,
-    values: dict[str, Any],
+    values: dict[str, object],
 ) -> None:
     await _store(repository, V1)
     await _tamper(sessions, **values)

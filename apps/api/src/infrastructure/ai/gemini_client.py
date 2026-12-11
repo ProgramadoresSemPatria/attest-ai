@@ -5,7 +5,7 @@ The key travels in the `x-goog-api-key` header, never in the URL, where proxies 
 
 import asyncio
 import logging
-from typing import Any
+from collections.abc import Mapping
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -31,13 +31,13 @@ class GeminiClient:
         self._transport = transport
 
     async def generate[T: BaseModel](
-        self, text: str, response_schema: dict[str, Any], temperature: float, output: type[T]
+        self, text: str, response_schema: Mapping[str, object], temperature: float, output: type[T]
     ) -> T:
         """Return the model's answer validated by `output`; invalid output is discarded and asked again.
 
         After the last retry the call is refused (SERVICE_UNAVAILABLE): never a stand-in value.
         """
-        payload: dict[str, Any] = {
+        payload: dict[str, object] = {
             "contents": [{"parts": [{"text": text}]}],
             "generationConfig": {
                 "responseMimeType": "application/json",

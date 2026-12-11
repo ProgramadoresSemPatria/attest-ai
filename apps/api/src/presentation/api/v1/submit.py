@@ -22,8 +22,8 @@ async def submit_challenge(
             paste_count=payload.telemetry.paste_count,
             tab_switches=payload.telemetry.tab_switches,
             time_spent_seconds=payload.telemetry.time_spent_seconds,
-            sandbox_success=sandbox_res["success"],
-            sandbox_error=sandbox_res["error"],
+            sandbox_success=sandbox_res.success,
+            sandbox_error=sandbox_res.error,
         )
 
         return ChallengeSubmitResponse(

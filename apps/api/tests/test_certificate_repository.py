@@ -14,7 +14,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import NoReturn
 from uuid import UUID, uuid4
 
 import pytest
@@ -98,7 +98,7 @@ async def _postgres_engine() -> AsyncIterator[AsyncEngine]:
 
 
 @asynccontextmanager
-async def _sqlite_engine(url: str, **options: Any) -> AsyncIterator[AsyncEngine]:
+async def _sqlite_engine(url: str, **options: object) -> AsyncIterator[AsyncEngine]:
     created = create_async_engine(url, hide_parameters=True, **options)
     try:
         yield created
@@ -141,9 +141,9 @@ def _resealed(record: CertificateRecord) -> StoredCertificate:
     return StoredCertificate(record=record, certificate_hash=sealed.certificate_hash, salt=sealed.salt)
 
 
-def _values(certificate: StoredCertificate, **changes: Any) -> dict[str, Any]:
+def _values(certificate: StoredCertificate, **changes: object) -> dict[str, object]:
     record = certificate.record
-    values: dict[str, Any] = {
+    values: dict[str, object] = {
         "certificate_hash": certificate.certificate_hash,
         "assessment_id": record.assessment_id,
         "format": record.format,
@@ -158,7 +158,7 @@ def _values(certificate: StoredCertificate, **changes: Any) -> dict[str, Any]:
     return {**values, **changes}
 
 
-def _row(certificate: StoredCertificate, **changes: Any) -> CertificateRow:
+def _row(certificate: StoredCertificate, **changes: object) -> CertificateRow:
     return CertificateRow(**_values(certificate, **changes))
 
 
@@ -178,7 +178,7 @@ async def _count(sessions: async_sessionmaker[AsyncSession]) -> int:
         return int(await session.scalar(select(func.count()).select_from(CertificateRow)) or 0)
 
 
-def _fields(record: CertificateRecord) -> dict[str, Any]:
+def _fields(record: CertificateRecord) -> dict[str, object]:
     return {name: getattr(record, name) for name in CertificateRecord.__dataclass_fields__}
 
 
@@ -258,7 +258,7 @@ def test_driver_uuid_subclass_becomes_an_exact_uuid(driver_uuid: str) -> None:
 
 
 def test_sqlite_naive_timestamp_is_restored_as_utc() -> None:
-    result = _to_result(_row(V1, issued_at=datetime(2026, 12, 12, 14, 3, 7)))
+    result = _to_result(_row(V1, issued_at=datetime(2026, 12, 12, 14, 3, 7)))  # noqa: DTZ001 (naive on purpose)
     assert isinstance(result, CertificateFound)
     assert result.certificate.record.issued_at == datetime(2026, 12, 12, 14, 3, 7, tzinfo=UTC)
     assert result.certificate.record.issued_at.tzinfo is UTC
@@ -326,7 +326,7 @@ async def test_assessment_uniqueness_is_enforced_by_the_database(
     ],
 )
 async def test_database_constraints_refuse_bad_rows(
-    sessions: async_sessionmaker[AsyncSession], changes: dict[str, Any]
+    sessions: async_sessionmaker[AsyncSession], changes: dict[str, object]
 ) -> None:
     with pytest.raises(IntegrityError):
         await _insert_raw(sessions, _row(V1, **changes))
@@ -352,11 +352,11 @@ def checkouts(shared_engine: AsyncEngine) -> Iterator[list[int]]:
     """Connections checked out of the pool, as `[now, most at once]`."""
     counts = [0, 0]
 
-    def checked_out(*_: Any) -> None:
+    def checked_out(*_: object) -> None:
         counts[0] += 1
         counts[1] = max(counts)
 
-    def checked_in(*_: Any) -> None:
+    def checked_in(*_: object) -> None:
         counts[0] -= 1
 
     pool = shared_engine.sync_engine.pool
@@ -387,7 +387,7 @@ async def test_concurrent_adds_for_one_assessment_store_one_certificate(
     assert await repository.get_by_assessment(V1_RECORD.assessment_id) == CertificateFound(winner)
 
 
-async def _wait_until_blocked(engine: AsyncEngine, tasks: list[asyncio.Task[Any]]) -> None:
+async def _wait_until_blocked(engine: AsyncEngine, tasks: list[asyncio.Task[object]]) -> None:
     """Return once every attempt waits on the winner's open transaction; fail if one finishes first.
 
     PostgreSQL: each attempt shows in `pg_stat_activity` waiting on a lock. SQLite reports no such thing:
@@ -471,10 +471,10 @@ async def test_concurrent_hash_clash_with_another_assessment_is_a_conflict(
 class _NoDatabase:
     """A session factory that fails the test if the repository opens a session."""
 
-    def __call__(self) -> Any:
+    def __call__(self) -> NoReturn:
         raise AssertionError("no database access expected")
 
-    def begin(self) -> Any:
+    def begin(self) -> NoReturn:
         raise AssertionError("no database access expected")
 
 
@@ -494,11 +494,11 @@ def _offline() -> SqlCertificateRepository:
         pytest.param(None, id="none"),
     ],
 )
-async def test_malformed_identifier_is_not_found_without_a_query(certificate_hash: Any) -> None:
+async def test_malformed_identifier_is_not_found_without_a_query(certificate_hash: object) -> None:
     assert await _offline().get_by_hash(certificate_hash) == CertificateNotFound()
 
 
-def _invalid_writes() -> list[Any]:
+def _invalid_writes() -> list[object]:
     bad_score = CertificateRecord(**{**_fields(V1_RECORD), "technical_score": 101})
     return [
         pytest.param(
@@ -553,7 +553,7 @@ INCONSISTENT = [
 
 @pytest.mark.parametrize(("certificate", "field", "rule"), _invalid_writes())
 async def test_invalid_certificate_is_refused_before_any_query(
-    certificate: Any, field: str, rule: RecordRule
+    certificate: object, field: str, rule: RecordRule
 ) -> None:
     with pytest.raises(InvalidCertificateRecord) as caught:
         await _offline().add_once(certificate)
@@ -632,7 +632,7 @@ CORRUPTIONS = [
 async def test_corrupted_row_is_an_invalid_result_never_a_certificate(
     repository: SqlCertificateRepository,
     sessions: async_sessionmaker[AsyncSession],
-    changes: dict[str, Any],
+    changes: dict[str, object],
     field: str,
     rule: RecordRule,
 ) -> None:
