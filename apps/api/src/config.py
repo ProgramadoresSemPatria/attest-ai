@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     email_from: str = ""
     # Gemini (ADR 0001). Empty means every Gemini call is refused: never another provider's key or a stand-in.
     gemini_api_key: SecretStr = SecretStr("")
+    # The model id comes from config, not code: providers retire models (ADR 0001). Empty also refuses.
+    gemini_model: str = ""
 
     @property
     def is_prod(self) -> bool:
