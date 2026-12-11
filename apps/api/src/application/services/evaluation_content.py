@@ -7,10 +7,9 @@ typed inside its string, so no candidate text can close the field or speak as th
 
 import json
 import re
-from collections.abc import Callable
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, create_model, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from src.application.dto.evaluation import AnswerKey, EvaluationEvidence
 from src.domain.exceptions.evaluation import EvaluationRejected, EvaluationRule
@@ -163,30 +162,3 @@ def require_no_written_query(part: str, text: str) -> None:
 def _runs(text: str) -> set[tuple[str, ...]]:
     tokens = _TOKEN.findall(text.casefold())
     return {tuple(tokens[i : i + LEAK_RUN_TOKENS]) for i in range(len(tokens) - LEAK_RUN_TOKENS + 1)}
-
-
-def semantic_schema[P: StrictSchema](schema: type[P], check: Callable[[P], object]) -> type[P]:
-    """`schema` with `check` run after it validates, so a semantic refusal is invalid output (BR-007).
-
-    The AI platform discards output its schema refuses and asks again, inside one operation's budget.
-    Raising a model-side refusal (`rule.regenerable`) as a `ValueError` here makes it one of those: no
-    evaluation service runs a loop of its own. A caller-side refusal is re-raised as is and escapes at once,
-    with no new request.
-    The `ValueError` carries the part and the rule only, never the refused value.
-    """
-
-    def run_check(self: P) -> P:
-        try:
-            check(self)
-        except EvaluationRejected as refused:
-            if not refused.rule.regenerable:
-                raise
-            raise ValueError(str(refused)) from None
-        return self
-
-    return create_model(
-        schema.__name__,
-        __base__=schema,
-        # pydantic's stub types the values as plain callables; at run time it expects the decorated proxy.
-        __validators__={"semantic_check": model_validator(mode="after")(run_check)},  # type: ignore[dict-item]
-    )

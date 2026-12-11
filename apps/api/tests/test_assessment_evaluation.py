@@ -7,12 +7,14 @@ fallback to the next provider follows. No live provider: scripted `TextModel`s s
 import dataclasses
 import json
 import logging
+from collections.abc import Callable
 
 import pytest
 
-from src.application.ports.ai import AiUnavailable, ModelsFor, TextModel
+from src.application.ports.ai import AiOutputRejected, AiUnavailable, ModelsFor, TextModel
 from src.application.services import ai_output
-from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
+from src.application.services.grading import GradingProposal
+from src.application.use_cases.assessment_evaluation import AssessmentEvaluation, regenerating
 from src.domain.exceptions.evaluation import EvaluationRejected, EvaluationRule
 from src.domain.value_objects.report_scores import ReportScores
 from src.main import build_ai, preference_order
@@ -158,3 +160,37 @@ async def test_build_ai_wires_the_evaluation_use_case() -> None:
     assert isinstance(evaluation_case, AssessmentEvaluation)
     for close in closers:
         await close()
+
+
+# --- The check handed to the platform ------------------------------------------------------------------
+
+
+def test_only_model_side_refusals_become_regeneration() -> None:
+    def refuse(rule: EvaluationRule) -> Callable[[GradingProposal], object]:
+        def accept(_: GradingProposal) -> object:
+            raise EvaluationRejected("interview.question.snippet_mismatch", rule)
+
+        return accept
+
+    proposal = GradingProposal.model_validate_json(grading(70))
+
+    with pytest.raises(AiOutputRejected) as rejected:
+        regenerating(GradingProposal, refuse(EvaluationRule.UNGROUNDED_EVIDENCE))(proposal)
+    assert rejected.value.reason == "interview_question_snippet_mismatch__ungrounded_evidence"
+
+    with pytest.raises(EvaluationRejected):
+        regenerating(GradingProposal, refuse(EvaluationRule.INTERVIEW_OVER))(proposal)
+
+
+def test_every_regenerable_rule_gives_a_valid_reason_for_every_part() -> None:
+    parts = ["grading.independence", "feedback.recommendations", "interview.question.lines_out_of_range"]
+    proposal = GradingProposal.model_validate_json(grading(70))
+    for part in parts:
+        for rule in (rule for rule in EvaluationRule if rule.regenerable):
+
+            def accept(_: GradingProposal, part: str = part, rule: EvaluationRule = rule) -> object:
+                raise EvaluationRejected(part, rule)
+
+            with pytest.raises(AiOutputRejected) as rejected:
+                regenerating(GradingProposal, accept)(proposal)
+            assert len(rejected.value.reason) <= 63
