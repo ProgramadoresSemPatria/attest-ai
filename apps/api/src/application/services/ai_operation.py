@@ -10,12 +10,17 @@ the same `AiOperation`, so none of them can extend the operation by starting lim
 - `pause` waits only when the whole wait ends before the deadline; otherwise it returns False at once.
 
 `ai_operation()` starts an operation, or joins the one already running in this context: a nested call never
-resets the deadline or the count, and ignores the limits it was given. Every entry point (a model's
-`complete`, the composed fallback model, `complete_structured`, a use case) opens one, so a direct call is
-bounded too, by the defaults below when nothing outside set limits. The operation lives in a ContextVar:
-tasks started inside it share it (they are the same operation); an operation started in one task is never
-seen by another, so concurrent operations never share a budget. Leaving the block, by return, error or
-cancellation, removes the operation it started.
+resets the deadline or the count, and ignores the limits it was given. Every entry point (each provider's
+`complete`, `validated`, `validated_any`, a route or use case) opens one, so a direct call is bounded too, by
+the defaults below when nothing outside set limits. The operation lives in a ContextVar: tasks started inside
+it share it (they are the same operation); an operation started in one task is never seen by another, so
+concurrent operations never share a budget.
+
+Leaving the block that started an operation, by return, error or cancellation, closes it and removes it. A
+closed operation refuses every request and every wait, so a task that outlives the block it was started in
+sends nothing more on its behalf. A nested block that only joined never closes it. Work that is not part of
+the caller's answer (a background job started from a request) opens `independent_ai_operation()`, which
+starts its own limits whatever it inherited.
 """
 
 import asyncio
@@ -40,6 +45,15 @@ class AiOperation:
         self._clock = clock
         self._sleep = sleep
         self._requests_made = 0
+        self._closed = False
+
+    @property
+    def closed(self) -> bool:
+        """True once the block that started it has ended: from then on it sends and waits for nothing."""
+        return self._closed
+
+    def close(self) -> None:
+        self._closed = True
 
     @property
     def requests_made(self) -> int:
@@ -53,7 +67,7 @@ class AiOperation:
         return self.max_requests - self._requests_made
 
     def exhausted(self) -> bool:
-        return self.remaining_requests() <= 0 or self.remaining_seconds() <= 0
+        return self._closed or self.remaining_requests() <= 0 or self.remaining_seconds() <= 0
 
     def reserve_request(self) -> bool:
         """Count one outbound request about to be sent; False, counting nothing, when none is left."""
@@ -67,12 +81,15 @@ class AiOperation:
         return min(limit, self.remaining_seconds())
 
     async def pause(self, seconds: float) -> bool:
-        """Wait `seconds` and return True, or return False at once when the wait would reach the deadline."""
-        if seconds >= self.remaining_seconds():
+        """Wait `seconds` and return True, or return False at once when the wait would reach the deadline.
+
+        Also False when the operation is closed, before the wait or during it.
+        """
+        if self._closed or seconds >= self.remaining_seconds():
             return False
         if seconds > 0:
             await self._sleep(seconds)
-        return True
+        return not self._closed
 
 
 _current: ContextVar[AiOperation | None] = ContextVar("ai_operation", default=None)
@@ -90,13 +107,46 @@ def ai_operation(
     clock: Clock = time.monotonic,
     sleep: Sleep = asyncio.sleep,
 ) -> Iterator[AiOperation]:
-    """Start an operation with these limits, or join the one running in this context unchanged."""
-    if timeout_seconds <= 0 or max_requests < 1:
-        raise ValueError("an AI operation needs a positive timeout and at least one request")
+    """Start an operation with these limits, or join the one running in this context unchanged.
+
+    Joining never closes: only the block that started the operation closes it, when it ends. A closed one
+    inherited by a task that outlived it is joined too, and refuses every request.
+    """
+    _check_limits(timeout_seconds, max_requests)
     running = _current.get()
     if running is not None:
         yield running
         return
+    with _owned(timeout_seconds, max_requests, clock, sleep) as operation:
+        yield operation
+
+
+@contextmanager
+def independent_ai_operation(
+    *,
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    max_requests: int = DEFAULT_MAX_REQUESTS,
+    clock: Clock = time.monotonic,
+    sleep: Sleep = asyncio.sleep,
+) -> Iterator[AiOperation]:
+    """Start a new operation even inside another: for work that is not part of the caller's answer.
+
+    A background job started from a request inherits the request's operation and, once the request ends,
+    would be refused everything; opening this at the job's start gives it limits of its own. Inside it,
+    `ai_operation()` joins it, and leaving it restores the inherited operation, untouched.
+    """
+    _check_limits(timeout_seconds, max_requests)
+    with _owned(timeout_seconds, max_requests, clock, sleep) as operation:
+        yield operation
+
+
+def _check_limits(timeout_seconds: float, max_requests: int) -> None:
+    if timeout_seconds <= 0 or max_requests < 1:
+        raise ValueError("an AI operation needs a positive timeout and at least one request")
+
+
+@contextmanager
+def _owned(timeout_seconds: float, max_requests: int, clock: Clock, sleep: Sleep) -> Iterator[AiOperation]:
     operation = AiOperation(
         deadline=clock() + timeout_seconds, max_requests=max_requests, clock=clock, sleep=sleep
     )
@@ -104,4 +154,5 @@ def ai_operation(
     try:
         yield operation
     finally:
+        operation.close()
         _current.reset(token)

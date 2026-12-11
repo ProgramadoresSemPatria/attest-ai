@@ -131,7 +131,7 @@ Per AI provider, open after repeated availability failures; while open the provi
 _Avoid_: breaker (alone), health check, fuse.
 
 **AI operation**:
-Everything one AI answer costs, under one deadline and one cap on outbound requests: each request, retry and wait, the fallback to the other provider and each new request after invalid output (ADR 0001, BR-007). A call made inside an operation joins it and never resets its limits. Code: `ai_operation`, `AiOperation`.
+Everything one AI answer costs, under one deadline and one cap on outbound requests: each request, retry and wait, the fallback to the other provider and each new request after invalid output (ADR 0001, BR-007). A call made inside an operation joins it and never resets its limits. When the block that started it ends, the operation is closed and refuses every request, even from a task that outlives the block; work that is not part of the answer, such as a background job, starts an independent operation of its own. Code: `ai_operation`, `independent_ai_operation`, `AiOperation` (`closed`).
 _Avoid_: AI call (one operation can make several), session, request budget (the cap is one of its two limits, and the per-minute provider budget is another limit, shared by all operations).
 
 ## Relationships
