@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, cast
+from typing import cast
 from uuid import UUID
 
 from sqlalchemy import CursorResult, select, update
@@ -91,7 +91,7 @@ class SqlAccountRepository:
         try:
             async with self._sessions.begin() as session:
                 result = cast(
-                    CursorResult[Any],
+                    CursorResult[tuple[()]],
                     await session.execute(
                         update(AccountRow).where(AccountRow.id == account_id, column.is_(None)).values(values)
                     ),
@@ -101,7 +101,9 @@ class SqlAccountRepository:
         return result.rowcount == 1
 
 
-def _link_column(provider: IdentityProvider) -> InstrumentedAttribute[Any]:
+def _link_column(
+    provider: IdentityProvider,
+) -> InstrumentedAttribute[str | None] | InstrumentedAttribute[int | None]:
     match provider:
         case IdentityProvider.GOOGLE:
             return AccountRow.google_sub

@@ -1,5 +1,5 @@
 import logging
-from typing import Any, Final
+from typing import Final
 from urllib.parse import urlencode
 
 import httpx
@@ -82,10 +82,12 @@ class GitHubIdentityProvider:
             raise AppError(ErrorCode.PROVIDER_LOGIN_FAILED)
         return token
 
-    async def _get(self, url: str, headers: dict[str, str]) -> Any:
+    async def _get(self, url: str, headers: dict[str, str]) -> object:
         return await self._call("GET", url, headers, None)
 
-    async def _call(self, method: str, url: str, headers: dict[str, str], form: dict[str, str] | None) -> Any:
+    async def _call(
+        self, method: str, url: str, headers: dict[str, str], form: dict[str, str] | None
+    ) -> object:
         try:
             response = await self._http.request(method, url, headers=headers, data=form)
         except httpx.HTTPError as err:
@@ -101,7 +103,7 @@ class GitHubIdentityProvider:
             raise AppError(ErrorCode.PROVIDER_LOGIN_FAILED) from None
 
 
-def _primary_verified(emails: Any) -> str | None:
+def _primary_verified(emails: object) -> str | None:
     if not isinstance(emails, list):
         return None
     for entry in emails:

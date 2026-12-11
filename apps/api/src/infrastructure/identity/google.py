@@ -1,6 +1,6 @@
 import hmac
 import logging
-from typing import Any, Final
+from typing import Final
 from urllib.parse import urlencode
 
 import httpx
@@ -85,12 +85,13 @@ class GoogleIdentityProvider:
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    def _read_id_token(self, response: httpx.Response) -> dict[str, Any]:
+    def _read_id_token(self, response: httpx.Response) -> dict[str, object]:
         try:
-            id_token = response.json().get("id_token")
+            body: object = response.json()
+            id_token = body.get("id_token") if isinstance(body, dict) else None
             if not isinstance(id_token, str):
                 raise AppError(ErrorCode.PROVIDER_LOGIN_FAILED)
-            claims: dict[str, Any] = jwt.decode(
+            claims: dict[str, object] = jwt.decode(
                 id_token,
                 options={
                     "verify_signature": False,
