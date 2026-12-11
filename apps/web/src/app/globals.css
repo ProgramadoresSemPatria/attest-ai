@@ -11,7 +11,8 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-plex-sans);
   --font-mono: var(--font-plex-mono);
-  --font-serif: var(--font-plex-serif);
+  /* Arabic first: its unicode-range keeps Latin on Plex Serif (layout.tsx). */
+  --font-serif: var(--font-plex-arabic), var(--font-plex-serif);
   --font-heading: var(--font-plex-sans);
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
@@ -104,5 +105,23 @@
   }
   html {
     @apply font-sans;
+  }
+}
+/* Printed (or saved as PDF from the print dialog), a certificate sheet is dark ink on white whatever the
+   theme. It re-maps the colour tokens on its own element, so every token-coloured child follows, the QR
+   Code's link included. Each variable is set here because :root resolves --card-foreground from
+   --foreground once, at the root. The score bars are the only fills: exact colour keeps them on paper. */
+@media print {
+  [data-slot="certificate-document"] {
+    color-scheme: light;
+    --card: #ffffff;
+    --card-foreground: #15181e;
+    --foreground: #15181e;
+    --muted-foreground: #4b5262;
+    --border: #c5cad3;
+    --muted: #e4e7ec;
+    --chart-1: #2f4ea8;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 }
