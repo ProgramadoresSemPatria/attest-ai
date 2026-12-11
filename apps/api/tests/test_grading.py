@@ -2,7 +2,6 @@
 
 import json
 import math
-from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -24,12 +23,12 @@ from tests.evaluation_fakes import (
 pytestmark = pytest.mark.anyio
 
 
-def judgement(score: Any = 80, quotes: tuple[str, ...] = ("ROW_NUMBER() OVER",)) -> dict[str, Any]:
+def judgement(score: object = 80, quotes: tuple[str, ...] = ("ROW_NUMBER() OVER",)) -> dict[str, object]:
     return {"score": score, "evidence": list(quotes)}
 
 
-def proposal(**overrides: Any) -> dict[str, Any]:
-    body: dict[str, Any] = {
+def proposal(**overrides: object) -> dict[str, object]:
+    body: dict[str, object] = {
         "technical": judgement(85, ("WHERE status = 'paid'",)),
         "reasoning": judgement(70, ("ties on created_at must still yield one row",)),
         "independence": judgement(90, ("keeps refunds out",)),
@@ -37,7 +36,7 @@ def proposal(**overrides: Any) -> dict[str, Any]:
     return body | overrides
 
 
-async def grade(body: dict[str, Any] | str, turns: int = 2) -> ReportScores:
+async def grade(body: dict[str, object] | str, turns: int = 2) -> ReportScores:
     reply = body if isinstance(body, str) else json.dumps(body)
     model = ScriptedTextModel(reply)
     prompt = grading_prompt(evidence(turns))
@@ -203,7 +202,7 @@ def test_the_prompt_carries_the_evidence_grading_needs() -> None:
 def test_report_scores_refuse_what_the_certificate_refuses(
     field: str, value: object, rule: EvaluationRule
 ) -> None:
-    values: dict[str, Any] = {"technical_score": 50, "reasoning_score": 50, "independence_score": 50} | {
+    values: dict[str, object] = {"technical_score": 50, "reasoning_score": 50, "independence_score": 50} | {
         field: value
     }
 

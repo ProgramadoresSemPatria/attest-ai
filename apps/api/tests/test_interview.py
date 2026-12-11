@@ -2,7 +2,6 @@
 
 import dataclasses
 import json
-from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -136,13 +135,15 @@ async def test_the_second_question_must_cover_a_pasted_snippet_still_in_the_code
     assert refused.value.rule is EvaluationRule.PASTED_SNIPPET_NOT_COVERED
 
     question = await ask(draft("Why partition by customer here?", cites=PASTED), case)
-    assert question is not None and question.covers_pasted_snippet
+    assert question is not None
+    assert question.covers_pasted_snippet
 
 
 async def test_a_paste_covered_earlier_is_not_required_again() -> None:
     question = await ask(draft(), with_turns(evidence(), PASTED))
 
-    assert question is not None and not question.covers_pasted_snippet
+    assert question is not None
+    assert not question.covers_pasted_snippet
 
 
 async def test_the_first_question_may_be_about_anything_in_the_code() -> None:
@@ -168,7 +169,7 @@ async def test_no_coverage_is_required_without_a_paste_in_the_code(
 
 
 def test_the_prompt_tells_the_model_what_the_server_will_check() -> None:
-    def facts(case: EvaluationEvidence) -> dict[str, Any]:
+    def facts(case: EvaluationEvidence) -> dict[str, object]:
         return dict(json.loads(interview_prompt(case).user)["server_facts"])
 
     first = facts(with_turns(evidence()))

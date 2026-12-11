@@ -7,7 +7,7 @@ typed inside its string, so no candidate text can close the field or speak as th
 
 import json
 import re
-from typing import Annotated, Any
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
@@ -29,6 +29,9 @@ QUOTE_MAX_LENGTH = 300
 
 # The answer-key leak check compares runs of this many tokens (words and punctuation, case folded).
 LEAK_RUN_TOKENS = 5
+
+# What `json.dumps` writes for a prompt: no `Any`, so a value it cannot encode is a type error.
+type Json = str | int | float | bool | list[Json] | dict[str, Json] | None
 
 _WHITESPACE = re.compile(r"\s+")
 _TOKEN = re.compile(r"\w+|[^\w\s]")
@@ -79,10 +82,10 @@ def require_grounded(part: str, quotes: tuple[str, ...], sources: tuple[str, ...
             raise EvaluationRejected(part, EvaluationRule.UNGROUNDED_EVIDENCE)
 
 
-def candidate_document(evidence: EvaluationEvidence, server_facts: dict[str, Any]) -> str:
+def candidate_document(evidence: EvaluationEvidence, server_facts: dict[str, Json]) -> str:
     """The user message: server facts apart from the candidate's content, both as JSON."""
     telemetry = evidence.telemetry
-    candidate: dict[str, Any] = {
+    candidate: dict[str, Json] = {
         "submitted_code": evidence.submitted_code,
         "interview": [{"question": turn.question, "answer": turn.answer} for turn in evidence.turns],
         "telemetry": None
@@ -99,7 +102,7 @@ def candidate_document(evidence: EvaluationEvidence, server_facts: dict[str, Any
     )
 
 
-def base_server_facts(evidence: EvaluationEvidence) -> dict[str, Any]:
+def base_server_facts(evidence: EvaluationEvidence) -> dict[str, Json]:
     return {
         "track": evidence.track.value,
         "challenge_statement": evidence.challenge_statement,

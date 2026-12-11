@@ -1,7 +1,6 @@
 """BR-015: four grounded parts, no answer key, no code; invalid output is refused, never shown."""
 
 import json
-from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -31,8 +30,8 @@ def point(text: str, quote: str = "ROW_NUMBER() OVER") -> dict[str, str]:
     return {"text": text, "evidence": quote}
 
 
-def proposal(**overrides: Any) -> dict[str, Any]:
-    body: dict[str, Any] = {
+def proposal(**overrides: object) -> dict[str, object]:
+    body: dict[str, object] = {
         "strengths": [point("You picked a window function that returns one row per customer.")],
         "mistakes": [
             point("Ties on created_at are not broken deterministically.", "ORDER BY created_at DESC")
@@ -43,7 +42,7 @@ def proposal(**overrides: Any) -> dict[str, Any]:
     return body | overrides
 
 
-async def review(body: dict[str, Any] | str) -> CandidateFeedback:
+async def review(body: dict[str, object] | str) -> CandidateFeedback:
     reply = body if isinstance(body, str) else json.dumps(body)
     prompt = feedback_prompt(evidence(), SCORES)
     parsed = await parse_structured(ScriptedTextModel(reply), prompt.system, prompt.user, FeedbackProposal)
