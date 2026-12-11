@@ -10,29 +10,34 @@ import httpx
 import pytest
 from fakeredis import FakeAsyncRedis, FakeServer
 
-from src.application.dto.challenge import SubmissionEvaluation
 from src.application.ports.ai import AiInvalidOutput, AiUnavailable, ModelsFor, TextModel
 from src.application.services import ai_output
 from src.application.services.ai_resilience import AiLimits, failures_key, guarded_in_order
+from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
+from src.domain.value_objects.report_scores import ReportScores
 from src.domain.value_objects.track import Track
-from src.infrastructure.ai import gemini_evaluator
+from src.infrastructure.ai import evaluation_schemas
 from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
 from src.infrastructure.ai.gemini_client import GeminiTextModel
-from src.infrastructure.ai.gemini_evaluator import GeminiEvaluatorService
 from src.infrastructure.ai.groq_client import URL as GROQ_URL
 from src.infrastructure.ai.groq_client import GroqTextModel
 from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
 from src.infrastructure.redis.circuit_store import RedisCircuitStore
 from src.main import ai_providers, build_ai
 from tests.conftest import make_settings
+from tests.evaluation_fakes import evidence
 
 pytestmark = pytest.mark.anyio
 
 GEMINI_KEY = "test-gemini-key"
 GROQ_KEY = "test-groq-key"
 GROQ_MODEL = "test-llama"
-VALID = {"technical_score": 70, "reasoning_score": 60, "initial_question": "Why a LEFT JOIN?"}
-INVALID = {**VALID, "technical_score": 150}
+# A valid grading (BR-007): every score quotes the candidate's interview answers in `evidence()`.
+VALID = {
+    part: {"score": score, "evidence": ["keeps refunds out"]}
+    for part, score in (("technical", 70), ("reasoning", 60), ("independence", 80))
+}
+INVALID = {**VALID, "technical": {"score": 150, "evidence": ["keeps refunds out"]}}
 LIMITS = AiLimits(
     failure_threshold=3,
     cooldown_seconds=60,
@@ -92,7 +97,7 @@ def gemini(provider: Provider) -> GeminiTextModel:
     return GeminiTextModel(
         GEMINI_KEY,
         "test-gemini",
-        response_schema=gemini_evaluator.RESPONSE_SCHEMA,
+        response_schema=evaluation_schemas.GRADING_RESPONSE_SCHEMA,
         temperature=0.3,
         transport=httpx.MockTransport(provider),
     )
@@ -107,17 +112,9 @@ def in_order(
     return guarded_in_order(models, counter=counter, circuit=circuit, limits_by_provider=limits)
 
 
-async def evaluate(models_for: ModelsFor, assessment_id: str | None = None) -> SubmissionEvaluation:
-    return await GeminiEvaluatorService(models_for).evaluate_submission(
-        scenario="Orders per day",
-        solution_code="select 1",
-        paste_count=0,
-        tab_switches=0,
-        time_spent_seconds=10.0,
-        sandbox_success=True,
-        sandbox_error=None,
-        assessment_id=assessment_id,
-    )
+async def evaluate(models_for: ModelsFor, assessment_id: str = "a-0") -> ReportScores:
+    evaluation = AssessmentEvaluation(questions=models_for, grading=models_for, feedback=models_for)
+    return await evaluation.grade(assessment_id, evidence(code="select 1"))
 
 
 # --- Groq adapter --------------------------------------------------------------------------------------

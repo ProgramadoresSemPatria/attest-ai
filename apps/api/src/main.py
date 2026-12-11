@@ -7,20 +7,20 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from src.application.ports.ai import ModelsFor, TextModel
 from src.application.ports.auth import AttemptCounter, IdentityProviderClient, Mailer
-from src.application.ports.challenge import ChallengeGenerator, SubmissionEvaluator
+from src.application.ports.challenge import ChallengeGenerator
 from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
+from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
 from src.application.use_cases.auth import AuthUseCases
 from src.application.use_cases.certificate_verification import CertificateVerification
 from src.application.use_cases.provider_login import ProviderLoginUseCases
 from src.config import Settings, get_settings
 from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL, OAUTH_ATTEMPT_TTL
 from src.domain.value_objects.identity_provider import IdentityProvider
-from src.infrastructure.ai import gemini_challenge, gemini_evaluator
+from src.infrastructure.ai import evaluation_schemas, gemini_challenge
 from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
 from src.infrastructure.ai.gemini_client import PROVIDER as GEMINI
 from src.infrastructure.ai.gemini_client import GeminiTextModel
-from src.infrastructure.ai.gemini_evaluator import GeminiEvaluatorService
 from src.infrastructure.ai.groq_client import PROVIDER as GROQ
 from src.infrastructure.ai.groq_client import GroqTextModel
 from src.infrastructure.cryptography.access_tokens import JwtAccessTokens
@@ -180,9 +180,14 @@ def ai_providers(settings: Settings) -> dict[str, RawModelFactory]:
     return providers
 
 
+def preference_order(providers: list[str], *, first: str) -> list[str]:
+    """The ADR 0001 fallback order for one service: `first` leads when it is on, the others keep theirs."""
+    return sorted(providers, key=lambda provider: provider != first)
+
+
 def build_ai(
     settings: Settings,
-) -> tuple[ChallengeGenerator | None, SubmissionEvaluator | None, JobRunner | None, list[Closer]]:
+) -> tuple[ChallengeGenerator | None, AssessmentEvaluation | None, JobRunner | None, list[Closer]]:
     """Wire the AI services behind the ADR 0001 guard, with fallback, and the probe of every provider.
 
     None (the AI routes answer 503) with no provider on, and without Redis: it holds the circuits and the
@@ -196,15 +201,20 @@ def build_ai(
     circuit = RedisCircuitStore(redis)
     limits = {provider: ai_limits(settings, provider) for provider in providers}
 
-    def models_for(schema: Mapping[str, object], temperature: float) -> ModelsFor:
-        raw = {provider: make(schema, temperature) for provider, make in providers.items()}
+    def models_for(schema: Mapping[str, object], temperature: float, *, first: str = GEMINI) -> ModelsFor:
+        ordered = preference_order(list(providers), first=first)
+        raw = {provider: providers[provider](schema, temperature) for provider in ordered}
         return guarded_in_order(raw, counter=counter, circuit=circuit, limits_by_provider=limits)
 
     generator = GeminiChallengeService(
         models_for(gemini_challenge.RESPONSE_SCHEMA, gemini_challenge.TEMPERATURE)
     )
-    evaluator = GeminiEvaluatorService(
-        models_for(gemini_evaluator.RESPONSE_SCHEMA, gemini_evaluator.TEMPERATURE)
+    # ADR 0001: Groq asks the interview questions, Gemini grades; each falls back to the other.
+    temperature = evaluation_schemas.TEMPERATURE
+    evaluation = AssessmentEvaluation(
+        questions=models_for(evaluation_schemas.QUESTION_RESPONSE_SCHEMA, temperature, first=GROQ),
+        grading=models_for(evaluation_schemas.GRADING_RESPONSE_SCHEMA, temperature),
+        feedback=models_for(evaluation_schemas.FEEDBACK_RESPONSE_SCHEMA, temperature),
     )
     # The probe calls the raw models, not the guard, which refuses every call while a circuit is open.
     probe = AiCircuitProbe(
@@ -215,7 +225,7 @@ def build_ai(
     )
     runner = JobRunner(RedisJobLock(redis))
     runner.add("ai_circuit_probe", settings.ai_probe_interval_seconds, probe.run)
-    return generator, evaluator, runner, [redis.aclose]
+    return generator, evaluation, runner, [redis.aclose]
 
 
 def create_app(
@@ -242,7 +252,7 @@ def create_app(
         certificate_verification = build_certificate_verification(engine)
     if engine is not None:
         closers.append(engine.dispose)
-    challenge_generator, submission_evaluator, runner, ai_closers = build_ai(settings)
+    challenge_generator, assessment_evaluation, runner, ai_closers = build_ai(settings)
     closers.extend(ai_closers)
 
     @asynccontextmanager
@@ -271,7 +281,7 @@ def create_app(
     app.state.certificate_verification = certificate_verification
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
     app.state.challenge_generator = challenge_generator
-    app.state.submission_evaluator = submission_evaluator
+    app.state.assessment_evaluation = assessment_evaluation
     app.state.sql_runner = SandboxService()
     register_error_handlers(app)
     app.middleware("http")(origin_guard(settings.allowed_origins))

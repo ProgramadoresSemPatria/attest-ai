@@ -1,11 +1,11 @@
-"""Ports for generating a challenge, running a submission and evaluating it (ADR 0003).
+"""Ports for generating a challenge and running a submission (ADR 0003). Evaluation: `assessment_evaluation`.
 
 The routes reach the implementations only through these interfaces; `main.py` wires them.
 """
 
 from typing import Protocol
 
-from src.application.dto.challenge import GeneratedChallenge, SqlExecution, SubmissionEvaluation
+from src.application.dto.challenge import GeneratedChallenge, SqlExecution
 from src.domain.value_objects.track import Track
 
 
@@ -13,20 +13,6 @@ class ChallengeGenerator(Protocol):
     async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
         """`assessment_id` counts the AI calls toward that assessment's cap (ADR 0001); None counts none."""
         ...
-
-
-class SubmissionEvaluator(Protocol):
-    async def evaluate_submission(
-        self,
-        scenario: str,
-        solution_code: str,
-        paste_count: int,
-        tab_switches: int,
-        time_spent_seconds: float,
-        sandbox_success: bool,
-        sandbox_error: str | None,
-        assessment_id: str | None = None,
-    ) -> SubmissionEvaluation: ...
 
 
 class SqlRunner(Protocol):

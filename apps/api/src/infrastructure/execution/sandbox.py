@@ -35,7 +35,6 @@ class SandboxService:
                         "Only read-only analytical queries are allowed."
                     ),
                     result=None,
-                    technical_score=0.0,
                 )
 
         conn = duckdb.connect(database=":memory:", read_only=False)
@@ -73,9 +72,8 @@ class SandboxService:
                 success=True,
                 error=None,
                 result=records,
-                technical_score=100.0 if len(records) > 0 else 50.0,
             )
         except duckdb.Error as e:
-            return SqlExecution(success=False, error=str(e), result=None, technical_score=0.0)
+            return SqlExecution(success=False, error=str(e), result=None)
         finally:
             conn.close()
