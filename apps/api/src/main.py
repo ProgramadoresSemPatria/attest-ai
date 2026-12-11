@@ -2,6 +2,7 @@ import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -23,6 +24,7 @@ from src.infrastructure.ai.gemini_client import GeminiTextModel
 from src.infrastructure.ai.gemini_evaluator import GeminiEvaluatorService
 from src.infrastructure.ai.groq_client import PROVIDER as GROQ
 from src.infrastructure.ai.groq_client import GroqTextModel
+from src.infrastructure.ai.http import ai_http_client
 from src.infrastructure.cryptography.access_tokens import JwtAccessTokens
 from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHasher
 from src.infrastructure.cryptography.oauth_attempts import JwtOAuthAttemptSealer
@@ -153,7 +155,7 @@ def ai_limits(settings: Settings, provider: str) -> AiLimits:
 type RawModelFactory = Callable[[Mapping[str, object] | None, float | None], TextModel]
 
 
-def ai_providers(settings: Settings) -> dict[str, RawModelFactory]:
+def ai_providers(settings: Settings, client: httpx.AsyncClient | None = None) -> dict[str, RawModelFactory]:
     """The providers that are on, in the generation and grading order of ADR 0001: Gemini first, then Groq.
 
     A provider is on only with both its key and its model id: never another provider's key or a stand-in.
@@ -164,7 +166,9 @@ def ai_providers(settings: Settings) -> dict[str, RawModelFactory]:
         gemini_model = settings.gemini_model
 
         def gemini(schema: Mapping[str, object] | None, temperature: float | None) -> TextModel:
-            return GeminiTextModel(gemini_key, gemini_model, response_schema=schema, temperature=temperature)
+            return GeminiTextModel(
+                gemini_key, gemini_model, response_schema=schema, temperature=temperature, client=client
+            )
 
         providers[GEMINI] = gemini
     groq_key = settings.groq_api_key.get_secret_value()
@@ -173,7 +177,7 @@ def ai_providers(settings: Settings) -> dict[str, RawModelFactory]:
 
         def groq(schema: Mapping[str, object] | None, temperature: float | None) -> TextModel:
             return GroqTextModel(
-                groq_key, groq_model, json_output=schema is not None, temperature=temperature
+                groq_key, groq_model, json_output=schema is not None, temperature=temperature, client=client
             )
 
         providers[GROQ] = groq
@@ -188,9 +192,11 @@ def build_ai(
     None (the AI routes answer 503) with no provider on, and without Redis: it holds the circuits and the
     budgets, so without it every call is refused (fail closed).
     """
-    providers = ai_providers(settings)
-    if not providers or not settings.redis_url:
+    if not ai_providers(settings) or not settings.redis_url:
         return None, None, None, []
+    # One HTTP client, so one connection pool, for every AI provider; closed with the app.
+    http = ai_http_client()
+    providers = ai_providers(settings, http)
     redis = create_redis(settings.redis_url)
     counter = RedisAttemptCounter(redis)
     circuit = RedisCircuitStore(redis)
@@ -215,7 +221,7 @@ def build_ai(
     )
     runner = JobRunner(RedisJobLock(redis))
     runner.add("ai_circuit_probe", settings.ai_probe_interval_seconds, probe.run)
-    return generator, evaluator, runner, [redis.aclose]
+    return generator, evaluator, runner, [http.aclose, redis.aclose]
 
 
 def create_app(
