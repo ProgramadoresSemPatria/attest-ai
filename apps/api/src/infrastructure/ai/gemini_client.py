@@ -11,6 +11,8 @@ from collections.abc import Mapping
 import httpx
 
 from src.application.ports.ai import AiInvalidOutput, AiRefused, AiUnavailable
+from src.application.services.ai_operation import ai_operation
+from src.infrastructure.ai.http import post_in_operation, unavailable
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +30,7 @@ class GeminiTextModel:
         response_schema: Mapping[str, object] | None = None,
         temperature: float | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
+        client: httpx.AsyncClient | None = None,
     ) -> None:
         """`response_schema` asks for JSON in that shape; without it the answer is plain text (the probe)."""
         if not api_key or not model:
@@ -35,6 +38,7 @@ class GeminiTextModel:
         self._api_key = api_key
         self._url = f"{BASE_URL}/{model}:generateContent"
         self._transport = transport
+        self._client = client
         config: dict[str, object] = {}
         if response_schema is not None:
             config = {"responseMimeType": "application/json", "responseSchema": response_schema}
@@ -50,9 +54,15 @@ class GeminiTextModel:
         if self._config:
             payload["generationConfig"] = self._config
         try:
-            async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=self._transport) as client:
-                response = await client.post(
-                    self._url, json=payload, headers={"x-goog-api-key": self._api_key}
+            with ai_operation():
+                response = await post_in_operation(
+                    provider=PROVIDER,
+                    url=self._url,
+                    payload=payload,
+                    headers={"x-goog-api-key": self._api_key},
+                    attempt_seconds=TIMEOUT_SECONDS,
+                    client=self._client,
+                    transport=self._transport,
                 )
             response.raise_for_status()
         except httpx.HTTPStatusError as err:
@@ -60,7 +70,7 @@ class GeminiTextModel:
             # The status only: an httpx error message carries the URL, a body may echo the prompt.
             logger.warning("Gemini call failed: status=%s", status)
             if status == 429 or status >= 500:
-                raise AiUnavailable(PROVIDER) from err
+                raise unavailable(PROVIDER, err.response) from err
             raise AiRefused(PROVIDER) from err
         except httpx.HTTPError as err:
             logger.warning("Gemini call failed: %s", type(err).__name__)
