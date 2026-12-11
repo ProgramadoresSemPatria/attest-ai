@@ -1,62 +1,75 @@
-"""One Gemini call that returns only schema-validated output (BR-007), with ADR 0001's retries.
+"""The raw Gemini call, as a `TextModel`: one request, the answer's text, and the ADR 0001 failure kinds.
 
-The key travels in the `x-goog-api-key` header, never in the URL, where proxies and request logs keep it.
+It neither validates nor retries: `application.services.ai_output.validated` does both, above the guard, so
+an invalid answer never counts as an availability failure. The key travels in the `x-goog-api-key` header,
+never in the URL, where proxies and request logs keep it.
 """
 
-import asyncio
 import logging
 from collections.abc import Mapping
 
 import httpx
-from pydantic import BaseModel, ValidationError
 
-from src.domain.exceptions.errors import AppError, ErrorCode
+from src.application.ports.ai import AiInvalidOutput, AiRefused, AiUnavailable
 
 logger = logging.getLogger(__name__)
 
+PROVIDER = "gemini"
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 TIMEOUT_SECONDS = 15.0
-# Wait before each retry: at most 2 retries, each waiting longer (ADR 0001).
-RETRY_DELAYS: tuple[float, ...] = (1.0, 2.0)
 
 
-class GeminiClient:
+class GeminiTextModel:
     def __init__(
-        self, api_key: str, model: str, *, transport: httpx.AsyncBaseTransport | None = None
+        self,
+        api_key: str,
+        model: str,
+        *,
+        response_schema: Mapping[str, object] | None = None,
+        temperature: float | None = None,
+        transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
+        """`response_schema` asks for JSON in that shape; without it the answer is plain text (the probe)."""
         if not api_key or not model:
             raise RuntimeError("GEMINI_API_KEY and GEMINI_MODEL must both be set")
         self._api_key = api_key
         self._url = f"{BASE_URL}/{model}:generateContent"
         self._transport = transport
+        config: dict[str, object] = {}
+        if response_schema is not None:
+            config = {"responseMimeType": "application/json", "responseSchema": response_schema}
+        if temperature is not None:
+            config["temperature"] = temperature
+        self._config = config
 
-    async def generate[T: BaseModel](
-        self, text: str, response_schema: Mapping[str, object], temperature: float, output: type[T]
-    ) -> T:
-        """Return the model's answer validated by `output`; invalid output is discarded and asked again.
-
-        After the last retry the call is refused (SERVICE_UNAVAILABLE): never a stand-in value.
-        """
+    async def complete(self, system: str, user: str) -> str:
         payload: dict[str, object] = {
-            "contents": [{"parts": [{"text": text}]}],
-            "generationConfig": {
-                "responseMimeType": "application/json",
-                "responseSchema": response_schema,
-                "temperature": temperature,
-            },
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": user}]}],
         }
-        for delay in (0.0, *RETRY_DELAYS):
-            if delay:
-                await asyncio.sleep(delay)
-            try:
-                async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=self._transport) as client:
-                    response = await client.post(
-                        self._url, json=payload, headers={"x-goog-api-key": self._api_key}
-                    )
-                response.raise_for_status()
-                answer = response.json()["candidates"][0]["content"]["parts"][0]["text"]
-                return output.model_validate_json(answer)
-            except (httpx.HTTPError, ValidationError, ValueError, LookupError, TypeError) as err:
-                # The class only: an httpx error message carries the URL, a body may echo the prompt.
-                logger.warning("Gemini call failed: %s", type(err).__name__)
-        raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
+        if self._config:
+            payload["generationConfig"] = self._config
+        try:
+            async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=self._transport) as client:
+                response = await client.post(
+                    self._url, json=payload, headers={"x-goog-api-key": self._api_key}
+                )
+            response.raise_for_status()
+        except httpx.HTTPStatusError as err:
+            status = err.response.status_code
+            # The status only: an httpx error message carries the URL, a body may echo the prompt.
+            logger.warning("Gemini call failed: status=%s", status)
+            if status == 429 or status >= 500:
+                raise AiUnavailable(PROVIDER) from err
+            raise AiRefused(PROVIDER) from err
+        except httpx.HTTPError as err:
+            logger.warning("Gemini call failed: %s", type(err).__name__)
+            raise AiUnavailable(PROVIDER) from err
+        try:
+            text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+        except (ValueError, LookupError, TypeError) as err:
+            # No text, e.g. an answer blocked by a safety filter: the provider is up, the answer unusable.
+            raise AiInvalidOutput(PROVIDER) from err
+        if not isinstance(text, str):
+            raise AiInvalidOutput(PROVIDER)
+        return text

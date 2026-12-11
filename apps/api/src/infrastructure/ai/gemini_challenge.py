@@ -3,8 +3,9 @@ import random
 from pydantic import BaseModel, Field
 
 from src.application.dto.challenge import GeneratedChallenge
+from src.application.ports.ai import ModelsFor
+from src.application.services.ai_output import validated_any
 from src.domain.value_objects.track import Track
-from src.infrastructure.ai.gemini_client import GeminiClient
 
 
 class GeneratedChallengePayload(BaseModel):
@@ -26,23 +27,27 @@ RESPONSE_SCHEMA = {
     },
     "required": ["seed", "scenario", "dataset"],
 }
+TEMPERATURE = 0.7
+
+SYSTEM = (
+    "You write rigorous technical challenges. "
+    "Return a JSON object matching the requested schema with 'seed', 'scenario', and 'dataset'. "
+    "Return strictly JSON."
+)
 
 
 class GeminiChallengeService:
-    def __init__(self, client: GeminiClient) -> None:
-        self._client = client
+    def __init__(self, models_for: ModelsFor) -> None:
+        """`models_for` gives the guarded providers in fallback order; Gemini's answers in `RESPONSE_SCHEMA`.
 
-    async def generate_challenge(self, track: Track) -> GeneratedChallenge:
+        The prompt and the output schema are the same for every provider (ADR 0001).
+        """
+        self._models_for = models_for
+
+    async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
         seed = random.randint(10000, 99999)  # noqa: S311
-        prompt = (
-            f"Generate a rigorous technical challenge for the track: '{track.value}'. "
-            f"Use seed {seed}. "
-            "Return a JSON object matching the requested schema with 'seed', 'scenario', and 'dataset'."
-        )
-        checked = await self._client.generate(
-            f"<instructions>{prompt}</instructions>\nReturn strictly JSON.",
-            RESPONSE_SCHEMA,
-            temperature=0.7,
-            output=GeneratedChallengePayload,
+        prompt = f"Generate a rigorous technical challenge for the track: '{track.value}'. Use seed {seed}."
+        checked = await validated_any(
+            self._models_for(assessment_id), SYSTEM, prompt, GeneratedChallengePayload
         )
         return GeneratedChallenge(seed=checked.seed, scenario=checked.scenario, dataset=checked.dataset)

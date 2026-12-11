@@ -118,6 +118,10 @@ _Avoid_: gateway, middleware, backend (that is FastAPI).
 The Redis cache of FastAPI answers that are the same for every visitor, kept by the BFF (ADR 0005). Code: `getPublic`.
 _Avoid_: Next cache, CDN cache.
 
+**Circuit**:
+Per AI provider, open after repeated availability failures; while open the provider is skipped at once. After the cool-down, a background **Probe** makes a trial call and closes it on success (ADR 0001). Code: `CircuitStore`, `AiCircuitProbe`; Redis keys `ai_circuit_open`, `ai_circuit_cooldown`.
+_Avoid_: breaker (alone), health check, fuse.
+
 ## Relationships
 
 - A **Candidate** has one **Account**, which has many **Login sessions**.

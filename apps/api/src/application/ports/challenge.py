@@ -10,7 +10,9 @@ from src.domain.value_objects.track import Track
 
 
 class ChallengeGenerator(Protocol):
-    async def generate_challenge(self, track: Track) -> GeneratedChallenge: ...
+    async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
+        """`assessment_id` counts the AI calls toward that assessment's cap (ADR 0001); None counts none."""
+        ...
 
 
 class SubmissionEvaluator(Protocol):
@@ -23,6 +25,7 @@ class SubmissionEvaluator(Protocol):
         time_spent_seconds: float,
         sandbox_success: bool,
         sandbox_error: str | None,
+        assessment_id: str | None = None,
     ) -> SubmissionEvaluation: ...
 
 

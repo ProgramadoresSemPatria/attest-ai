@@ -1,18 +1,26 @@
 import secrets
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from src.application.ports.ai import ModelsFor, TextModel
 from src.application.ports.auth import AttemptCounter, Mailer
+from src.application.ports.challenge import ChallengeGenerator, SubmissionEvaluator
+from src.application.services.ai_circuit_probe import AiCircuitProbe
+from src.application.services.ai_resilience import AiLimits, guarded_in_order
 from src.application.use_cases.auth import AuthUseCases
 from src.application.use_cases.certificate_verification import CertificateVerification
 from src.config import Settings, get_settings
 from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL
+from src.infrastructure.ai import gemini_challenge, gemini_evaluator
 from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
-from src.infrastructure.ai.gemini_client import GeminiClient
+from src.infrastructure.ai.gemini_client import PROVIDER as GEMINI
+from src.infrastructure.ai.gemini_client import GeminiTextModel
 from src.infrastructure.ai.gemini_evaluator import GeminiEvaluatorService
+from src.infrastructure.ai.groq_client import PROVIDER as GROQ
+from src.infrastructure.ai.groq_client import GroqTextModel
 from src.infrastructure.cryptography.access_tokens import JwtAccessTokens
 from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHasher
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher
@@ -22,9 +30,12 @@ from src.infrastructure.database.engine import create_engine, create_session_fac
 from src.infrastructure.email.resend import ResendMailer
 from src.infrastructure.email.senders import ConsoleMailer
 from src.infrastructure.execution.sandbox import SandboxService
+from src.infrastructure.jobs.runner import JobRunner
 from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
+from src.infrastructure.redis.circuit_store import RedisCircuitStore
 from src.infrastructure.redis.client import create_redis
 from src.infrastructure.redis.code_store import RedisCodeStore
+from src.infrastructure.redis.job_lock import RedisJobLock
 from src.infrastructure.redis.refresh_token_store import RedisRefreshTokenStore
 from src.presentation.api.errors import register_error_handlers
 from src.presentation.api.v1.router import router as v1_router
@@ -82,6 +93,93 @@ def build_certificate_verification(engine: AsyncEngine | None) -> CertificateVer
     return CertificateVerification(SqlCertificateRepository(create_session_factory(engine), hasher), hasher)
 
 
+def ai_limits(settings: Settings, provider: str) -> AiLimits:
+    """The ADR 0001 limits of one provider: the circuit numbers are shared, the per-minute budget is not."""
+    calls_per_minute = {
+        "gemini": settings.gemini_calls_per_minute,
+        "groq": settings.groq_calls_per_minute,
+    }
+    if provider not in calls_per_minute:
+        raise ValueError(f"unknown AI provider: {provider}")
+    return AiLimits(
+        failure_threshold=settings.ai_circuit_failure_threshold,
+        cooldown_seconds=settings.ai_circuit_cooldown_seconds,
+        max_open_seconds=settings.ai_circuit_max_open_seconds,
+        calls_per_minute=calls_per_minute[provider],
+        calls_per_assessment=settings.ai_calls_per_assessment,
+    )
+
+
+# Makes one provider's raw model: with a response schema (Gemini's format; Groq gets JSON mode) and a
+# temperature for a service, with neither for the probe.
+type RawModelFactory = Callable[[Mapping[str, object] | None, float | None], TextModel]
+
+
+def ai_providers(settings: Settings) -> dict[str, RawModelFactory]:
+    """The providers that are on, in the generation and grading order of ADR 0001: Gemini first, then Groq.
+
+    A provider is on only with both its key and its model id: never another provider's key or a stand-in.
+    """
+    providers: dict[str, RawModelFactory] = {}
+    gemini_key = settings.gemini_api_key.get_secret_value()
+    if gemini_key and settings.gemini_model:
+        gemini_model = settings.gemini_model
+
+        def gemini(schema: Mapping[str, object] | None, temperature: float | None) -> TextModel:
+            return GeminiTextModel(gemini_key, gemini_model, response_schema=schema, temperature=temperature)
+
+        providers[GEMINI] = gemini
+    groq_key = settings.groq_api_key.get_secret_value()
+    if groq_key and settings.groq_model:
+        groq_model = settings.groq_model
+
+        def groq(schema: Mapping[str, object] | None, temperature: float | None) -> TextModel:
+            return GroqTextModel(
+                groq_key, groq_model, json_output=schema is not None, temperature=temperature
+            )
+
+        providers[GROQ] = groq
+    return providers
+
+
+def build_ai(
+    settings: Settings,
+) -> tuple[ChallengeGenerator | None, SubmissionEvaluator | None, JobRunner | None, list[Closer]]:
+    """Wire the AI services behind the ADR 0001 guard, with fallback, and the probe of every provider.
+
+    None (the AI routes answer 503) with no provider on, and without Redis: it holds the circuits and the
+    budgets, so without it every call is refused (fail closed).
+    """
+    providers = ai_providers(settings)
+    if not providers or not settings.redis_url:
+        return None, None, None, []
+    redis = create_redis(settings.redis_url)
+    counter = RedisAttemptCounter(redis)
+    circuit = RedisCircuitStore(redis)
+    limits = {provider: ai_limits(settings, provider) for provider in providers}
+
+    def models_for(schema: Mapping[str, object], temperature: float) -> ModelsFor:
+        raw = {provider: make(schema, temperature) for provider, make in providers.items()}
+        return guarded_in_order(raw, counter=counter, circuit=circuit, limits_by_provider=limits)
+
+    generator = GeminiChallengeService(
+        models_for(gemini_challenge.RESPONSE_SCHEMA, gemini_challenge.TEMPERATURE)
+    )
+    evaluator = GeminiEvaluatorService(
+        models_for(gemini_evaluator.RESPONSE_SCHEMA, gemini_evaluator.TEMPERATURE)
+    )
+    # The probe calls the raw models, not the guard, which refuses every call while a circuit is open.
+    probe = AiCircuitProbe(
+        models={provider: make(None, None) for provider, make in providers.items()},
+        circuit=circuit,
+        counter=counter,
+        limits_by_provider=limits,
+    )
+    runner = JobRunner(RedisJobLock(redis))
+    runner.add("ai_circuit_probe", settings.ai_probe_interval_seconds, probe.run)
+    return generator, evaluator, runner, [redis.aclose]
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -101,10 +199,17 @@ def create_app(
         certificate_verification = build_certificate_verification(engine)
     if engine is not None:
         closers.append(engine.dispose)
+    challenge_generator, submission_evaluator, runner, ai_closers = build_ai(settings)
+    closers.extend(ai_closers)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if runner is not None:
+            await runner.start()
         yield
+        if runner is not None:
+            # Before the closers: a running job must not use a closed Redis client.
+            await runner.stop()
         for close in closers:
             await close()
 
@@ -121,11 +226,8 @@ def create_app(
     app.state.auth = auth
     app.state.certificate_verification = certificate_verification
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
-    # No Gemini key or model id: the challenge routes answer 503 instead of calling with another key.
-    gemini_key = settings.gemini_api_key.get_secret_value()
-    gemini = GeminiClient(gemini_key, settings.gemini_model) if gemini_key and settings.gemini_model else None
-    app.state.challenge_generator = GeminiChallengeService(gemini) if gemini else None
-    app.state.submission_evaluator = GeminiEvaluatorService(gemini) if gemini else None
+    app.state.challenge_generator = challenge_generator
+    app.state.submission_evaluator = submission_evaluator
     app.state.sql_runner = SandboxService()
     register_error_handlers(app)
     app.middleware("http")(origin_guard(settings.allowed_origins))
