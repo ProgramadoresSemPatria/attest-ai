@@ -71,7 +71,7 @@ export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
   }
 
   return (
-    <div className="flex flex-1 flex-col lg:h-dvh">
+    <div className="flex flex-1 flex-col lg:h-dvh lg:max-h-dvh">
       <AppHeader>
         <p className="text-sm text-muted-foreground">{TRACK_LABELS[track]} · Desafio</p>
       </AppHeader>
