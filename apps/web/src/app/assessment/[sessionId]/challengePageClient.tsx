@@ -1,9 +1,11 @@
 "use client";
 
 import { redirect } from "next/navigation";
+import { useState } from "react";
 
 import { ChallengeSkeleton } from "@/components/assessment/challengeSkeleton";
 import { ChallengeStatement } from "@/components/assessment/challengeStatement";
+import { SqlEditor } from "@/components/assessment/sqlEditor";
 import { AppHeader } from "@/components/header/appHeader";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
@@ -15,6 +17,7 @@ type ChallengePageClientProps = { sessionId: string };
 export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
   const challenge = useChallenge(sessionId);
   const status = challenge.error?.data?.httpStatus;
+  const [code, setCode] = useState("");
 
   // No session: same as the home page.
   if (status === 401) redirect(ROUTES.LOGIN);
@@ -53,18 +56,19 @@ export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
   const { track, statement, tables } = challenge.data;
 
   return (
-    <>
+    <div className="flex flex-1 flex-col lg:h-dvh">
       <AppHeader>
         <p className="text-sm text-muted-foreground">{TRACK_LABELS[track]} · Desafio</p>
       </AppHeader>
-      <main className="grid flex-1 lg:grid-cols-2">
+      <main className="grid flex-1 lg:min-h-0 lg:grid-cols-2 lg:grid-rows-1">
         <div className="overflow-y-auto border-b border-border p-4 lg:border-r lg:border-b-0 lg:p-6">
           <ChallengeStatement statement={statement} tables={tables} />
         </div>
-        <div className="flex min-h-80 items-center justify-center p-4 text-sm text-muted-foreground">
-          O editor SQL entra no próximo passo.
+        <div className="h-96 lg:h-auto">
+          <SqlEditor value={code} onChange={setCode} />
         </div>
       </main>
-    </>
+    </div>
   );
+
 }
