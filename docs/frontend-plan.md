@@ -34,7 +34,7 @@ Taken with the product owner on 2026-12-08. Items marked **(PRD update pending)*
 
 - **The timer reaching zero.** Auto-submit what is in the editor, or end the assessment as abandoned (BR-014)? Needs a BR before that state is designed.
 - **What the timer covers.** Assumed: the challenge and the interview.
-- **The certificate's own page and download.** Decided after the certificate service works; for now it is a block inside the report.
+- **The certificate's own page.** Decided after the certificate service works; for now it is a block inside the report. The download is the browser's print dialog ("Salvar como PDF") on the certificate sheet, `CertificateDocument` in `apps/web/src/components/certificate/`, whichever page shows it.
 - **"Executar" (D-05)** and what an execution shows, if it exists.
 
 The mockup shows two alternatives for each of these, as separate states. The branch `feat/heberty/blueprint-tracks-scope` (not merged yet) proposes requirements that settle most of them: the 60 minutes cover only the challenge, counted from the moment it is shown; at zero the server grades the last saved draft (no draft: not passed); "Executar" runs on the visible data and shows rows and visible tests; after the interview the assessment waits for its grade and the result arrives by e-mail. When that branch is merged, this plan and the mockup follow it.
@@ -78,7 +78,7 @@ New states the plan did not have: submitted but the interview could not start (t
 
 ### Later
 
-- Certificate page of its own and download.
+- Certificate page of its own (the printable sheet exists).
 - Logged-in password change and account deletion.
 - Translation of the verification page (D-08).
 - AI Engineer and Full Stack tracks (D-01).

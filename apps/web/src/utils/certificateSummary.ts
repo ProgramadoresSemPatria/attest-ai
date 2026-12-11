@@ -20,6 +20,13 @@ export const TRACK_LABELS = {
 
 export const SCORE_MAX = 100;
 
+/** The three scores, in the order every screen shows them, with their pt-BR labels. */
+export const SCORE_LABELS = [
+  { key: "technicalScore", label: "Competência técnica" },
+  { key: "reasoningScore", label: "Raciocínio" },
+  { key: "independenceScore", label: "Independence Score" },
+] as const satisfies ReadonlyArray<{ key: keyof CertificateSummary; label: string }>;
+
 const UNAVAILABLE = { status: "unavailable" } as const satisfies CertificateVerificationResult;
 
 const ISSUE_DATE = new Intl.DateTimeFormat("pt-BR", {
@@ -47,11 +54,16 @@ export function toViewResult(answer: unknown): CertificateVerificationResult {
   const { status } = answer as { status?: unknown };
   if (status === "invalid" || status === "not_found" || status === "unavailable") return { status };
   if (status !== "valid") return UNAVAILABLE;
-  const certificate = toSummary((answer as { certificate?: unknown }).certificate);
+  const certificate = toCertificateSummary((answer as { certificate?: unknown }).certificate);
   return certificate ? { status: "valid", certificate } : UNAVAILABLE;
 }
 
-function toSummary(value: unknown): CertificateSummary | null {
+/**
+ * Only the six BR-009 fields of `value`, picked one by one and checked with the BFF's schema, or null when
+ * any is missing or out of contract (a score outside 0 to 100, a name of only spaces). Whatever else the
+ * object carries (salt, assessment id, feedback) is never read.
+ */
+export function toCertificateSummary(value: unknown): CertificateSummary | null {
   if (typeof value !== "object" || value === null) return null;
   const { candidateName, track, issuedAt, technicalScore, reasoningScore, independenceScore } = value as Record<
     keyof CertificateSummary,

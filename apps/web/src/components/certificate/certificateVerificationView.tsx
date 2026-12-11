@@ -5,13 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { VERIFICATION_COPY, VERIFICATION_TITLE_ID } from "@/constants/certificateVerification";
 import { cn } from "@/lib/utils";
 import type { CertificateSummary, CertificateVerificationResult } from "@/schemas/certificateVerification";
-import { formatIssueDate, SCORE_MAX, TRACK_LABELS } from "@/utils/certificateSummary";
-
-const SCORES = [
-  { key: "technicalScore", label: "Competência técnica" },
-  { key: "reasoningScore", label: "Raciocínio" },
-  { key: "independenceScore", label: "Independence Score" },
-] as const satisfies ReadonlyArray<{ key: keyof CertificateSummary; label: string }>;
+import { formatIssueDate, SCORE_LABELS, SCORE_MAX, TRACK_LABELS } from "@/utils/certificateSummary";
 
 type CertificateVerificationViewProps = {
   result: CertificateVerificationResult;
@@ -142,7 +136,7 @@ function ValidCertificate({ certificate }: { certificate: CertificateSummary }) 
           Pontuações <span className="font-normal text-muted-foreground">(de 0 a {SCORE_MAX})</span>
         </h2>
         <dl className="flex flex-col gap-3">
-          {SCORES.map(({ key, label }) => (
+          {SCORE_LABELS.map(({ key, label }) => (
             <Score key={key} label={label} value={certificate[key]} />
           ))}
         </dl>
