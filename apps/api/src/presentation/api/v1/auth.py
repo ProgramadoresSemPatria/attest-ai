@@ -1,12 +1,20 @@
-from fastapi import APIRouter, Depends, Request, Response, status
+from typing import Annotated
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Depends, Query, Request, Response, status
+from fastapi.responses import RedirectResponse
 
 from src.application.use_cases.auth import SessionTokens
 from src.config import Settings
 from src.domain.entities.account import Account
-from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL, REFRESH_TOKEN_TTL
+from src.domain.exceptions.errors import AppError, ErrorCode
+from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL, OAUTH_ATTEMPT_TTL, REFRESH_TOKEN_TTL
+from src.domain.value_objects.identity_provider import IdentityProvider
 from src.presentation.dependencies.auth import (
     AuthDep,
     CurrentAccountDep,
+    OAuthAttemptDep,
+    ProviderLoginDep,
     RefreshTokenDep,
     SettingsDep,
     client_ip,
@@ -16,6 +24,7 @@ from src.presentation.schemas.auth import (
     CredentialsRequest,
     EmailRequest,
     MessageResponse,
+    ProvidersResponse,
     ResetPasswordRequest,
     VerifyEmailRequest,
 )
@@ -126,3 +135,92 @@ async def reset_password(
     await auth.reset_password(body.email, body.code, body.new_password)
     _clear_session(response, settings)
     return MessageResponse(message="Password changed. Log in with the new password.")
+
+
+# Login with Google or GitHub (BR-016, ADR 0007). The browser reaches these through the web's /api/v1 proxy,
+# so the cookies below and the session cookies are set on the web's origin.
+
+_OAUTH_PATH = "/api/v1/auth"
+# Where the callback sends the browser: paths on the web's origin, through the proxy's pass-through redirect.
+_HOME = "/"
+_LOGIN = "/login"
+ProviderParam = Annotated[str | None, Query(max_length=2048)]
+
+
+def _redirect(location: str) -> RedirectResponse:
+    # A returned response skips the router's no-store dependency, so the headers are set here. No referrer:
+    # the callback URL carries the provider's code.
+    return RedirectResponse(
+        location,
+        status_code=status.HTTP_302_FOUND,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
+def _clear_oauth_attempt(response: Response, settings: Settings) -> None:
+    response.delete_cookie(
+        settings.oauth_cookie, path=_OAUTH_PATH, secure=settings.cookie_secure, httponly=True, samesite="lax"
+    )
+
+
+@router.get("/providers", summary="The login providers that are on (BR-016)")
+async def providers(provider_login: ProviderLoginDep) -> ProvidersResponse:
+    return ProvidersResponse(providers=provider_login.enabled() if provider_login else [])
+
+
+@router.get(
+    "/{provider}/start",
+    status_code=status.HTTP_302_FOUND,
+    response_class=RedirectResponse,
+    summary="Leave for the provider's login page (BR-016)",
+)
+async def provider_start(
+    provider: IdentityProvider, provider_login: ProviderLoginDep, settings: SettingsDep
+) -> RedirectResponse:
+    if provider_login is None:
+        raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
+    url, sealed_attempt = provider_login.begin(provider)
+    response = _redirect(url)
+    response.set_cookie(
+        settings.oauth_cookie,
+        sealed_attempt,
+        max_age=OAUTH_ATTEMPT_TTL,
+        path=_OAUTH_PATH,
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+    return response
+
+
+@router.get(
+    "/{provider}/callback",
+    status_code=status.HTTP_302_FOUND,
+    response_class=RedirectResponse,
+    summary="Come back from the provider and log in (BR-016)",
+)
+async def provider_callback(
+    provider: IdentityProvider,
+    provider_login: ProviderLoginDep,
+    settings: SettingsDep,
+    sealed_attempt: OAuthAttemptDep,
+    code: ProviderParam = None,
+    state: ProviderParam = None,
+    error: ProviderParam = None,
+) -> RedirectResponse:
+    """Always a redirect: this is a page load, so an error goes to the login page as `?error=<code>`."""
+    if provider_login is None:
+        response = _redirect(f"{_LOGIN}?{urlencode({'error': ErrorCode.SERVICE_UNAVAILABLE.value})}")
+        _clear_oauth_attempt(response, settings)
+        return response
+    try:
+        _, tokens = await provider_login.complete(
+            provider, sealed_attempt=sealed_attempt, state=state, code=code, error=error
+        )
+    except AppError as err:
+        response = _redirect(f"{_LOGIN}?{urlencode({'error': err.code.value})}")
+    else:
+        response = _redirect(_HOME)
+        _set_session(response, settings, tokens)
+    _clear_oauth_attempt(response, settings)
+    return response

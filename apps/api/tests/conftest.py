@@ -71,6 +71,24 @@ class Outbox:
         return [k for k, t, _ in self.sent if t == to]
 
 
+def make_auth(
+    accounts: SqlAccountRepository,
+    redis: FakeAsyncRedis,
+    outbox: Outbox,
+    *,
+    attempts: RedisAttemptCounter | None = None,
+) -> AuthUseCases:
+    return AuthUseCases(
+        accounts=accounts,
+        hasher=BcryptPasswordHasher(rounds=4),  # minimum cost: same algorithm, faster tests
+        access_tokens=JwtAccessTokens(SECRET, ACCESS_TOKEN_TTL),
+        refresh_tokens=RedisRefreshTokenStore(redis),
+        codes=RedisCodeStore(redis, SECRET),
+        attempts=attempts or RedisAttemptCounter(redis),
+        mailer=outbox,
+    )
+
+
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
@@ -95,14 +113,11 @@ async def app(redis_server: FakeServer, outbox: Outbox) -> AsyncIterator[FastAPI
         await conn.run_sync(Base.metadata.create_all)
     redis = FakeAsyncRedis(server=redis_server, decode_responses=True)
     attempts = RedisAttemptCounter(redis)
-    auth = AuthUseCases(
-        accounts=SqlAccountRepository(create_session_factory(engine)),
-        hasher=BcryptPasswordHasher(rounds=4),  # minimum cost: same algorithm, faster tests
-        access_tokens=JwtAccessTokens(SECRET, ACCESS_TOKEN_TTL),
-        refresh_tokens=RedisRefreshTokenStore(redis),
-        codes=RedisCodeStore(redis, SECRET),
+    auth = make_auth(
+        SqlAccountRepository(create_session_factory(engine)),
+        redis,
+        outbox,
         attempts=attempts,
-        mailer=outbox,
     )
     yield create_app(make_settings(), auth=auth, attempts=attempts)
     await redis.aclose()

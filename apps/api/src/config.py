@@ -36,6 +36,13 @@ class Settings(BaseSettings):
     ai_calls_per_assessment: int = 30
     gemini_calls_per_minute: int = 8
     groq_calls_per_minute: int = 25
+    # Login with Google and GitHub (BR-016, ADR 0007): each provider is on only with both of its keys.
+    google_client_id: str = ""
+    google_client_secret: SecretStr = SecretStr("")
+    github_client_id: str = ""
+    github_client_secret: SecretStr = SecretStr("")
+    # The web's public origin: the providers send the candidate back to it, through the BFF's /api/v1 proxy.
+    public_web_url: str = ""
 
     @property
     def is_prod(self) -> bool:
@@ -53,6 +60,22 @@ class Settings(BaseSettings):
     def refresh_cookie(self) -> str:
         # __Secure-, not __Host-: the refresh cookie is scoped to the auth routes, and __Host- needs path "/".
         return "__Secure-attest_refresh" if self.cookie_secure else "attest_refresh"
+
+    @property
+    def oauth_cookie(self) -> str:
+        # __Secure-, not __Host-: the cookie is scoped to the auth routes, and __Host- needs path "/".
+        return "__Secure-attest_oauth" if self.cookie_secure else "attest_oauth"
+
+    @property
+    def google_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret.get_secret_value())
+
+    @property
+    def github_configured(self) -> bool:
+        return bool(self.github_client_id and self.github_client_secret.get_secret_value())
+
+    def provider_redirect_uri(self, provider: str) -> str:
+        return f"{self.public_web_url.rstrip('/')}/api/v1/auth/{provider}/callback"
 
     @property
     def resend_configured(self) -> bool:
@@ -96,6 +119,24 @@ class Settings(BaseSettings):
                 "AI limits inconsistent: AI_CIRCUIT_MAX_OPEN_SECONDS must be above "
                 "AI_CIRCUIT_COOLDOWN_SECONDS"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _providers_are_both_or_neither(self) -> Self:
+        # Any environment: one key without the other is a deploy mistake, not a provider that is off.
+        for name, client_id, secret in (
+            ("GOOGLE", self.google_client_id, self.google_client_secret),
+            ("GITHUB", self.github_client_id, self.github_client_secret),
+        ):
+            if bool(client_id) != bool(secret.get_secret_value()):
+                raise ValueError(
+                    f"{name} login settings incomplete: set both {name}_CLIENT_ID and {name}_CLIENT_SECRET, "
+                    "or neither"
+                )
+        if (self.google_configured or self.github_configured) and not self.public_web_url:
+            raise ValueError("PUBLIC_WEB_URL is missing (Google or GitHub login is on)")
+        if self.is_prod and self.public_web_url and not self.public_web_url.startswith("https://"):
+            raise ValueError("PUBLIC_WEB_URL must use https in prod")
         return self
 
     @model_validator(mode="after")
