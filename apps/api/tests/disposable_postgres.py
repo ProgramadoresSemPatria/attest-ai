@@ -34,7 +34,7 @@ def server_url(raw: str) -> URL:
     """The configured URL, checked: the asyncpg driver and a loopback host."""
     try:
         url = make_url(raw)
-    except Exception:
+    except Exception:  # noqa: BLE001 (any parse failure stops the test; `from None` keeps the URL out)
         raise IsolationError("ATTEST_TEST_POSTGRES_URL is not a database URL") from None
     if url.drivername != _DRIVER:
         raise IsolationError(f"ATTEST_TEST_POSTGRES_URL must use {_DRIVER}")

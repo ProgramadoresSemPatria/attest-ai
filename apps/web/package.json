@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "next typegen && eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "react-doctor": "react-doctor --no-score --no-supply-chain --blocking warning --yes .",
     "check": "pnpm lint && pnpm typecheck && pnpm run react-doctor && pnpm build",
