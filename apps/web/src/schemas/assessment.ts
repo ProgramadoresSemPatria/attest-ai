@@ -34,7 +34,20 @@ export const ChallengeAssessmentSchema = z.object({
   tables: z.array(ChallengeTableSchema).min(1),
 });
 
+/** The candidate's solution: only the code. The server runs it and decides the result (BR-004). */
+export const SubmitSolutionInputSchema = z.object({
+    sessionId: z.uuid(),
+    // Not blank; the cap only keeps a runaway paste from reaching the server.
+    code: z.string().max(20_000).regex(/\S/),
+});
+  
+/** What the browser learns from a submission: where the assessment went next, never a score. */
+export const SubmissionSchema = z.object({ status: AssessmentStatusSchema });
+
+
 export type Track = z.infer<typeof TrackSchema>;
 export type AssessmentStatus = z.infer<typeof AssessmentStatusSchema>;
 export type ChallengeTable = z.infer<typeof ChallengeTableSchema>;
 export type ChallengeAssessment = z.infer<typeof ChallengeAssessmentSchema>;
+export type SubmitSolutionInput = z.infer<typeof SubmitSolutionInputSchema>;
+export type Submission = z.infer<typeof SubmissionSchema>;
