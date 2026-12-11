@@ -26,6 +26,7 @@ Web, from `apps/web`:
 - React Doctor → `pnpm run react-doctor` (not `pnpm doctor`, which is pnpm's own command)
 - Build → `pnpm build`
 - All four at once → `pnpm check`. Run it after any change in `apps/web` and report its output.
+- Tests → `pnpm test` (not part of `check`; run it too).
 - After adding a package → `pnpm audit --prod`.
 - When an API route or schema the web consumes changed → run both gates.
 
