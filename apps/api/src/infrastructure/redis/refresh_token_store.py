@@ -26,11 +26,10 @@ class RedisRefreshTokenStore:
         token = new_refresh_token()
         digest = token_digest(token)
         value = f"{account_id}:{to_micros(session_started_at)}:{family}"
-        async with fail_closed():
-            async with self._redis.pipeline(transaction=True) as pipe:
-                pipe.set(keys.refresh(digest), value, ex=REFRESH_TOKEN_TTL)
-                pipe.set(keys.refresh_family(family), digest, ex=REFRESH_TOKEN_TTL)
-                await pipe.execute()
+        async with fail_closed(), self._redis.pipeline(transaction=True) as pipe:
+            pipe.set(keys.refresh(digest), value, ex=REFRESH_TOKEN_TTL)
+            pipe.set(keys.refresh_family(family), digest, ex=REFRESH_TOKEN_TTL)
+            await pipe.execute()
         return token
 
     async def consume(self, token: str) -> RefreshGrant | None:

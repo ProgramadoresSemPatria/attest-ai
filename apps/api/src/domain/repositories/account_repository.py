@@ -3,6 +3,7 @@ from typing import Protocol
 from uuid import UUID
 
 from src.domain.entities.account import Account
+from src.domain.value_objects.identity_provider import IdentityProvider
 
 
 class AccountRepository(Protocol):
@@ -20,4 +21,26 @@ class AccountRepository(Protocol):
         self, account_id: UUID, password_hash: str, verified_at: datetime, changed_at: datetime
     ) -> None:
         """Store the new hash; sessions that started before `changed_at` end (BR-013)."""
+        ...
+
+    async def get_by_provider(self, provider: IdentityProvider, subject: str) -> Account | None:
+        """The account linked to this provider account (BR-016); `subject` is the provider's id as text."""
+        ...
+
+    async def link_provider(
+        self,
+        account_id: UUID,
+        provider: IdentityProvider,
+        subject: str,
+        *,
+        verified_at: datetime,
+        password_cleared_at: datetime | None,
+    ) -> bool:
+        """Link the provider account, only where the account has no link of that provider yet (BR-016).
+
+        False, with nothing changed, when the account already has a link of that provider or the provider
+        account is linked to another account: a link never moves. `verified_at` is stored as the e-mail's
+        verification time; pass the current one when the account was already verified. With
+        `password_cleared_at`, the password is removed and sessions that started before it end (BR-013).
+        """
         ...

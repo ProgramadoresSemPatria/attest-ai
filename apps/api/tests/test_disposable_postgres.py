@@ -9,7 +9,6 @@ server and keeps every statement the fixture sends. The last one runs against a 
 import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
 
 import pytest
 from sqlalchemy import text
@@ -43,7 +42,7 @@ class _Server:
         self.tables = tables
         self.wrong_database = wrong_database
 
-    def engine(self, url: URL | str, **_: Any) -> _Engine:
+    def engine(self, url: URL | str, **_: object) -> _Engine:
         return _Engine(self, make_url(url).database)
 
 
@@ -64,10 +63,10 @@ class _Connection:
     def __init__(self, engine: _Engine) -> None:
         self.engine = engine
 
-    async def execute(self, statement: Any) -> None:
+    async def execute(self, statement: object) -> None:
         self.engine.server.statements.append((self.engine.database, str(statement)))
 
-    async def scalar(self, statement: Any) -> object:
+    async def scalar(self, statement: object) -> object:
         sql = str(statement)
         self.engine.server.statements.append((self.engine.database, sql))
         if "current_database" in sql:
@@ -112,7 +111,7 @@ async def test_a_failing_test_still_drops_its_database_and_only_it(server: _Serv
     ],
 )
 async def test_isolation_that_cannot_be_established_stops_the_test(
-    monkeypatch: pytest.MonkeyPatch, answers: dict[str, Any], reason: str
+    monkeypatch: pytest.MonkeyPatch, answers: dict[str, object], reason: str
 ) -> None:
     fake = _Server(**answers)
     monkeypatch.setattr(disposable_postgres, "create_async_engine", fake.engine)

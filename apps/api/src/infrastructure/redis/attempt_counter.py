@@ -13,11 +13,10 @@ class RedisAttemptCounter:
             return int(await self._redis.get(keys.attempts(key)) or 0)
 
     async def increment(self, key: str, window_seconds: int) -> int:
-        async with fail_closed():
-            async with self._redis.pipeline(transaction=True) as pipe:
-                pipe.incr(keys.attempts(key))
-                pipe.expire(keys.attempts(key), window_seconds, nx=True)
-                count, _ = await pipe.execute()
+        async with fail_closed(), self._redis.pipeline(transaction=True) as pipe:
+            pipe.incr(keys.attempts(key))
+            pipe.expire(keys.attempts(key), window_seconds, nx=True)
+            count, _ = await pipe.execute()
         return int(count)
 
     async def reset(self, key: str) -> None:

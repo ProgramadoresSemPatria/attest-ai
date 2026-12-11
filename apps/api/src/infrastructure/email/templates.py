@@ -27,6 +27,7 @@ def reset_code(code: str) -> tuple[str, str]:
 def account_exists() -> tuple[str, str]:
     body = (
         "<p>Alguém tentou criar uma conta no attest.ai com este e-mail, mas ele já tem uma. "
-        "Se foi você, entre, peça um novo código de confirmação ou redefina sua senha.</p>"
+        "Se foi você, entre com sua senha, com Google ou com GitHub, peça um novo código de confirmação "
+        "ou redefina sua senha.</p>"
     )
     return "Tentativa de cadastro - attest.ai", _layout("Você já tem uma conta", body)

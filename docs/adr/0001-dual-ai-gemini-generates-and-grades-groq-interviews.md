@@ -41,7 +41,7 @@ The obvious option, one provider for everything, forces a choice between structu
 
 Accepted by the team, with this change: the PoC must run with whichever provider has a key and quota, so the pair is no longer required.
 
-- A provider is on when its key and model id are set in configuration (`apps/api/src/config.py`; neither exists yet). A deployment runs with Gemini only, Groq only, or both.
+- A provider is on when its key and model id are set in configuration (`apps/api/src/config.py`). A deployment runs with Gemini only, Groq only, or both.
 - **One provider:** it generates the challenge, grades and runs the interview. There is no fallback.
 - **Both:** the split in the Decision above holds (Gemini generates and grades, Groq interviews), and each one is the other's fallback, now also for generation and grading.
 - **None:** the API refuses to boot in prod, like the other required settings.
@@ -58,3 +58,27 @@ Accepted by the team, with this change: the PoC must run with whichever provider
 - With one provider, it is a single point of failure for everything: an outage or a spent quota leaves the assessment pending and issues no certificate (fail closed, BR-006). Loud: the AI calls fail in the logs.
 - Groq only means Llama also generates the challenge and the grading as structured output, which this ADR first gave to Gemini for reliability. Check it against the schemas with the real model before the demo; invalid output is discarded and requested again, so it fails slow, not wrong.
 - Tests mock the AI port and must cover the three configurations: Gemini only, Groq only, both with the fallback.
+
+## Amendment (2026-12-09: circuit breaker and rate limit per provider)
+
+Retries alone make every call pay the whole cycle during an outage: up to three timed-out attempts on one provider, then three on the other, before the interview falls back. The candidate waits for nothing and the quota is spent on a provider that is down.
+
+- **A circuit breaker per provider** opens after a number of consecutive availability failures (timeout, 5xx, 429) and skips that provider at once while open. After a cool-down, a background probe makes one trial call per interval and closes the circuit on success; a failed trial keeps it open for another cool-down. The open state also expires after a longer safety limit, so a circuit never stays open forever if the probe stops running. Its state lives in Redis, so every API instance sees the same circuit, and only one instance runs the probe per interval (a lock in Redis). All numbers are set in configuration.
+- **A rate limit on the AI:** a cap of calls per assessment, and a per-minute budget per provider below its free tier. Going over counts as unavailable, like an open circuit.
+- **An output that fails its schema or the question check (BR-006) is not an availability failure** and never opens the circuit: it is requested again within the retries above.
+- **Both providers unavailable:** a new challenge is filled from a Blueprint instead of generated; until Blueprints exist, generation refuses (fail closed). The interview asks a prepared question at once (BR-006): the AI writes the prepared questions together with the challenge, in the same validated output, so each one is about that challenge's code and costs no extra call; a challenge filled from a Blueprint takes the Blueprint's. Grading waits and tries again later. Nothing passes or is certified meanwhile.
+- **Redis unavailable:** the circuit state cannot be read, so the provider counts as unavailable (fail closed): the interview uses a prepared question and grading waits.
+- One guard wraps the AI model port, so callers do not change. It checks the circuit, then reads the cap, then spends the budget and then the cap: a call refused by one limit never spends the other, and an assessment at its cap never takes the shared budget from other candidates. It reuses the attempt counter the auth limits already use (`apps/api/src/infrastructure/redis/attempt_counter.py`).
+
+### Rejected in this amendment
+
+- **A breaker in process memory.** No Redis call and simpler, but each instance learns about an outage on its own and forgets it on restart, so several instances keep paying the timeouts.
+- **Retries only, no breaker.** Nothing new to build, but every interview turn during an outage waits for every timeout before it falls back.
+- **A bank of generic prepared questions per track.** Simpler, with nothing to validate per challenge, but its questions cannot cite the candidate's code, so the interview loses its value exactly when the AI is down.
+- **Closing the circuit when the cool-down expires, with no probe.** No background job, but the first calls after the cool-down are real candidate calls used as trials, and after a long outage the failure count has expired too, so every instance pays the timeouts again until the threshold reopens it.
+
+### Consequences of the amendment
+
+- A short provider hiccup can open the circuit and send a few candidates prepared questions that a retry would have avoided; the cool-down bounds it, and the recorded question source shows it.
+- Redis becomes a dependency of every AI call; its outage degrades the interview to prepared questions instead of failing it.
+- The API runs a background job: with several instances only one probes per interval, and the probe's trial calls count toward the provider's per-minute budget.

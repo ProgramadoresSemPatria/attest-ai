@@ -1,0 +1,365 @@
+"""Groq behind the same guard as Gemini, the fallback between them and the three configurations (ADR 0001).
+
+The amendment of 2026-12-08 asks the tests to cover Gemini only, Groq only and both with the fallback. Fake
+endpoints stand in for both providers; the real models are never called.
+"""
+
+import json
+
+import httpx
+import pytest
+from fakeredis import FakeAsyncRedis, FakeServer
+
+from src.application.dto.challenge import SubmissionEvaluation
+from src.application.ports.ai import AiInvalidOutput, AiUnavailable, ModelsFor, TextModel
+from src.application.services import ai_output
+from src.application.services.ai_resilience import AiLimits, failures_key, guarded_in_order
+from src.domain.value_objects.track import Track
+from src.infrastructure.ai import gemini_evaluator
+from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
+from src.infrastructure.ai.gemini_client import GeminiTextModel
+from src.infrastructure.ai.gemini_evaluator import GeminiEvaluatorService
+from src.infrastructure.ai.groq_client import URL as GROQ_URL
+from src.infrastructure.ai.groq_client import GroqTextModel
+from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
+from src.infrastructure.redis.circuit_store import RedisCircuitStore
+from src.main import ai_providers, build_ai
+from tests.conftest import make_settings
+
+pytestmark = pytest.mark.anyio
+
+GEMINI_KEY = "test-gemini-key"
+GROQ_KEY = "test-groq-key"
+GROQ_MODEL = "test-llama"
+VALID = {"technical_score": 70, "reasoning_score": 60, "initial_question": "Why a LEFT JOIN?"}
+INVALID = {**VALID, "technical_score": 150}
+LIMITS = AiLimits(
+    failure_threshold=3,
+    cooldown_seconds=60,
+    max_open_seconds=900,
+    calls_per_minute=100,
+    calls_per_assessment=100,
+)
+BOTH = {"gemini": LIMITS, "groq": LIMITS}
+
+
+def groq_reply(output: dict[str, object] | None) -> httpx.Response:
+    content = None if output is None else json.dumps(output)
+    return httpx.Response(200, json={"choices": [{"message": {"role": "assistant", "content": content}}]})
+
+
+def gemini_reply(output: dict[str, object]) -> httpx.Response:
+    return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(output)}]}}]})
+
+
+class Provider:
+    """Fake endpoint: answers the queued responses in order and records every request."""
+
+    def __init__(self, *responses: httpx.Response | Exception) -> None:
+        self.responses = list(responses)
+        self.requests: list[httpx.Request] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(request)
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+@pytest.fixture(autouse=True)
+def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ai_output, "RETRY_DELAYS", (0.0, 0.0))
+
+
+@pytest.fixture
+def counter(redis_server: FakeServer) -> RedisAttemptCounter:
+    return RedisAttemptCounter(FakeAsyncRedis(server=redis_server, decode_responses=True))
+
+
+@pytest.fixture
+def circuit(redis_server: FakeServer) -> RedisCircuitStore:
+    return RedisCircuitStore(FakeAsyncRedis(server=redis_server, decode_responses=True))
+
+
+def groq(provider: Provider) -> GroqTextModel:
+    return GroqTextModel(
+        GROQ_KEY, GROQ_MODEL, json_output=True, temperature=0.3, transport=httpx.MockTransport(provider)
+    )
+
+
+def gemini(provider: Provider) -> GeminiTextModel:
+    return GeminiTextModel(
+        GEMINI_KEY,
+        "test-gemini",
+        response_schema=gemini_evaluator.RESPONSE_SCHEMA,
+        temperature=0.3,
+        transport=httpx.MockTransport(provider),
+    )
+
+
+def in_order(
+    models: dict[str, TextModel],
+    counter: RedisAttemptCounter,
+    circuit: RedisCircuitStore,
+    limits: dict[str, AiLimits] = BOTH,
+) -> ModelsFor:
+    return guarded_in_order(models, counter=counter, circuit=circuit, limits_by_provider=limits)
+
+
+async def evaluate(models_for: ModelsFor, assessment_id: str | None = None) -> SubmissionEvaluation:
+    return await GeminiEvaluatorService(models_for).evaluate_submission(
+        scenario="Orders per day",
+        solution_code="select 1",
+        paste_count=0,
+        tab_switches=0,
+        time_spent_seconds=10.0,
+        sandbox_success=True,
+        sandbox_error=None,
+        assessment_id=assessment_id,
+    )
+
+
+# --- Groq adapter --------------------------------------------------------------------------------------
+
+
+async def test_groq_request_carries_model_messages_and_json_mode_with_the_key_out_of_the_url() -> None:
+    provider = Provider(groq_reply(VALID))
+
+    assert await groq(provider).complete("the rules", "the candidate's code") == json.dumps(VALID)
+
+    request = provider.requests[0]
+    assert str(request.url) == GROQ_URL
+    assert GROQ_KEY not in str(request.url)
+    assert request.headers["authorization"] == f"Bearer {GROQ_KEY}"
+    body: dict[str, object] = json.loads(request.content)
+    assert body["model"] == GROQ_MODEL
+    assert body["messages"] == [
+        {"role": "system", "content": "the rules"},
+        {"role": "user", "content": "the candidate's code"},
+    ]
+    assert body["response_format"] == {"type": "json_object"}
+    assert body["temperature"] == 0.3
+
+
+async def test_groq_probe_model_asks_plain_text() -> None:
+    provider = Provider(groq_reply({"ok": True}))
+
+    await GroqTextModel(GROQ_KEY, GROQ_MODEL, transport=httpx.MockTransport(provider)).complete("s", "u")
+
+    body = json.loads(provider.requests[0].content)
+    assert "response_format" not in body
+    assert "temperature" not in body
+
+
+async def test_groq_null_or_empty_content_is_invalid_output_never_text() -> None:
+    for answer in (groq_reply(None), httpx.Response(200, json={"choices": [{"message": {"content": ""}}]})):
+        with pytest.raises(AiInvalidOutput):
+            await groq(Provider(answer)).complete("s", "u")
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [httpx.Response(500), httpx.Response(503), httpx.Response(429), httpx.ConnectTimeout("timed out")],
+    ids=["500", "503", "429", "timeout"],
+)
+async def test_adr0001_groq_availability_failures_open_its_circuit(
+    failure: httpx.Response | Exception, counter: RedisAttemptCounter, circuit: RedisCircuitStore
+) -> None:
+    provider = Provider(failure, failure, failure)
+
+    with pytest.raises(AiUnavailable):
+        await evaluate(in_order({"groq": groq(provider)}, counter, circuit))
+
+    assert len(provider.requests) == 3
+    assert await circuit.is_open("groq")
+    with pytest.raises(AiUnavailable):
+        await evaluate(in_order({"groq": groq(provider)}, counter, circuit))
+    assert len(provider.requests) == 3  # open: skipped, no request
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [httpx.Response(400), httpx.Response(422), groq_reply(None), groq_reply(INVALID)],
+    ids=["json-mode-failed-400", "422", "null-content", "schema-invalid"],
+)
+async def test_adr0001_groq_unusable_answer_is_retried_but_never_counted(
+    answer: httpx.Response, counter: RedisAttemptCounter, circuit: RedisCircuitStore
+) -> None:
+    provider = Provider(answer, answer, answer)
+
+    with pytest.raises(AiUnavailable):
+        await evaluate(in_order({"groq": groq(provider)}, counter, circuit))
+
+    assert len(provider.requests) == 3  # the first call plus at most 2 retries
+    assert await counter.count(failures_key("groq")) == 0
+    assert not await circuit.is_open("groq")
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 413])
+async def test_adr0001_groq_rejected_request_is_not_retried_or_counted(
+    status: int, counter: RedisAttemptCounter, circuit: RedisCircuitStore
+) -> None:
+    provider = Provider(httpx.Response(status))
+
+    with pytest.raises(AiUnavailable):
+        await evaluate(in_order({"groq": groq(provider)}, counter, circuit))
+
+    assert len(provider.requests) == 1
+    assert await counter.count(failures_key("groq")) == 0
+
+
+# --- The three configurations --------------------------------------------------------------------------
+
+
+def test_adr0001_a_provider_is_on_only_with_both_its_key_and_its_model() -> None:
+    assert list(ai_providers(make_settings())) == []
+    assert list(ai_providers(make_settings(groq_api_key=GROQ_KEY))) == []
+    assert list(ai_providers(make_settings(gemini_model="m", groq_model="m"))) == []
+
+
+@pytest.mark.parametrize(
+    ("overrides", "order"),
+    [
+        ({"gemini_api_key": GEMINI_KEY, "gemini_model": "m"}, ["gemini"]),
+        ({"groq_api_key": GROQ_KEY, "groq_model": "m"}, ["groq"]),
+        (
+            {"gemini_api_key": GEMINI_KEY, "gemini_model": "m", "groq_api_key": GROQ_KEY, "groq_model": "m"},
+            ["gemini", "groq"],
+        ),
+    ],
+    ids=["gemini-only", "groq-only", "both-gemini-first"],
+)
+def test_adr0001_configured_providers_in_generation_and_grading_order(
+    overrides: dict[str, object], order: list[str]
+) -> None:
+    assert list(ai_providers(make_settings(**overrides))) == order
+
+
+async def test_adr0001_groq_only_generates_the_challenge(
+    counter: RedisAttemptCounter, circuit: RedisCircuitStore
+) -> None:
+    provider = Provider(groq_reply({"seed": 1, "scenario": "Orders per day", "dataset": "id\n1"}))
+
+    generated = await GeminiChallengeService(
+        in_order({"groq": groq(provider)}, counter, circuit)
+    ).generate_challenge(Track.DATA_ENGINEER)
+
+    assert generated.scenario == "Orders per day"
+    assert len(provider.requests) == 1
+
+
+async def test_adr0001_both_gemini_down_falls_back_to_groq(
+    counter: RedisAttemptCounter, circuit: RedisCircuitStore
+) -> None:
+    down = Provider(httpx.Response(503), httpx.Response(503), httpx.Response(503))
+    up = Provider(groq_reply(VALID))
+
+    result = await evaluate(in_order({"gemini": gemini(down), "groq": groq(up)}, counter, circuit))
+
+    assert result.technical_score == 70
+    assert len(down.requests) == 3  # Gemini had its retries before the fallback
+    assert len(up.requests) == 1
+
+
+async def test_adr0001_both_open_gemini_circuit_goes_straight_to_groq(
+    counter: RedisAttemptCounter, circuit: RedisCircuitStore
+) -> None:
+    await circuit.open("gemini", cooldown_seconds=60, max_open_seconds=900)
+    skipped = Provider()
+    up = Provider(groq_reply(VALID))
+
+    result = await evaluate(in_order({"gemini": gemini(skipped), "groq": groq(up)}, counter, circuit))
+
+    assert result.technical_score == 70
+    assert skipped.requests == []
+
+
+async def test_adr0001_both_valid_gemini_answer_never_calls_groq(
+    counter: RedisAttemptCounter, circuit: RedisCircuitStore
+) -> None:
+    up = Provider(gemini_reply(VALID))
+    unused = Provider()
+
+    await evaluate(in_order({"gemini": gemini(up), "groq": groq(unused)}, counter, circuit))
+
+    assert unused.requests == []
+
+
+async def test_adr0001_both_down_refuses(counter: RedisAttemptCounter, circuit: RedisCircuitStore) -> None:
+    down = Provider(*(httpx.Response(503) for _ in range(3)))
+    also_down = Provider(*(httpx.Response(503) for _ in range(3)))
+
+    with pytest.raises(AiUnavailable):
+        await evaluate(in_order({"gemini": gemini(down), "groq": groq(also_down)}, counter, circuit))
+
+
+def test_adr0001_both_on_wires_the_services_and_the_probe() -> None:
+    settings = make_settings(
+        gemini_api_key=GEMINI_KEY,
+        gemini_model="m",
+        groq_api_key=GROQ_KEY,
+        groq_model="m",
+        redis_url="redis://127.0.0.1:1",
+    )
+    generator, evaluator, runner, _ = build_ai(settings)
+    assert generator is not None
+    assert evaluator is not None
+    assert runner is not None
+    assert runner.has_jobs
+
+
+def test_adr0001_no_provider_on_leaves_the_ai_routes_off() -> None:
+    assert build_ai(make_settings(redis_url="redis://127.0.0.1:1")) == (None, None, None, [])
+
+
+# --- Per-assessment cap ----------------------------------------------------------------------------------
+
+
+async def test_adr0001_challenge_generation_passes_the_assessment_id_to_the_guard() -> None:
+    seen: list[str | None] = []
+
+    class Answers:
+        async def complete(self, system: str, user: str) -> str:
+            return json.dumps({"seed": 1, "scenario": "s", "dataset": "d"})
+
+    def models_for(assessment_id: str | None) -> list[TextModel]:
+        seen.append(assessment_id)
+        return [Answers()]
+
+    await GeminiChallengeService(models_for).generate_challenge(Track.DATA_ENGINEER, assessment_id="a-1")
+
+    assert seen == ["a-1"]
+
+
+async def test_adr0001_the_assessment_id_reaches_the_guard_and_its_cap_counts_both_providers(
+    counter: RedisAttemptCounter, circuit: RedisCircuitStore
+) -> None:
+    capped = AiLimits(
+        failure_threshold=3,
+        cooldown_seconds=60,
+        max_open_seconds=900,
+        calls_per_minute=100,
+        calls_per_assessment=2,
+    )
+    gemini_down = Provider(httpx.Response(503), httpx.Response(503))
+    groq_up = Provider(groq_reply(VALID), groq_reply(VALID))
+    models_for = in_order(
+        {"gemini": gemini(gemini_down), "groq": groq(groq_up)},
+        counter,
+        circuit,
+        limits={"gemini": capped, "groq": capped},
+    )
+
+    # One call to Gemini (it fails) and one to Groq spend the assessment's two calls.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(ai_output, "RETRY_DELAYS", ())
+        await evaluate(models_for, assessment_id="a-1")
+        with pytest.raises(AiUnavailable):
+            await evaluate(models_for, assessment_id="a-1")
+        # Another assessment has its own cap.
+        assert (await evaluate(models_for, assessment_id="a-2")).technical_score == 70
+
+    # The refused call reached neither provider: one request each for a-1 and a-2.
+    assert len(gemini_down.requests) == 2
+    assert len(groq_up.requests) == 2

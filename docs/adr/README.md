@@ -38,4 +38,5 @@ When a decision is revisited, append `## Amendment (<what prompted it>)` at the 
 | [0004](0004-certificate-id-is-a-salted-sha-256-hash.md) | The certificate is identified by a salted SHA-256 hash of its record (amended: salt per certificate; signature or blockchain after the MVP, D-10; canonical record v1) |
 | [0005](0005-the-browser-talks-to-trpc-in-next-and-only-next.md) | The browser talks to tRPC in Next, and only Next calls FastAPI (amended: adopted with login, proxy and Redis cache; certificate verification answers `no-store`, kept out of the BFF cache until removal is designed) |
 | [0006](0006-accounts-in-postgresql-sessions-and-codes-in-redis.md) | Accounts in PostgreSQL, sessions and codes in Redis (amended: JWT access token, refresh token in Redis) |
+| [0007](0007-google-and-github-login-link-to-the-account-by-verified-e-mail.md) | Google and GitHub login link to the account by verified e-mail, stored as two columns |
 | [0010](0010-a-table-is-declared-only-in-the-change-whose-code-uses-it.md) | A table is declared only in the change whose code uses it |

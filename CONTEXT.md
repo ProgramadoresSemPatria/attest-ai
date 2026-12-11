@@ -15,8 +15,16 @@ The person who opens the verification page to check a certificate. Has no accoun
 _Avoid_: company, client.
 
 **Account**:
-The candidate's login: e-mail, password and a verified e-mail (BR-011). Code: `account`, table `accounts`.
+The candidate's login: a verified e-mail plus a password, a **Linked provider** or both (BR-011, BR-016). An account created through a provider has no password until the candidate sets one through password recovery (BR-013). Code: `account`, table `accounts`.
 _Avoid_: user, profile, login (as a noun).
+
+**Linked provider**:
+Google or GitHub, once the candidate's account there is tied to their **Account** (BR-016, ADR 0007). The account keeps only that provider's id for the person: Google's `sub` or GitHub's numeric user id. A link never moves to another account. Code: `IdentityProvider`, columns `google_sub` and `github_id`.
+_Avoid_: social account, identity, connection, OAuth account.
+
+**Provider login attempt**:
+The short-lived record of a Google or GitHub login between leaving for the provider and coming back: `state`, the PKCE verifier and the `nonce`, in a signed cookie (ADR 0007). Code: `OAuthAttempt`, cookie `attest_oauth`.
+_Avoid_: OAuth session, login session (that is the **Login session**).
 
 **Login session**:
 What keeps a candidate logged in after login: an **Access token** plus a **Refresh token**, both in HttpOnly cookies (BR-012, ADR 0006). It starts at login and keeps its start time through refreshes; a password reset ends every session that started before it (BR-013). Code: `session` in the auth layer only; route `GET /api/v1/auth/session`.
@@ -118,9 +126,14 @@ _Avoid_: gateway, middleware, backend (that is FastAPI).
 The Redis cache of FastAPI answers that are the same for every visitor, kept by the BFF (ADR 0005). Code: `getPublic`.
 _Avoid_: Next cache, CDN cache.
 
+**Circuit**:
+Per AI provider, open after repeated availability failures; while open the provider is skipped at once. After the cool-down, a background **Probe** makes a trial call and closes it on success (ADR 0001). Code: `CircuitStore`, `AiCircuitProbe`; Redis keys `ai_circuit_open`, `ai_circuit_cooldown`.
+_Avoid_: breaker (alone), health check, fuse.
+
 ## Relationships
 
 - A **Candidate** has one **Account**, which has many **Login sessions**.
+- An **Account** has at most one Google and one GitHub **Linked provider**; each provider account is linked to one **Account**.
 - An **Assessment** belongs to one **Candidate** and one **Track**, and has one **Challenge**.
 - An **Assessment** has many **Executions**, one **Submission**, one **Interview** with 2 to 3 **Questions**, one **Report** and at most one **Certificate**.
 - A **Certificate** is found by its **Certificate hash** on the **Verification page**.

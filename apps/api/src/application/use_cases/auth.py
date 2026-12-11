@@ -156,6 +156,10 @@ class AuthUseCases:
         await self._accounts.set_password(account.id, password_hash, account.email_verified_at or now, now)
         await self._attempts.reset(f"login_failures:{email}")
 
+    async def open_session(self, account: Account) -> SessionTokens:
+        """A new login for an account another flow already authenticated (provider login, BR-016)."""
+        return await self._open_session(account)
+
     async def _open_session(
         self, account: Account, started_at: datetime | None = None, family: str | None = None
     ) -> SessionTokens:

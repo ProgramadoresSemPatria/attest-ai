@@ -19,11 +19,10 @@ class RedisCodeStore:
 
     async def issue(self, purpose: CodePurpose, email: str, ttl_seconds: int) -> str:
         code = new_code()
-        async with fail_closed():
-            async with self._redis.pipeline(transaction=True) as pipe:
-                pipe.set(keys.code(purpose, email), self._digest(purpose, email, code), ex=ttl_seconds)
-                pipe.delete(keys.code_attempts(purpose, email))
-                await pipe.execute()
+        async with fail_closed(), self._redis.pipeline(transaction=True) as pipe:
+            pipe.set(keys.code(purpose, email), self._digest(purpose, email, code), ex=ttl_seconds)
+            pipe.delete(keys.code_attempts(purpose, email))
+            await pipe.execute()
         return code
 
     async def check(self, purpose: CodePurpose, email: str, code: str, max_attempts: int) -> CodeCheck:
@@ -34,7 +33,7 @@ class RedisCodeStore:
             if attempts >= max_attempts:
                 return CodeCheck.LOCKED
             stored = await self._redis.get(code_key)
-            if stored is not None and hmac.compare_digest(str(stored), self._digest(purpose, email, code)):
+            if stored is not None and hmac.compare_digest(str(stored), self._digest(purpose, email, code)):  # noqa: SIM102 (getdel consumes the code only once it matched)
                 if await self._redis.getdel(code_key) is not None:
                     await self._redis.delete(attempts_key)
                     return CodeCheck.OK

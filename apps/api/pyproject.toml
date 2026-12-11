@@ -32,16 +32,40 @@ line-length = 110
 target-version = "py314"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF"]
+# Beyond the base set: ANN (annotations; ANN401 refuses `Any`) and TID (the banned `typing.Any` below) cover
+# tests too, which mypy does not check. The rest catch real bugs at little noise: blind `except` (BLE), naive
+# datetimes (DTZ), print (T20), logging format (G, LOG), blanket ignores (PGH), pylint errors and warnings
+# (PLE, PLW, PLC), and the A, C4, FAST, ISC, PERF, PIE, PT, RET, SIM and TRY checks.
+select = [
+    "E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF",
+    "A", "ANN", "BLE", "C4", "DTZ", "FAST", "G", "ISC", "LOG", "PERF", "PGH", "PIE", "PLC", "PLE", "PLW", "PT",
+    "RET", "SIM", "T20", "TID", "TRY",
+]
+ignore = [
+    "TRY003",  # a message on a built-in exception (RuntimeError for config) is fine; API errors use ErrorCode
+    "TRY400",  # asks for logger.exception, whose traceback carries the messages AGENTS.md keeps out of logs
+]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S105", "S106"]  # assert and fake passwords are the test itself
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.Any".msg = "No explicit Any (AGENTS.md): use `object` and narrow it, a TypedDict, a model or a precise type"
+"typing_extensions.Any".msg = "No explicit Any (AGENTS.md): use `object` and narrow it, a TypedDict, a model or a precise type"
 
 [tool.ruff.lint.isort]
 known-first-party = ["src", "tests"]
 
 [tool.mypy]
 strict = true
+# Strict still allows a written `Any`, which switches checking off for that value: refused here. The implicit
+# `Any` some library APIs return (SQLAlchemy, redis, PyJWT) stays allowed: `disallow_any_expr` flags every
+# use of them.
+disallow_any_explicit = true
+disallow_any_decorated = true
+disallow_any_unimported = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool", "truthy-iterable"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]

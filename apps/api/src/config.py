@@ -23,6 +23,26 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr = SecretStr("")
     # The model id comes from config, not code: providers retire models (ADR 0001). Empty also refuses.
     gemini_model: str = ""
+    # Groq (ADR 0001), same rules: a provider is on only with both its key and its model id.
+    groq_api_key: SecretStr = SecretStr("")
+    groq_model: str = ""
+    # AI circuit breaker and rate limit, per provider (ADR 0001). The per-minute budgets must stay below
+    # each provider's free tier; the per-assessment cap counts both providers together.
+    ai_circuit_failure_threshold: int = 3
+    ai_circuit_cooldown_seconds: int = 60
+    # Safety limit: an open circuit closes after this even if the probe never runs. Above the cool-down.
+    ai_circuit_max_open_seconds: int = 900
+    ai_probe_interval_seconds: int = 30
+    ai_calls_per_assessment: int = 30
+    gemini_calls_per_minute: int = 8
+    groq_calls_per_minute: int = 25
+    # Login with Google and GitHub (BR-016, ADR 0007): each provider is on only with both of its keys.
+    google_client_id: str = ""
+    google_client_secret: SecretStr = SecretStr("")
+    github_client_id: str = ""
+    github_client_secret: SecretStr = SecretStr("")
+    # The web's public origin: the providers send the candidate back to it, through the BFF's /api/v1 proxy.
+    public_web_url: str = ""
 
     @property
     def is_prod(self) -> bool:
@@ -42,6 +62,22 @@ class Settings(BaseSettings):
         return "__Secure-attest_refresh" if self.cookie_secure else "attest_refresh"
 
     @property
+    def oauth_cookie(self) -> str:
+        # __Secure-, not __Host-: the cookie is scoped to the auth routes, and __Host- needs path "/".
+        return "__Secure-attest_oauth" if self.cookie_secure else "attest_oauth"
+
+    @property
+    def google_configured(self) -> bool:
+        return bool(self.google_client_id and self.google_client_secret.get_secret_value())
+
+    @property
+    def github_configured(self) -> bool:
+        return bool(self.github_client_id and self.github_client_secret.get_secret_value())
+
+    def provider_redirect_uri(self, provider: str) -> str:
+        return f"{self.public_web_url.rstrip('/')}/api/v1/auth/{provider}/callback"
+
+    @property
     def resend_configured(self) -> bool:
         return bool(self.resend_api_key.get_secret_value() and self.email_from)
 
@@ -53,6 +89,54 @@ class Settings(BaseSettings):
             raise ValueError("e-mail settings incomplete: EMAIL_FROM is missing (RESEND_API_KEY is set)")
         if self.email_from and not has_key:
             raise ValueError("e-mail settings incomplete: RESEND_API_KEY is missing (EMAIL_FROM is set)")
+        return self
+
+    @model_validator(mode="after")
+    def _ai_limits_are_positive(self) -> Self:
+        # Any environment: zero or a negative value would open every circuit or refuse every AI call.
+        below_one = [
+            name
+            for name, value in (
+                ("AI_CIRCUIT_FAILURE_THRESHOLD", self.ai_circuit_failure_threshold),
+                ("AI_CIRCUIT_COOLDOWN_SECONDS", self.ai_circuit_cooldown_seconds),
+                ("AI_CIRCUIT_MAX_OPEN_SECONDS", self.ai_circuit_max_open_seconds),
+                ("AI_PROBE_INTERVAL_SECONDS", self.ai_probe_interval_seconds),
+                ("AI_CALLS_PER_ASSESSMENT", self.ai_calls_per_assessment),
+                ("GEMINI_CALLS_PER_MINUTE", self.gemini_calls_per_minute),
+                ("GROQ_CALLS_PER_MINUTE", self.groq_calls_per_minute),
+            )
+            if value < 1
+        ]
+        if below_one:
+            raise ValueError(f"AI limits must be 1 or more: {', '.join(below_one)}")
+        return self
+
+    @model_validator(mode="after")
+    def _ai_max_open_outlasts_cooldown(self) -> Self:
+        # Any environment: a safety limit within the cool-down would close every circuit before its trial.
+        if self.ai_circuit_max_open_seconds <= self.ai_circuit_cooldown_seconds:
+            raise ValueError(
+                "AI limits inconsistent: AI_CIRCUIT_MAX_OPEN_SECONDS must be above "
+                "AI_CIRCUIT_COOLDOWN_SECONDS"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _providers_are_both_or_neither(self) -> Self:
+        # Any environment: one key without the other is a deploy mistake, not a provider that is off.
+        for name, client_id, secret in (
+            ("GOOGLE", self.google_client_id, self.google_client_secret),
+            ("GITHUB", self.github_client_id, self.github_client_secret),
+        ):
+            if bool(client_id) != bool(secret.get_secret_value()):
+                raise ValueError(
+                    f"{name} login settings incomplete: set both {name}_CLIENT_ID and {name}_CLIENT_SECRET, "
+                    "or neither"
+                )
+        if (self.google_configured or self.github_configured) and not self.public_web_url:
+            raise ValueError("PUBLIC_WEB_URL is missing (Google or GitHub login is on)")
+        if self.is_prod and self.public_web_url and not self.public_web_url.startswith("https://"):
+            raise ValueError("PUBLIC_WEB_URL must use https in prod")
         return self
 
     @model_validator(mode="after")

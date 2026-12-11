@@ -10,7 +10,6 @@ import dataclasses
 import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from typing import Any
 from uuid import UUID
 
 import pytest
@@ -79,7 +78,7 @@ async def _store(repository: SqlCertificateRepository, certificate: StoredCertif
     assert isinstance(await repository.add_once(certificate), CertificateStored)
 
 
-async def _tamper(sessions: async_sessionmaker[AsyncSession], **values: Any) -> None:
+async def _tamper(sessions: async_sessionmaker[AsyncSession], **values: object) -> None:
     """Change the stored row straight in the table: the repository has no update, on purpose."""
     async with sessions.begin() as session:
         await session.execute(update(CertificateRow).values(**values))
@@ -174,7 +173,7 @@ async def test_tampered_row_is_invalid(
     repository: SqlCertificateRepository,
     sessions: async_sessionmaker[AsyncSession],
     verification: CertificateVerification,
-    values: dict[str, Any],
+    values: dict[str, object],
 ) -> None:
     await _store(repository, V1)
     await _tamper(sessions, **values)
@@ -196,7 +195,7 @@ async def test_structurally_broken_row_is_invalid(
     repository: SqlCertificateRepository,
     sessions: async_sessionmaker[AsyncSession],
     verification: CertificateVerification,
-    values: dict[str, Any],
+    values: dict[str, object],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     await _store(repository, V1)

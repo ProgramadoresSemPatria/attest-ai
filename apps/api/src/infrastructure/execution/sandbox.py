@@ -1,12 +1,16 @@
+import csv
+import io
+import json
 import re
-from typing import Any
 
 import duckdb
+
+from src.application.dto.challenge import SqlExecution
 
 
 class SandboxService:
     @staticmethod
-    def execute_sql_challenge(dataset_payload: str, solution_code: str) -> dict[str, Any]:
+    def execute_sql_challenge(dataset_payload: str, solution_code: str) -> SqlExecution:
         forbidden_keywords = [
             "drop",
             "delete",
@@ -24,21 +28,19 @@ class SandboxService:
 
         for keyword in forbidden_keywords:
             if re.search(r"\b" + keyword + r"\b", code_lower):
-                return {
-                    "success": False,
-                    "error": (
+                return SqlExecution(
+                    success=False,
+                    error=(
                         f"Forbidden operation or keyword detected: '{keyword}'. "
                         "Only read-only analytical queries are allowed."
                     ),
-                    "result": None,
-                    "technical_score": 0.0,
-                }
+                    result=None,
+                    technical_score=0.0,
+                )
 
         conn = duckdb.connect(database=":memory:", read_only=False)
         try:
-            if dataset_payload.strip().startswith("{") or dataset_payload.strip().startswith("["):
-                import json
-
+            if dataset_payload.strip().startswith(("{", "[")):
                 try:
                     data = json.loads(dataset_payload)
                     if isinstance(data, dict):
@@ -47,13 +49,10 @@ class SandboxService:
                         "CREATE TABLE source_data AS SELECT * FROM read_json_auto(?)",
                         [dataset_payload],
                     )
-                except Exception:
+                except ValueError, duckdb.Error:
                     conn.execute("CREATE TABLE source_data (raw TEXT)")
                     conn.execute("INSERT INTO source_data VALUES (?)", [dataset_payload])
             else:
-                import csv
-                import io
-
                 f = io.StringIO(dataset_payload.strip())
                 reader = csv.reader(f)
                 rows = list(reader)
@@ -70,13 +69,13 @@ class SandboxService:
             result_df = cursor.fetchdf()
             records = result_df.to_dict(orient="records")
 
-            return {
-                "success": True,
-                "error": None,
-                "result": records,
-                "technical_score": 100.0 if len(records) > 0 else 50.0,
-            }
-        except Exception as e:
-            return {"success": False, "error": str(e), "result": None, "technical_score": 0.0}
+            return SqlExecution(
+                success=True,
+                error=None,
+                result=records,
+                technical_score=100.0 if len(records) > 0 else 50.0,
+            )
+        except duckdb.Error as e:
+            return SqlExecution(success=False, error=str(e), result=None, technical_score=0.0)
         finally:
             conn.close()
