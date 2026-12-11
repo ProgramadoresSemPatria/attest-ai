@@ -32,6 +32,9 @@ class AccountRow(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     email: Mapped[str] = mapped_column(String(320))
+    # The candidate's name, copied into a certificate at issue (ADR 0004); None until the candidate gives one.
+    # Same column as `feat/heberty/data-engineer-assessment-api`. No migration yet: none exists (AGENTS.md).
+    name: Mapped[str | None] = mapped_column(String(120))
     password_hash: Mapped[str | None] = mapped_column(String(100))
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

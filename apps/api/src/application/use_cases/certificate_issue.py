@@ -29,12 +29,14 @@ from src.application.services.certificate_issuance import (
     StoredCertificateUnusable,
 )
 from src.domain.entities.certificate import StoredCertificate
+from src.domain.exceptions.certificate import InvalidCertificateRecord, RecordRule
 from src.domain.policies.certificate_eligibility import (
     Eligible,
     NotEligible,
     NotEligibleReason,
     certificate_eligibility,
 )
+from src.domain.policies.certificate_record import check_candidate_name
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +65,16 @@ class CandidateNameMissing:
 
 
 @dataclass(frozen=True, slots=True)
+class CandidateNameNotCertifiable:
+    """The stored name breaks a certificate name rule (one saved before the rules applied): the rule only.
+
+    The candidate can fix it by saving their name again; nothing was issued.
+    """
+
+    rule: RecordRule
+
+
+@dataclass(frozen=True, slots=True)
 class CertificateIssueFailed:
     """The facts broke a record rule, or the stored certificate is unusable: nothing usable was issued.
 
@@ -78,6 +90,7 @@ type CertificateIssueResult = (
     | AssessmentNotFound
     | AssessmentNotEligible
     | CandidateNameMissing
+    | CandidateNameNotCertifiable
     | CertificateIssueFailed
 )
 
@@ -100,7 +113,7 @@ class IssueCertificate:
         ):
             return AssessmentNotFound()
 
-        refusal: AssessmentNotEligible | CandidateNameMissing | None = None
+        refusal: AssessmentNotEligible | CandidateNameMissing | CandidateNameNotCertifiable | None = None
 
         async def load_facts() -> IssuanceFacts | None:
             nonlocal refusal
@@ -117,6 +130,15 @@ class IssueCertificate:
             name = await self._names.get_name(account_id)
             if name is None:
                 refusal = CandidateNameMissing()
+                return None
+            # The same rules the seal applies, checked here so the candidate gets an answer they can act on.
+            broken: InvalidCertificateRecord | None = None
+            try:
+                check_candidate_name(name)
+            except InvalidCertificateRecord as error:
+                broken = error
+            if broken is not None:
+                refusal = CandidateNameNotCertifiable(broken.rule)
                 return None
             scores = eligibility.scores
             return IssuanceFacts(

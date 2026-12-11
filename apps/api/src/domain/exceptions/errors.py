@@ -22,6 +22,8 @@ class ErrorCode(StrEnum):
     PROVIDER_LOGIN_FAILED = "PROVIDER_LOGIN_FAILED"
     CERTIFICATE_NOT_ELIGIBLE = "CERTIFICATE_NOT_ELIGIBLE"
     CANDIDATE_NAME_REQUIRED = "CANDIDATE_NAME_REQUIRED"
+    INVALID_CANDIDATE_NAME = "INVALID_CANDIDATE_NAME"
+    CANDIDATE_NAME_NOT_CERTIFIABLE = "CANDIDATE_NAME_NOT_CERTIFIABLE"
 
 
 class ErrorInfo(NamedTuple):
@@ -71,6 +73,13 @@ ERROR_CATALOG: dict[ErrorCode, ErrorInfo] = {
     ),
     ErrorCode.CANDIDATE_NAME_REQUIRED: ErrorInfo(
         HTTPStatus.CONFLICT, "Add your name to your account before requesting the certificate."
+    ),
+    ErrorCode.INVALID_CANDIDATE_NAME: ErrorInfo(
+        HTTPStatus.UNPROCESSABLE_CONTENT,
+        "This name cannot appear on a certificate; check the rule and try again.",
+    ),
+    ErrorCode.CANDIDATE_NAME_NOT_CERTIFIABLE: ErrorInfo(
+        HTTPStatus.CONFLICT, "Your saved name cannot appear on a certificate. Save it again, then retry."
     ),
 }
 

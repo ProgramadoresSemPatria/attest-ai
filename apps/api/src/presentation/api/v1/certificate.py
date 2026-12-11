@@ -2,9 +2,10 @@
 
 `POST /certificate/generate` needs a login: it issues the logged-in account's certificate for one of its
 assessments, or returns the one already issued (201 when this call stored it, 200 after, the same hash).
-Another account's assessment and an unknown one answer the same 404. Not eligible yet answers 409
-`CERTIFICATE_NOT_ELIGIBLE` with the reason, no stored name 409 `CANDIDATE_NAME_REQUIRED`; with no assessment
-store wired it answers 503, never a certificate built from guesses.
+Another account's assessment and an unknown one answer the same 404. Each other refusal is a 409: not
+eligible yet `CERTIFICATE_NOT_ELIGIBLE` with the reason, no stored name `CANDIDATE_NAME_REQUIRED`, a stored
+name breaking a certificate name rule `CANDIDATE_NAME_NOT_CERTIFIABLE` with the rule (never the name). With
+no assessment store wired it answers 503, never a certificate built from guesses.
 
 `GET /certificate/{hash}` is public: no login, the recruiter has no account.
 
@@ -34,6 +35,7 @@ from src.application.use_cases.certificate_issue import (
     AssessmentNotEligible,
     AssessmentNotFound,
     CandidateNameMissing,
+    CandidateNameNotCertifiable,
     CertificateGranted,
     CertificateIssueFailed,
 )
@@ -93,6 +95,8 @@ async def issue_certificate(
             return _error(ErrorCode.CERTIFICATE_NOT_ELIGIBLE, reason=reason.value)
         case CandidateNameMissing():
             return _error(ErrorCode.CANDIDATE_NAME_REQUIRED)
+        case CandidateNameNotCertifiable(rule=rule):
+            return _error(ErrorCode.CANDIDATE_NAME_NOT_CERTIFIABLE, rule=rule.value)
         case CertificateIssueFailed():
             # Logged with the field and rule only; the answer says nothing about the record.
             return _error(ErrorCode.INTERNAL_ERROR)

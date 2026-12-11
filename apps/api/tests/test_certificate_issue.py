@@ -11,6 +11,7 @@ import logging
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -25,10 +26,11 @@ from src.application.use_cases.certificate_issue import (
     AssessmentNotEligible,
     AssessmentNotFound,
     CandidateNameMissing,
+    CandidateNameNotCertifiable,
     CertificateGranted,
-    CertificateIssueFailed,
     IssueCertificate,
 )
+from src.domain.exceptions.certificate import RecordRule
 from src.domain.policies.certificate_eligibility import (
     Eligible,
     FinalScores,
@@ -138,6 +140,13 @@ def test_policy_refuses_with_the_first_missing_fact(
     assert certificate_eligibility(
         status, interview_finished=interview_finished, final_scores=scores
     ) == NotEligible(reason)
+
+
+def test_policy_treats_a_status_it_does_not_know_as_unfinished() -> None:
+    """A later status (generating, submitted, interviewing, pending) must never read as finished or passed."""
+    unknown = cast(AssessmentStatus, "interviewing")
+    refused = certificate_eligibility(unknown, interview_finished=True, final_scores=SCORES)
+    assert refused == NotEligible(NotEligibleReason.NOT_FINISHED)
 
 
 def test_policy_never_decides_a_pass_from_scores() -> None:
@@ -278,8 +287,7 @@ async def test_a_name_breaking_a_record_rule_issues_nothing_and_is_not_logged(
     with caplog.at_level(logging.DEBUG):
         result = await use_case.issue(OWNER, assessment.assessment_id)
 
-    assert isinstance(result, CertificateIssueFailed)
-    assert result.field == "candidate_name"
+    assert result == CandidateNameNotCertifiable(RecordRule.CONTROL_CHARACTER)
     assert await _count(sessions) == 0
     assert "SENTINEL" not in caplog.text
 

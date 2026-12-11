@@ -21,10 +21,10 @@ class FinalScores:
 
 
 class NotEligibleReason(StrEnum):
-    """Why an assessment cannot be certified, in the order the policy checks."""
+    """Why an assessment cannot be certified."""
 
-    NOT_FINISHED = "not_finished"
     NOT_PASSED = "not_passed"
+    NOT_FINISHED = "not_finished"
     INTERVIEW_NOT_FINISHED = "interview_not_finished"
     REPORT_MISSING = "report_missing"
 
@@ -41,6 +41,8 @@ class NotEligible:
 
 type Eligibility = Eligible | NotEligible
 
+_FINISHED_WITHOUT_PASS = frozenset({AssessmentStatus.NOT_PASSED, AssessmentStatus.ABANDONED})
+
 
 def certificate_eligibility(
     status: AssessmentStatus, *, interview_finished: bool, final_scores: FinalScores | None
@@ -50,10 +52,11 @@ def certificate_eligibility(
     Each fact is required on its own: a passed status without a finished interview or without a report is
     refused too, so an inconsistent assessment fails closed.
     """
-    if status is AssessmentStatus.IN_PROGRESS:
-        return NotEligible(NotEligibleReason.NOT_FINISHED)
-    if status is not AssessmentStatus.PASSED:
+    if status in _FINISHED_WITHOUT_PASS:
         return NotEligible(NotEligibleReason.NOT_PASSED)
+    # Any other status, a future one included (generating, submitted, interviewing, pending), is unfinished.
+    if status is not AssessmentStatus.PASSED:
+        return NotEligible(NotEligibleReason.NOT_FINISHED)
     if interview_finished is not True:
         return NotEligible(NotEligibleReason.INTERVIEW_NOT_FINISHED)
     if final_scores is None:
