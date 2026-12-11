@@ -3,8 +3,9 @@ import random
 from pydantic import BaseModel, Field
 
 from src.application.dto.challenge import GeneratedChallenge
+from src.application.ports.ai import TextModel
+from src.application.services.ai_output import validated
 from src.domain.value_objects.track import Track
-from src.infrastructure.ai.gemini_client import GeminiClient
 
 
 class GeneratedChallengePayload(BaseModel):
@@ -26,23 +27,22 @@ RESPONSE_SCHEMA = {
     },
     "required": ["seed", "scenario", "dataset"],
 }
+TEMPERATURE = 0.7
+
+SYSTEM = (
+    "You write rigorous technical challenges. "
+    "Return a JSON object matching the requested schema with 'seed', 'scenario', and 'dataset'. "
+    "Return strictly JSON."
+)
 
 
 class GeminiChallengeService:
-    def __init__(self, client: GeminiClient) -> None:
-        self._client = client
+    def __init__(self, model: TextModel) -> None:
+        """`model` answers in `RESPONSE_SCHEMA`; main wraps it in the ADR 0001 guard."""
+        self._model = model
 
     async def generate_challenge(self, track: Track) -> GeneratedChallenge:
         seed = random.randint(10000, 99999)  # noqa: S311
-        prompt = (
-            f"Generate a rigorous technical challenge for the track: '{track.value}'. "
-            f"Use seed {seed}. "
-            "Return a JSON object matching the requested schema with 'seed', 'scenario', and 'dataset'."
-        )
-        checked = await self._client.generate(
-            f"<instructions>{prompt}</instructions>\nReturn strictly JSON.",
-            RESPONSE_SCHEMA,
-            temperature=0.7,
-            output=GeneratedChallengePayload,
-        )
+        prompt = f"Generate a rigorous technical challenge for the track: '{track.value}'. Use seed {seed}."
+        checked = await validated(self._model, SYSTEM, prompt, GeneratedChallengePayload)
         return GeneratedChallenge(seed=checked.seed, scenario=checked.scenario, dataset=checked.dataset)

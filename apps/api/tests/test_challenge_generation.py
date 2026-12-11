@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 
 from src.application.dto.challenge import GeneratedChallenge
+from src.application.ports.ai import AiUnavailable
 from src.domain.policies.assessment_limits import ASSESSMENTS_PER_IP_PER_HOUR
 from src.domain.value_objects.track import Track
 from tests.conftest import Outbox
@@ -30,6 +31,11 @@ class FakeGenerator:
 class BrokenGenerator:
     async def generate_challenge(self, track: Track) -> GeneratedChallenge:
         raise RuntimeError(SENTINEL)
+
+
+class UnavailableGenerator:
+    async def generate_challenge(self, track: Track) -> GeneratedChallenge:
+        raise AiUnavailable(SENTINEL)
 
 
 async def login(client: AsyncClient, outbox: Outbox) -> None:
@@ -108,6 +114,19 @@ async def test_generation_failure_hides_the_internal_detail(
 
     assert response.status_code == 500
     assert error_code(response) == "INTERNAL_ERROR"
+    assert SENTINEL not in response.text
+
+
+async def test_adr0001_no_valid_ai_answer_refuses_with_503_and_no_detail(
+    app: FastAPI, client: AsyncClient, outbox: Outbox
+) -> None:
+    app.state.challenge_generator = UnavailableGenerator()
+    await login(client, outbox)
+
+    response = await client.post(GENERATE, json={"track": "data_engineer"})
+
+    assert response.status_code == 503
+    assert error_code(response) == "SERVICE_UNAVAILABLE"
     assert SENTINEL not in response.text
 
 

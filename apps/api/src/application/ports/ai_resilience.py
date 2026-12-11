@@ -1,9 +1,9 @@
 from typing import Protocol
 
-from src.application.ports.ai import AiUnavailable
+from src.application.ports.ai import AiRefused
 
 
-class AiRateLimited(AiUnavailable):
+class AiRateLimited(AiRefused):
     """An AI call refused by a local limit (per-minute budget or per-assessment cap) before the provider.
 
     Callers treat it as unavailable (ADR 0001); the circuit never counts it.

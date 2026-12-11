@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
+from src.application.ports.ai import AiUnavailable
 from src.domain.exceptions.errors import ERROR_CATALOG, AppError, ErrorCode
 
 # Starlette/FastAPI raise HTTPException with bare statuses (404, 405, 401 from security helpers).
@@ -52,6 +53,13 @@ async def _app_error(request: Request, exc: Exception) -> JSONResponse:
     return with_request_headers(request.scope, error_response(exc.code))
 
 
+async def _ai_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, AiUnavailable):
+        raise exc
+    # Fail closed (ADR 0001): no provider gave a valid answer, so nothing is generated or graded now.
+    return with_request_headers(request.scope, error_response(ErrorCode.SERVICE_UNAVAILABLE))
+
+
 async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, RequestValidationError):
         raise exc
@@ -74,6 +82,7 @@ async def _http_error(request: Request, exc: Exception) -> JSONResponse:
 
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, _app_error)
+    app.add_exception_handler(AiUnavailable, _ai_unavailable)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     # Any other exception: `presentation.middleware.unhandled_errors`, which logs it sanitized. An `Exception`

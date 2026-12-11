@@ -1,7 +1,7 @@
 import logging
 from dataclasses import dataclass
 
-from src.application.ports.ai import AiUnavailable, TextModel
+from src.application.ports.ai import AiRefused, AiUnavailable, TextModel
 from src.application.ports.ai_resilience import AiRateLimited, CircuitStore
 from src.application.ports.auth import AttemptCounter
 from src.domain.exceptions.errors import AppError, ErrorCode
@@ -65,10 +65,12 @@ class GuardedModel:
             if not _store_down(err):
                 raise
             logger.warning("AI guard store unavailable before call: provider=%s", self._provider)
-            raise AiUnavailable(self._provider) from err
+            raise AiRefused(self._provider) from err
 
         try:
             text = await self._model.complete(system, user)
+        except AiRefused:
+            raise  # the provider rejected the request itself: not an availability failure
         except AiUnavailable:
             await self._record_failure()
             raise
@@ -87,7 +89,7 @@ class GuardedModel:
 
     async def _admit(self) -> None:
         if await self._circuit.is_open(self._provider):
-            raise AiUnavailable(self._provider)
+            raise AiRefused(self._provider)
         calls = await self._counter.increment(budget_key(self._provider), BUDGET_WINDOW_SECONDS)
         if calls > self._limits.calls_per_minute:
             raise AiRateLimited(self._provider)
