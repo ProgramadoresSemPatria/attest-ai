@@ -38,6 +38,15 @@ registerHooks({
       const url = withExtension(new URL(specifier, context.parentURL));
       if (url) return { url, shortCircuit: true };
     }
+    // `next/server` and other `next/*` entry points are CommonJS files with no `exports` map: bundlers and
+    // TypeScript find them without an extension, Node's ESM resolver does not.
+    if (specifier.startsWith("next/") && !specifier.endsWith(".js")) {
+      try {
+        return nextResolve(specifier, context);
+      } catch {
+        return nextResolve(`${specifier}.js`, context);
+      }
+    }
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
