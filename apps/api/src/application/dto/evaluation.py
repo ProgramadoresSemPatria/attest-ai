@@ -33,6 +33,8 @@ class TelemetryEvidence:
 class InterviewTurn:
     question: str
     answer: str
+    # The submitted-code snippet the accepted question cited (BR-006); None for turns stored without it.
+    cites: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
