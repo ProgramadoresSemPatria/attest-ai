@@ -256,7 +256,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Starting an assessment: one in progress per account, the waiting period after not passing, abandoning; enforced by a database constraint, not only by a read before the insert (BR-014, D-11)
 - [ ] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002)
 - [ ] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004)
-- [ ] Monaco Editor on the challenge screen
+- [x] Monaco Editor on the challenge screen, with the statement, the tables and a confirmed submission; the web serves sample data until the API serves a challenge by assessment id
+- [ ] Challenge timer and the mobile tabs (Enunciado, Tabelas, Editor) on the challenge screen
 - [ ] Per-IP limits on public routes (BR-010): the 20 assessments per IP per hour is enforced on `POST /challenge/generate`; the 30 executions per assessment comes with the isolated executor
 
 ### Step 3: Telemetry and interview

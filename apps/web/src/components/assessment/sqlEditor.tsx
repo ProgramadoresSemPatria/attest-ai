@@ -1,13 +1,32 @@
 "use client";
 
-import Editor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
+import type { OnMount } from "@monaco-editor/react";
+import dynamic from "next/dynamic";
 
 import { Skeleton } from "@/components/ui/skeleton";
 
+// Monaco is heavy and only works in the browser: load it on its own, after the page, never on the server.
+const Editor = dynamic(() => import("@monaco-editor/react"), {
+  ssr: false,
+  loading: () => <Skeleton className="size-full rounded-none" />,
+});
+
 const THEME = "attest-dark";
 
+// monaco-editor 0.58's own types do not resolve (its index imports a file the package does not ship), so the
+// object Monaco hands to these callbacks is typed here, with only the members they use.
+type MonacoApi = {
+  editor: {
+    defineTheme: (
+      name: string,
+      theme: { base: "vs-dark"; inherit: boolean; rules: []; colors: Record<string, string> },
+    ) => void;
+    remeasureFonts: () => void;
+  };
+};
+
 // The page's own colours (globals.css), so the editor reads as part of the page and not a box inside it.
-const defineTheme: BeforeMount = (monaco) => {
+function defineTheme(monaco: MonacoApi) {
   monaco.editor.defineTheme(THEME, {
     base: "vs-dark",
     inherit: true,
@@ -19,14 +38,14 @@ const defineTheme: BeforeMount = (monaco) => {
       "editorLineNumber.activeForeground": "#9aa3b2",
     },
   });
-};
+}
 
 // Monaco measures the font once, when it starts: switch to Plex Mono, then measure again once it has loaded.
-const applyMonoFont: OnMount = (editor, monaco) => {
+function applyMonoFont(editor: Parameters<OnMount>[0], monaco: MonacoApi) {
   const family = getComputedStyle(document.documentElement).getPropertyValue("--font-plex-mono").trim();
   if (family) editor.updateOptions({ fontFamily: family });
   void document.fonts.ready.then(() => monaco.editor.remeasureFonts());
-};
+}
 
 type SqlEditorProps = {
   value: string;
