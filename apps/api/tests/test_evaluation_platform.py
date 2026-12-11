@@ -14,7 +14,11 @@ from fakeredis import FakeAsyncRedis, FakeServer
 
 from src.application.ports.ai import AiRefused, AiUnavailable, ModelsFor, TextModel
 from src.application.services import ai_output
-from src.application.services.ai_operation import ai_operation, current_ai_operation
+from src.application.services.ai_operation import (
+    ai_operation,
+    current_ai_operation,
+    independent_ai_operation,
+)
 from src.application.services.ai_resilience import AiLimits, assessment_key, guarded_in_order
 from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
 from src.domain.value_objects.report_scores import ReportScores
@@ -23,6 +27,7 @@ from src.infrastructure.ai.gemini_client import GeminiTextModel
 from src.infrastructure.ai.groq_client import GroqTextModel
 from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
 from src.infrastructure.redis.circuit_store import RedisCircuitStore
+from src.presentation.api.ai_deadline import SYNC_AI_ROUTE_SECONDS, route_ai_operation
 from tests.evaluation_fakes import evidence
 
 pytestmark = pytest.mark.anyio
@@ -185,24 +190,79 @@ async def test_a_child_task_outliving_its_operation_stays_bound_by_it() -> None:
     assert operation.requests_made == 0
 
 
-async def test_a_child_task_after_close_spends_the_originating_budget() -> None:
-    endpoint = Endpoint(gemini_reply(VALID), gemini_reply(VALID))
+async def test_a_child_task_after_close_is_refused_every_request() -> None:
+    endpoint = Endpoint(gemini_reply(VALID))
     release = asyncio.Event()
     model = gemini(endpoint)
 
     async def child() -> None:
         await release.wait()
         await model.complete("system", "user")
-        await model.complete("system", "user")
 
-    with ai_operation(max_requests=1) as operation:
+    with ai_operation(max_requests=5) as operation:
         task = asyncio.create_task(child())
+    assert operation.closed
     release.set()
     with pytest.raises(AiRefused):
         await task
 
-    assert len(endpoint.requests) == 1
-    assert operation.requests_made == 1
+    # Closed is closed, budget and deadline left or not: nothing was sent or counted.
+    assert endpoint.requests == []
+    assert operation.requests_made == 0
+
+
+async def test_evaluation_in_a_child_after_close_ends_unavailable_with_nothing_sent() -> None:
+    endpoint = Endpoint(gemini_reply(VALID))
+    release = asyncio.Event()
+
+    async def child() -> ReportScores:
+        await release.wait()
+        return await evaluation(plain(gemini(endpoint))).grade("assessment-1", evidence())
+
+    with ai_operation(max_requests=5):
+        task = asyncio.create_task(child())
+    release.set()
+    with pytest.raises(AiUnavailable):
+        await task
+
+    assert endpoint.requests == []
+
+
+async def test_a_background_evaluation_opens_its_own_operation() -> None:
+    endpoint = Endpoint(gemini_reply(UNGROUNDED), gemini_reply(VALID))
+    release = asyncio.Event()
+
+    async def job() -> ReportScores:
+        await release.wait()
+        with independent_ai_operation(max_requests=2) as own:
+            scores = await evaluation(plain(gemini(endpoint))).grade("assessment-1", evidence())
+        assert own.requests_made == 2
+        return scores
+
+    with ai_operation(max_requests=1) as request:
+        task = asyncio.create_task(job())
+    release.set()
+
+    assert await task == ReportScores(technical_score=70, reasoning_score=70, independence_score=70)
+    assert request.requests_made == 0
+
+
+# --- One synchronous route's AI operation ----------------------------------------------------------------
+
+
+async def test_an_evaluation_step_joins_the_route_operation_and_its_limits() -> None:
+    endpoint = Endpoint(gemini_reply(UNGROUNDED), gemini_reply(UNGROUNDED), gemini_reply(VALID))
+
+    with route_ai_operation(max_requests=2) as operation:
+        assert operation.remaining_seconds() <= SYNC_AI_ROUTE_SECONDS
+        with pytest.raises(AiUnavailable):
+            await evaluation(plain(gemini(endpoint))).grade("assessment-1", evidence())
+
+    # Regeneration stopped at the route's budget (a third attempt would have been valid), not at a fresh
+    # operation opened by the evaluation step.
+    assert len(endpoint.requests) == 2
+    assert operation.requests_made == 2
+    assert operation.closed
 
 
 # --- Assessment id through the guard ---------------------------------------------------------------------
