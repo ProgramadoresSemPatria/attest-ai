@@ -318,3 +318,90 @@ async def test_provider_failure_produces_no_question() -> None:
     with pytest.raises(ProviderDown):
         await parse_structured(model, prompt.system, prompt.user, QuestionProposal)
     assert len(model.calls) == 1
+
+
+# --- Repeated questions -----------------------------------------------------------------------------------
+
+
+def asked_before(question: str, citation: str = ELSEWHERE) -> EvaluationEvidence:
+    turn = InterviewTurn(question=question, answer=ANSWER_ONE, citation=cited(citation))
+    return dataclasses.replace(evidence(), turns=(turn,))
+
+
+@pytest.mark.parametrize(
+    "again",
+    [
+        "Why ROW_NUMBER() and not RANK() on this line?",  # word for word
+        "why row_number() and NOT rank() on this line?",  # re-cased
+        "Why  ROW_NUMBER()\nand not RANK() on this line?",  # re-spaced
+    ],
+)
+async def test_a_question_asked_before_is_refused_and_requested_again(again: str) -> None:
+    with pytest.raises(EvaluationRejected) as refused:
+        await ask(draft(again), asked_before("Why ROW_NUMBER() and not RANK() on this line?", PASTED))
+
+    assert refused.value.rule is EvaluationRule.REPEATED_QUESTION
+    assert refused.value.rule.regenerable
+
+
+async def test_a_deeper_question_on_the_same_lines_is_not_a_repeat() -> None:
+    case = asked_before("Why ROW_NUMBER() and not RANK() on this line?", PASTED)
+
+    question = await ask(draft("What does ROW_NUMBER() return for two orders at one instant?"), case)
+
+    assert question is not None
+
+
+async def test_a_repeat_is_refused_whichever_earlier_turn_it_repeats() -> None:
+    case = with_turns(evidence(), PASTED, ELSEWHERE)
+    first = case.turns[0].question
+
+    with pytest.raises(EvaluationRejected) as refused:
+        await ask(draft(first.upper()), case)
+
+    assert refused.value.rule is EvaluationRule.REPEATED_QUESTION
+
+
+# --- Several pasted snippets ----------------------------------------------------------------------------
+
+
+def pasted(*snippets: str) -> EvaluationEvidence:
+    telemetry = TelemetryEvidence(
+        paste_count=len(snippets), pasted_snippets=snippets, tab_switches=0, time_spent_seconds=1
+    )
+    return dataclasses.replace(with_turns(evidence(), "SELECT customer_id"), telemetry=telemetry)
+
+
+@pytest.mark.parametrize("covered", [PASTED, ELSEWHERE])
+async def test_covering_any_one_of_several_pastes_is_enough(covered: str) -> None:
+    # BR-005: at least one question about one of the pasted snippets.
+    question = await ask(
+        draft("Why is this line written this way?", snippet=covered), pasted(PASTED, ELSEWHERE)
+    )
+
+    assert question is not None
+    assert question.covers_pasted_snippet
+
+
+async def test_with_several_pastes_a_question_on_none_of_them_is_refused() -> None:
+    with pytest.raises(EvaluationRejected) as refused:
+        await ask(draft("Why read from orders?", snippet="FROM orders"), pasted(PASTED, ELSEWHERE))
+
+    assert refused.value.rule is EvaluationRule.PASTED_SNIPPET_NOT_COVERED
+
+
+async def test_pastes_no_longer_in_the_code_are_ignored_beside_one_that_is() -> None:
+    case = pasted("SELECT * FROM refunds", ELSEWHERE, "DENSE_RANK()")
+
+    with pytest.raises(EvaluationRejected):
+        await ask(draft("Why read from orders?", snippet="FROM orders"), case)
+    assert await ask(draft("Why this filter?", snippet=ELSEWHERE), case) is not None
+
+
+async def test_one_covered_paste_among_several_releases_the_rule_for_later_questions() -> None:
+    telemetry = TelemetryEvidence(
+        paste_count=2, pasted_snippets=(PASTED, ELSEWHERE), tab_switches=0, time_spent_seconds=1
+    )
+    case = dataclasses.replace(with_turns(evidence(), ELSEWHERE), telemetry=telemetry)
+
+    assert await ask(draft("Why read from orders?", snippet="FROM orders"), case) is not None

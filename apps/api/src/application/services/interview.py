@@ -22,6 +22,7 @@ from src.application.services.evaluation_content import (
     answer_key_runs,
     base_server_facts,
     candidate_document,
+    normalize,
     require_no_leak,
 )
 from src.domain.exceptions.evaluation import EvaluationRejected, EvaluationRule
@@ -74,7 +75,8 @@ candidate has submitted a solution to the challenge in `server_facts`, on the tr
 
 Ask one question about a concrete decision in the submitted code, such as why one construct and not another \
 on a given line, or what happens on an edge case. Never a generic question about the track. If the last \
-answer was vague, you may go deeper into it. At most {MAX_QUESTION_CHARS} characters.
+answer was vague, you may go deeper into it with a new question; never repeat an earlier one. At most \
+{MAX_QUESTION_CHARS} characters.
 
 Cite the lines the question is about: `line_start` and `line_end` as numbered in \
 `candidate_content.submitted_code_lines`, and in `snippet` an exact piece of those lines, at least 3 \
@@ -119,6 +121,11 @@ def accept_question(
     if defect is not None:
         raise EvaluationRejected(f"interview.question.{defect.value}", _DEFECT_RULES[defect])
     require_no_leak("interview.question.text", draft.text, answer_key_runs(answer_key, evidence))
+    # A question asked again word for word (case, quotes and spacing aside) adds no evidence; going deeper on
+    # the same lines with a new question is allowed (BR-006).
+    asked = normalize(draft.text)
+    if any(normalize(turn.question) == asked for turn in evidence.turns):
+        raise EvaluationRejected("interview.question", EvaluationRule.REPEATED_QUESTION)
     covers = cites_any(citation, _paste_ranges(evidence))
     if _must_cover(evidence) and not covers:
         raise EvaluationRejected("interview.question", EvaluationRule.PASTED_SNIPPET_NOT_COVERED)

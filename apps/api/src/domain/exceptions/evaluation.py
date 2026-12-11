@@ -14,6 +14,7 @@ class EvaluationRule(StrEnum):
     MISSING_QUESTION = "missing_question"
     PASTED_SNIPPET_NOT_COVERED = "pasted_snippet_not_covered"
     INTERVIEW_OVER = "interview_over"
+    REPEATED_QUESTION = "repeated_question"
 
     @property
     def regenerable(self) -> bool:
