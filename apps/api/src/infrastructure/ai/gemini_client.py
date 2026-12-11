@@ -6,7 +6,7 @@ never in the URL, where proxies and request logs keep it.
 """
 
 import logging
-from typing import Any
+from collections.abc import Mapping
 
 import httpx
 
@@ -25,7 +25,7 @@ class GeminiTextModel:
         api_key: str,
         model: str,
         *,
-        response_schema: dict[str, Any] | None = None,
+        response_schema: Mapping[str, object] | None = None,
         temperature: float | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
@@ -35,7 +35,7 @@ class GeminiTextModel:
         self._api_key = api_key
         self._url = f"{BASE_URL}/{model}:generateContent"
         self._transport = transport
-        config: dict[str, Any] = {}
+        config: dict[str, object] = {}
         if response_schema is not None:
             config = {"responseMimeType": "application/json", "responseSchema": response_schema}
         if temperature is not None:
@@ -43,7 +43,7 @@ class GeminiTextModel:
         self._config = config
 
     async def complete(self, system: str, user: str) -> str:
-        payload: dict[str, Any] = {
+        payload: dict[str, object] = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": user}]}],
         }

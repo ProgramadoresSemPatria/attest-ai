@@ -293,11 +293,13 @@ def probe_for(
     )
 
 
-async def open_past_cooldown(redis: FakeAsyncRedis, circuit: RedisCircuitStore) -> None:
+async def open_past_cooldown(
+    redis: FakeAsyncRedis, circuit: RedisCircuitStore, provider: str = "gemini"
+) -> None:
     await circuit.open(
-        "gemini", cooldown_seconds=LIMITS.cooldown_seconds, max_open_seconds=LIMITS.max_open_seconds
+        provider, cooldown_seconds=LIMITS.cooldown_seconds, max_open_seconds=LIMITS.max_open_seconds
     )
-    await redis.delete(keys.ai_circuit_cooldown("gemini"))  # the cool-down is over
+    await redis.delete(keys.ai_circuit_cooldown(provider))  # the cool-down is over
 
 
 async def test_adr0001_probe_leaves_a_closed_circuit_alone(
@@ -355,6 +357,36 @@ async def test_adr0001_unexpected_trial_error_leaves_the_circuit_as_it_is(
     await probe_for(FakeModel(fail_with=lambda: ValueError("boom")), counter, circuit).run()
 
     assert await circuit.due_for_trial("gemini")
+
+
+async def test_adr0001_a_hanging_trial_does_not_starve_the_other_providers_trial(
+    redis: FakeAsyncRedis, counter: RedisAttemptCounter, circuit: RedisCircuitStore
+) -> None:
+    # A Gemini trial stalled past the job's interval must not keep a recovered Groq closed off: tried one
+    # after the other, every tick would end inside Gemini's call and Groq would wait for its safety limit.
+    class Hangs(FakeModel):
+        async def complete(self, system: str, user: str) -> str:
+            self.calls.append((system, user))
+            await asyncio.Event().wait()
+            return "ok"
+
+    groq = FakeModel()
+    await open_past_cooldown(redis, circuit, "gemini")
+    await open_past_cooldown(redis, circuit, "groq")
+    probe = AiCircuitProbe(
+        models={"gemini": Hangs(), "groq": groq},
+        circuit=circuit,
+        counter=counter,
+        limits_by_provider={"gemini": LIMITS, "groq": LIMITS},
+    )
+
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.2):  # the job runner's limit on one tick
+            await probe.run()
+
+    assert groq.calls == [(PROBE_SYSTEM, PROBE_USER)]
+    assert not await circuit.is_open("groq")
+    assert await circuit.is_open("gemini")
 
 
 async def test_adr0001_probe_skips_the_trial_when_the_budget_is_spent(

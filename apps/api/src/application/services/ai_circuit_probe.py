@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import Mapping
 
@@ -23,8 +24,8 @@ class AiCircuitProbe:
     """Decides when an open circuit closes: one trial call per provider whose cool-down is over (ADR 0001).
 
     It calls the models directly, not through the guard, which refuses every call while the circuit is
-    open; the trial still spends the provider's per-minute budget. When the store is down it stops and
-    leaves every circuit as it is (fail closed).
+    open; the trial still spends the provider's per-minute budget. The trials run side by side. When the
+    store is down a trial stops and leaves its circuit as it is (fail closed).
     """
 
     def __init__(
@@ -44,14 +45,19 @@ class AiCircuitProbe:
         self._limits = limits_by_provider
 
     async def run(self) -> None:
-        for provider, model in self._models.items():
-            try:
-                await self._probe(provider, model)
-            except AppError as err:
-                if err.code is not ErrorCode.SERVICE_UNAVAILABLE:
-                    raise
-                logger.warning("AI probe store unavailable, circuits unchanged: provider=%s", provider)
-                return
+        # Side by side, not one after the other: a trial that hangs past the job's time limit would end
+        # every tick and leave the next provider's circuit open, even after it recovered.
+        async with asyncio.TaskGroup() as trials:
+            for provider, model in self._models.items():
+                trials.create_task(self._trial(provider, model))
+
+    async def _trial(self, provider: str, model: TextModel) -> None:
+        try:
+            await self._probe(provider, model)
+        except AppError as err:
+            if err.code is not ErrorCode.SERVICE_UNAVAILABLE:
+                raise
+            logger.warning("AI probe store unavailable, circuit unchanged: provider=%s", provider)
 
     async def _probe(self, provider: str, model: TextModel) -> None:
         if not await self._circuit.due_for_trial(provider):

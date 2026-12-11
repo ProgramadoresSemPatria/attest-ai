@@ -11,8 +11,9 @@ from src.domain.exceptions.errors import AppError, ErrorCode
 ASSESSMENT_WINDOW_SECONDS = 24 * 60 * 60
 # Seconds of the per-provider budget window: the budget is a number of calls per minute.
 BUDGET_WINDOW_SECONDS = 60
-# The failure count lives this many cool-downs, so it outlives the open circuit and the first failure
-# after the cool-down reopens the circuit at once.
+# The failure count lives this many cool-downs from the first failure. A success, or the probe closing the
+# circuit, resets it sooner. It does not outlive the safety limit: a circuit closed by that limit, never
+# by the probe, starts again from zero and reopens only at the threshold.
 FAILURE_WINDOW_COOLDOWNS = 3
 
 logger = logging.getLogger(__name__)
