@@ -6,6 +6,7 @@
 // and output never hold an e-mail or the password.
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { RESULTS_COPY as COPY } from "@/constants/assessmentResults";
 
@@ -24,6 +25,18 @@ interface Fixture {
   ownerAssessment: string;
   /** The other account's own assessment, its interview still open. */
   otherAssessment: string;
+}
+
+// React's props are on the form once it hydrated: a click then runs its handler, not a native submit.
+const HYDRATED_FORM = `Object.keys(document.querySelector("form") ?? {}).some((key) => key.startsWith("__reactProps"))`;
+
+/** Waits for a condition the test itself tracks (CDP events), with the same 20 s bound as the page waits. */
+async function until(condition: () => boolean, what: string) {
+  const deadline = Date.now() + 20_000;
+  while (!condition()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await sleep(20);
+  }
 }
 
 const raw = process.env.ATTEST_E2E_RESULTS;
@@ -64,9 +77,12 @@ describe("results page, browser to database", { skip: fixture ? false : "ATTEST_
   async function login(page: Page, email: string) {
     await page.visit(`${f.web}/login`);
     // Hydrated: React's props are on the form, so the click runs its handler instead of a native submit.
+    await page.waitUntil(HYDRATED_FORM, "the hydrated login form");
+    // The session check the page sends on mount must have answered first: a check sent before the login and
+    // answered after it overwrites the new session with "no session" (the known race tested below).
     await page.waitUntil(
-      `Object.keys(document.querySelector("form") ?? {}).some((key) => key.startsWith("__reactProps"))`,
-      "the hydrated login form",
+      `performance.getEntriesByType("resource").some((entry) => entry.name.includes("auth.getSession"))`,
+      "the login page's own session check",
     );
     await typeInto(page, "#login-email", email);
     await typeInto(page, "#login-password", f.password);
@@ -121,6 +137,44 @@ describe("results page, browser to database", { skip: fixture ? false : "ATTEST_
   after(async () => {
     for (const chrome of browsers) await chrome.close();
   });
+
+  // Known application race (useLogin writes the session without cancelling the check in flight): it sends
+  // a logged-in person back to /login although both cookies are set. Reproduced deterministically by holding
+  // the check's answer until the login has answered. `todo` keeps it visible on every run without failing the
+  // suite; it passes once the session write cancels the check first.
+  it(
+    "keeps a login when the page's earlier session check answers after it",
+    { todo: "useLogin must cancel the session check in flight before writing the session" },
+    async () => {
+      const chrome = await Chrome.launch(f.chrome);
+      browsers.push(chrome);
+      const page = await chrome.newPage();
+      let held: string | null = null;
+      let loginAnswered = false;
+      chrome.on("Fetch.requestPaused", (params) => {
+        const requestId = params.requestId as string;
+        if (held === null) held = requestId; // the check sent on mount, before any cookie
+        else void page.send("Fetch.continueRequest", { requestId });
+      });
+      chrome.on("Network.responseReceived", (params) => {
+        if ((params.response as { url: string }).url.includes("auth.login")) loginAnswered = true;
+      });
+      await page.send("Fetch.enable", { patterns: [{ urlPattern: "*auth.getSession*", requestStage: "Response" }] });
+      await page.visit(`${f.web}/login`);
+      await page.waitUntil(HYDRATED_FORM, "the hydrated login form");
+      await until(() => held !== null, "the session check sent on mount");
+      await typeInto(page, "#login-email", f.accounts.owner);
+      await typeInto(page, "#login-password", f.password);
+      await page.evaluate(`document.querySelector("form button[type=submit]").click()`);
+      await until(() => loginAnswered, "the login's answer");
+      await page.waitUntil(`location.pathname === "/"`, "home after logging in");
+      await page.send("Fetch.continueRequest", { requestId: held });
+      // The stale "no session" now lands. Logged in, the page must stay home.
+      await page.waitUntil(`document.body.innerText.includes("Painel")`, "the home page");
+      await sleep(1_000);
+      assert.equal(await page.evaluate<string>(`location.pathname`), "/");
+    },
+  );
 
   it("logs both accounts in through the real login form", async () => {
     await login(owner, f.accounts.owner);

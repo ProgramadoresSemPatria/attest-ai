@@ -1,7 +1,10 @@
 // A minimal headless Chrome driver over the DevTools Protocol, for the opt-in end-to-end tests: no
 // Playwright or Puppeteer dependency, only Node's built-in WebSocket. Each browser gets a fresh profile in a
-// temporary directory, removed on close.
+// temporary directory, removed once Chrome has exited (Chrome writes to it while shutting down, so a removal
+// before the exit leaves the folder behind). A run that ends without closing its browsers (a crash, a kill
+// by the driving pytest) still removes the profiles it created, and only those.
 import { type ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +19,16 @@ export interface DocumentResponse {
 }
 
 const STEP_TIMEOUT_MS = 20_000;
+const EXIT_TIMEOUT_MS = 10_000;
+
+/** Browsers this process launched and has not closed: cleaned up synchronously if the process exits. */
+const open = new Set<{ process: ChildProcess; profile: string }>();
+process.once("exit", () => {
+  for (const { process: child, profile } of open) {
+    child.kill("SIGKILL");
+    rmSync(profile, { recursive: true, force: true });
+  }
+});
 
 export class Chrome {
   private nextId = 1;
@@ -26,6 +39,7 @@ export class Chrome {
     private readonly process: ChildProcess,
     private readonly profile: string,
     private readonly socket: WebSocket,
+    private readonly entry: { process: ChildProcess; profile: string },
   ) {
     socket.addEventListener("message", (event) => this.receive(JSON.parse(String(event.data)) as Message));
   }
@@ -48,6 +62,8 @@ export class Chrome {
       ],
       { stdio: "ignore" },
     );
+    const entry = { process: child, profile };
+    open.add(entry);
     const endpoint = await waitFor(() => {
       try {
         const [port, path] = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n");
@@ -61,7 +77,7 @@ export class Chrome {
       socket.addEventListener("open", resolve, { once: true });
       socket.addEventListener("error", () => reject(new Error("could not connect to Chrome")), { once: true });
     });
-    return new Chrome(child, profile, socket);
+    return new Chrome(child, profile, socket, entry);
   }
 
   async newPage(): Promise<Page> {
@@ -79,8 +95,21 @@ export class Chrome {
       // Already gone.
     }
     this.socket.close();
-    if (this.process.exitCode === null) this.process.kill();
+    await this.exited();
     rmSync(this.profile, { recursive: true, force: true, maxRetries: 5 });
+    open.delete(this.entry);
+  }
+
+  /** Waits for Chrome to exit after Browser.close; kills it if it has not within EXIT_TIMEOUT_MS. */
+  private async exited(): Promise<void> {
+    if (this.process.exitCode !== null || this.process.signalCode !== null) return;
+    const exit = once(this.process, "exit");
+    const timer = setTimeout(() => this.process.kill("SIGKILL"), EXIT_TIMEOUT_MS);
+    try {
+      await exit;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   send(method: string, params: Record<string, unknown> = {}, sessionId?: string): Promise<unknown> {

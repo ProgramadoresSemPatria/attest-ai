@@ -21,9 +21,11 @@ and never printed; the logs and the node output are checked for e-mails, the pas
 """
 
 import os
+import re
 import secrets
 import shutil
 import uuid
+import warnings
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -218,6 +220,11 @@ async def test_results_page_from_browser_to_database(tmp_path: Path, monkeypatch
                 output = run_node_test(
                     WEB_TEST, {"ATTEST_E2E_RESULTS": as_json(fixture)}, expected_passes=NODE_TESTS
                 )
+                # The known login race runs as one `todo` test: reported on every run, never failing it.
+                assert re.search(r"^# todo 1$", output, re.MULTILINE), output
+                for line in output.splitlines():
+                    if "# TODO" in line:
+                        warnings.warn(line.strip(), stacklevel=1)
                 logs = {
                     "API log": log.read_text(),
                     "unwired API log": unwired_log.read_text(),
