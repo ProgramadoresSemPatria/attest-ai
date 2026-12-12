@@ -46,18 +46,18 @@ class FakeGenerator:
     def __init__(self) -> None:
         self.tracks: list[Track] = []
 
-    async def generate_challenge(self, track: Track) -> GeneratedChallenge:
+    async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
         self.tracks.append(track)
         return GeneratedChallenge(track=track, seed=12345, scenario="Orders per day", parts=(PART, PART))
 
 
 class BrokenGenerator:
-    async def generate_challenge(self, track: Track) -> GeneratedChallenge:
+    async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
         raise RuntimeError(SENTINEL)
 
 
 class UnavailableGenerator:
-    async def generate_challenge(self, track: Track) -> GeneratedChallenge:
+    async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
         raise AiUnavailable(SENTINEL)
 
 
@@ -99,18 +99,20 @@ async def test_generate_returns_the_challenge(app: FastAPI, client: AsyncClient,
 async def test_br010_21st_assessment_from_one_ip_in_an_hour_is_refused(
     app: FastAPI, client: AsyncClient, outbox: Outbox
 ) -> None:
+    # Failed generations: each counts toward the limit (BR-010) and leaves no assessment in progress.
+    app.state.challenge_generator = UnavailableGenerator()
+    await login(client, outbox)
+    for _ in range(ASSESSMENTS_PER_IP_PER_HOUR):
+        assert (await client.post(GENERATE, json={"track": "data_engineer"})).status_code == 503
     generator = FakeGenerator()
     app.state.challenge_generator = generator
-    await login(client, outbox)
 
-    for _ in range(ASSESSMENTS_PER_IP_PER_HOUR):
-        assert (await client.post(GENERATE, json={"track": "data_engineer"})).status_code == 201
     response = await client.post(GENERATE, json={"track": "data_engineer"})
 
     assert ASSESSMENTS_PER_IP_PER_HOUR == 20
     assert response.status_code == 429
     assert error_code(response) == "TOO_MANY_ATTEMPTS"
-    assert len(generator.tracks) == ASSESSMENTS_PER_IP_PER_HOUR
+    assert generator.tracks == []
 
 
 async def test_br010_limit_check_failing_refuses(
@@ -153,9 +155,7 @@ async def test_adr0001_no_valid_ai_answer_refuses_with_503_and_no_detail(
     assert SENTINEL not in response.text
 
 
-async def test_submit_route_is_off_until_the_isolated_executor_exists(
-    client: AsyncClient, outbox: Outbox
-) -> None:
+async def test_submit_route_is_off_until_it_is_built(client: AsyncClient, outbox: Outbox) -> None:
     # ADR 0002: candidate SQL never runs in the API process; the route returns with the executor.
     await login(client, outbox)
     response = await client.post(

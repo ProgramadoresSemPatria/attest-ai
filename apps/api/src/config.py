@@ -42,6 +42,10 @@ class Settings(BaseSettings):
     execution_memory_mb: int = Field(default=256, gt=0)
     execution_max_rows: int = Field(default=1000, gt=0)
     execution_max_concurrent: int = Field(default=2, gt=0)
+    # Assessment: minutes to solve the challenge (BR-017), and days before the same track opens again
+    # (BR-014; 0 opens it at once, for the demo).
+    challenge_minutes: int = Field(default=60, gt=0)
+    assessment_wait_days: int = Field(default=30, ge=0)
     # Login with Google and GitHub (BR-016, ADR 0007): each provider is on only with both of its keys.
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")

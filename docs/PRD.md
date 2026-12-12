@@ -27,6 +27,7 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 - **Why:** product decision: each certificate attests one competence, and scores from different tracks are not comparable.
 - **Acceptance criteria:**
   - Picking "Data Engineer" yields a SQL challenge and a certificate that says "Data Engineer".
+  - Starting a track whose code cannot run yet (AI Engineer and Full Stack Engineer, until D-01) is refused before any AI call, and no assessment is created.
   - A request with a track outside the 3 is refused with a validation error.
   - A request to change the track of a started assessment is refused; for another track the candidate starts a new assessment, under the rules of BR-014.
 
@@ -156,17 +157,20 @@ New ids continue from the highest one; a removed requirement keeps its id retire
   - An account created through Google with no password asks for a reset, sets a password and then logs in with it.
   - The 6th reset request for the same e-mail within an hour is refused with status 429.
 
-### BR-014: One assessment in progress per account, and a wait after not passing
+### BR-014: One assessment in progress per account, and a wait before repeating a track
 
-- **Rule:** an account has at most one assessment in progress, on any track. An assessment is finished when it passed, did not pass or was abandoned. Once it is finished the candidate can start an assessment on any available track, with one exception: after an assessment that did not pass (abandoned included), a new assessment on that same track opens only N days after it ended; other tracks open at once. N is set in configuration, and its value is D-11. The candidate can abandon an assessment in progress, including one left pending by an AI failure; it ends as not passed and issues no certificate.
-- **Why:** one assessment at a time bounds the AI cost and the limits per candidate and stops a candidate from opening several challenges to keep the easiest. The wait stops a candidate from regenerating the same track until a challenge happens to suit them, and leaves time to study the feedback (BR-015). Abandoning keeps an AI outage from locking an account.
+- **Rule:** an account has at most one assessment in progress, on any track. An assessment is finished when it passed, did not pass or was abandoned. Once it is finished the candidate can start an assessment on any other available track at once. A new assessment on the same track opens 30 days after the last one ended, whatever its outcome: after not passing (abandoned included) to try again, after passing only to improve the score. The wait is set in configuration; 0 opens the track at once. The candidate can abandon an assessment in progress, including one left pending by an AI failure; it ends as not passed and issues no certificate. An assessment whose challenge could not be generated never existed for these rules: it is not in progress and starts no wait.
+- **Why:** one assessment at a time bounds the AI cost and the limits per candidate and stops a candidate from opening several challenges to keep the easiest. The wait stops a candidate from regenerating the same track until a challenge happens to suit them, and leaves time to study the feedback (BR-015). Abandoning keeps an AI outage from locking an account, and discarding a failed generation keeps the candidate from paying for it.
 - **Acceptance criteria:**
   - With an assessment in progress, starting another one, on any track, is refused, and the refusal names the assessment in progress.
   - Two start requests sent at the same moment create one assessment.
-  - After passing an assessment, starting one on another available track is allowed at once.
-  - With N set to 7, after not passing Data Engineer: a new Data Engineer assessment on day 6 is refused with the date it opens, on day 7 it is allowed, and another available track is allowed at once.
+  - After an assessment on one track ends, passed or not, starting one on another available track is allowed at once.
+  - After an assessment on Data Engineer ends, whatever its outcome, a new Data Engineer assessment on day 29 is refused with the date it opens, and on day 30 it is allowed.
+  - With the wait set to 0, the same track opens at once.
   - Abandoning counts as not passing: the same wait applies and no certificate is issued.
-  - Abandoning another account's assessment answers "not found" (404).
+  - When generation fails, the candidate can start again at once; the failed start still counts toward the per-IP limit (BR-010).
+  - A start refused by this rule does not count toward the per-IP limit.
+  - Opening or abandoning another account's assessment answers "not found" (404), the same as an unknown one.
 
 ### BR-015: Feedback without the answer key
 
@@ -194,6 +198,16 @@ New ids continue from the highest one; a removed requirement keeps its id retire
   - A return from the provider without the matching attempt from the same browser, or after 10 minutes, is refused and opens no session.
   - Without a provider's credentials the service starts, that provider's login is refused with 404 and its button is hidden; e-mail and password login works.
 
+### BR-017: Challenge time
+
+- **Rule:** the candidate has 60 minutes to work on the challenge, counted by the server from when the challenge is ready and shown; the time spent generating it does not count, and closing or reloading the page does not pause it. A submission is accepted up to 30 seconds after the end. When the time ends without a submission, the assessment ends as not passed, on the minute the time ended. The time is set in configuration. The interview is outside it.
+- **Why:** without a limit the test can be answered at leisure with help, and scores of different candidates are not comparable. The clock is the server's because one in the browser can be stopped. The 30 seconds cover a slow connection.
+- **Acceptance criteria:**
+  - Reloading the page shows the same end time from the server, not a new 60 minutes.
+  - The time spent generating the challenge does not count toward the 60 minutes.
+  - 30 seconds after the end the assessment is still in progress; one second later it has ended as not passed, without any scheduled job.
+  - An assessment whose time ended does not block a new one on another track, and the BR-014 wait counts from the end of its time.
+
 ## Release plan
 
 Steps in order. A step starts only when the steps it depends on are `done`.
@@ -202,7 +216,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 |---|---|---|---|
 | 1 | Skeleton: Next.js web and layered FastAPI API with `GET /health` | - | in progress |
 | 1b | Candidate accounts: sign-up with e-mail code, login, logout, password recovery, login with Google or GitHub | BR-011, BR-012, BR-013, BR-016 | in progress |
-| 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014 | in progress (needs D-11) |
+| 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014, BR-017 | in progress |
 | 3 | Telemetry and Socratic interview | BR-005, BR-006 | todo (needs D-09) |
 | 4 | Report, Independence Score and feedback | BR-007, BR-015 | todo (needs D-03) |
 | 5 | Certificate, QR Code and verification page | BR-008, BR-009 | todo |
@@ -259,15 +273,15 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 
 - [ ] Decide D-05 (the 6th route)
 - [ ] Track picker and candidate name screen (BR-001)
-- [ ] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server; one call writes every part (BR-002)
-- [ ] Starting an assessment: one in progress per account, the waiting period after not passing, abandoning; enforced by a database constraint, not only by a read before the insert (BR-014, D-11)
+- [x] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server; one call writes every part; the whole challenge is stored in the assessment (BR-002). Never run against the real model
+- [x] Assessment lifecycle in the API: start, open and abandon; one in progress per account enforced by a database constraint, not only by a read before the insert; the wait before repeating a track (BR-014); the challenge time, ended on the next read (BR-017). No screen uses it yet
 - [x] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002). No route uses it yet
 - [x] Tests of an SQL part: the expected solution and the candidate's query run on the visible and the hidden data and are compared on the server; the generated challenge says whether row order matters (BR-004)
 - [ ] Check every generated part before it is shown: the expected solution runs and the starter code fails
 - [ ] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004)
 - [x] Monaco Editor on the challenge screen, with the statement, the tables and a confirmed submission; the web serves sample data until the API serves a challenge by assessment id
 - [ ] Challenge timer and the mobile tabs (Enunciado, Tabelas, Editor) on the challenge screen
-- [ ] Per-IP limits on public routes (BR-010): the 20 assessments per IP per hour is enforced on `POST /challenge/generate`; the 30 executions per assessment comes with `POST /challenge/submit`, which needs the stored assessment
+- [ ] Per-IP limits on public routes (BR-010): the 20 assessments per IP per hour is enforced on `POST /challenge/generate`; the 30 executions per assessment comes with `POST /challenge/submit`, which counts by the stored assessment
 
 ### Step 3: Telemetry and interview
 
@@ -275,9 +289,9 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Editor telemetry: pastes with the pasted snippet, tab switches and time (BR-005)
 - [ ] AI clients for Gemini and Groq, each on when its key and model id are set; fallback to the other when both are on; timeout and retries (ADR 0001)
 - [x] AI resilience core (ADR 0001): circuit breaker per provider with its state in Redis, a background probe under a Redis lock that closes it, a per-minute budget per provider and a call cap per assessment shared by both providers; only an availability failure counts toward the circuit, and Redis down counts the provider as unavailable. Built and tested on its own, then wired to Gemini by the task below
-- [x] Wrap the Gemini adapter with the AI guard and start the probe with it: the adapter returns text and raises unavailable only on timeout, 5xx, 429 or a network error; a rejected request (another 4xx) and an answer without text are neither retried as availability failures nor counted; schema validation and its retries sit above the guard, call it once per attempt and stop at once on an open circuit or a spent budget; challenge generation answers 503 without Redis. Tested with a fake Gemini endpoint and fakeredis, never against the real model. The per-assessment cap is not applied yet: no assessment id exists to count by (ADR 0001)
+- [x] Wrap the Gemini adapter with the AI guard and start the probe with it: the adapter returns text and raises unavailable only on timeout, 5xx, 429 or a network error; a rejected request (another 4xx) and an answer without text are neither retried as availability failures nor counted; schema validation and its retries sit above the guard, call it once per attempt and stop at once on an open circuit or a spent budget; challenge generation answers 503 without Redis. Tested with a fake Gemini endpoint and fakeredis, never against the real model. The per-assessment cap came later, with the stored assessment (ADR 0001)
 - [x] Groq adapter behind the same guard and probe, with the fallback between providers: a provider is on only with its key and model id; with both, generation and grading ask Gemini first and Groq when Gemini gave no valid answer or its circuit is open; with one, it does everything. A refusal by the per-assessment cap no longer spends the shared per-minute budget. Tested for Gemini only, Groq only and both, with fake endpoints; Llama's structured output was never checked against the schemas with the real model (ADR 0001)
-- [ ] Apply the per-assessment AI cap: the services and the guard already take the assessment id; the routes pass none until the assessment is stored, so the cap counts nothing yet (ADR 0001)
+- [x] Apply the per-assessment AI cap: generation counts its AI calls by the stored assessment's id; grading will pass the same id when it is built (ADR 0001)
 - [x] Prepared questions written with the challenge, in the same validated output, and kept on the server (2 per part; nothing is stored yet: the assessment does not exist) (BR-006, ADR 0001)
 - [ ] A challenge filled from a Blueprint takes the Blueprint's prepared questions; with both providers unavailable, a new challenge is filled from a Blueprint, and until Blueprints exist generation refuses (BR-006, ADR 0001)
 - [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006)
@@ -295,10 +309,10 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 ### Step 5: Certificate
 
 - [ ] Decide D-04 (hosting)
-- [ ] Migration: assessments and certificates, linked to the account. Certificates done: `0002_certificates`, the table as storage declares it, checked on PostgreSQL 16 with the public verification route answering from it; assessments, and the certificate's foreign key to them, wait for the assessment lifecycle
+- [x] Migration: assessments and certificates, linked to the account. Certificates done: `0002_certificates`, the table as storage declares it, checked on PostgreSQL 16 with the public verification route answering from it; assessments, and the certificate's foreign key to them, done in `0003_assessments`
 - [ ] `POST /certificate/generate`: salted SHA-256 hash, issued for the account that took the assessment (BR-008, ADR 0004); the QR Code is drawn by the web, not returned by the API
 - [x] Certificate hash core (ADR 0004): canonical record v1, sealing and verification of a record, tested against the reference vectors. Issuing, storing, the QR Code and the public verification are not built yet (the other Step 5 tasks), so BR-006, BR-008 and BR-009 are not done
-- [x] Certificate storage (ADR 0004): one certificate per assessment, never updated, refused unless its hash recomputes from its record and salt, read back as untrusted data; tested on SQLite and on a disposable PostgreSQL. Its migration exists (`0002_certificates`); its foreign key to assessments waits for that table (the migration task above stays open), and removal waits for the decision on what a removed certificate keeps
+- [x] Certificate storage (ADR 0004): one certificate per assessment, never updated, refused unless its hash recomputes from its record and salt, read back as untrusted data; tested on SQLite and on a disposable PostgreSQL. Its migration exists (`0002_certificates`); its foreign key to assessments came with `0003_assessments`, and removal waits for the decision on what a removed certificate keeps
 - [x] Certificate issuing core (ADR 0004, BR-008): a stored certificate is returned after its hash is recomputed, never sealed again or replaced; otherwise the record is built from the assessment's facts with the issue time in whole UTC seconds, sealed and stored once, and a concurrent winner is returned after the same check. Ownership, eligibility and the candidate's name wait for the assessment and the account name (the `POST /certificate/generate` task above stays open)
 - [x] Certificate QR Code (ADR 0004): the web draws it locally on its server, as SVG (no API call, no external QR service, nothing stored), with a plain link, both holding only the verification page's absolute URL built from a configured public origin; a malformed hash or a missing origin draws nothing. A verification link with a malformed id answers 404 before rendering (BR-009). No page shows the QR Code yet, so BR-008's QR criterion is not met end to end
 - [ ] `GET /certificate/{hash}` and the `verify/[certificateId]` page with the public summary (BR-009). The verification behind them is built: a well-formed identifier is looked up and recomputed, and answers valid with the six public fields, invalid (stored but tampered or broken, with no field shown) or not found (unknown, or not 64 lowercase hex characters, without a lookup); tested on SQLite and on a disposable PostgreSQL. The API route is built at `/api/v1/certificate/{certificate_hash}`, with no login: 200 `valid` with the six fields, 200 `invalid` with none, 404 for an unknown or malformed hash, always `Cache-Control: no-store` (its 503 and 500 too). The page, the BFF procedure, the public cache (after removal is designed) and any rate limit are not built. Recommendations for the web integration, not yet built:
@@ -403,9 +417,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
   - **Option 3, both:** the signature says who issued it, the anchor says since when it is unchanged.
   - **Constraints for any option:** only the hash leaves the server, never the name, e-mail or scores (LGPD); an anchored hash cannot be deleted, so removing a certificate (BR-009) makes the page answer 404 but the hash stays on the chain, which goes in the privacy policy; a failed anchor never blocks issuing: the certificate is valid by its hash and the anchor stays pending.
   - **Validate before deciding:** anchor one hash with OpenTimestamps, verify it with its client and time the confirmation.
-- **D-11: Wait before a new assessment on a track not passed.** The N days of BR-014. Owner: product owner, before step 2.
-  - **Proposal:** 7 days: long enough to study the feedback (BR-015), short enough not to lose the candidate.
-  - **For the demo:** N is configuration, so the demo environment can use 0 to show the whole flow twice; production uses the decided value.
+- **D-11: Wait before a new assessment on the same track.** Decided 2026-12-12: 30 days after the last one ended, passed or not (BR-014). It is configuration, so the demo environment can use 0 to show the whole flow twice.
 - **D-13: Enforcing the no-AI-assistant rule (BR-005).** Decided 2026-12-09: AI assistants are not allowed during the assessment; documentation and web search are, for now. Still open: whether and how access to documentation and the web is limited later, and what follows a suspicion of AI use beyond the interview (nothing, a note in the report, a lower Independence Score through D-03, or a human review, which conflicts with "no human operation in the PoC"). Telemetry stays unable to fail a candidate on its own (BR-005). Owner: product owner, before step 3.
 - **Proposed, id not yet assigned: the HTTP answer for a well-formed but unknown or removed certificate id.** A malformed id already answers 404 before rendering (BR-009). A well-formed id reaches the verification page, and with streaming rendering a "not found" decided there can no longer change the status: it answers 200 with `noindex`. BR-009 asks that a removed certificate's link answer 404. Owner: product owner with the web and API owners, before the verification page ships (step 5).
   - **Option 1, real 404:** the server asks the API whether the certificate exists before rendering, and answers 404 when it does not. Keeps BR-009 as written; adds one API lookup per verification request, which then needs the BR-010 limit and the public read cache, and a stale cache entry must never make a removed certificate look valid.

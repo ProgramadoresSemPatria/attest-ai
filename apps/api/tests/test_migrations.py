@@ -11,20 +11,25 @@ import os
 import subprocess
 import sys
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine
 
+from src.application.dto.challenge import GeneratedChallenge
 from src.application.ports.certificate_repository import CertificateStored
 from src.domain.entities.account import Account
 from src.domain.entities.certificate import StoredCertificate
+from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.identity_provider import IdentityProvider
+from src.domain.value_objects.track import Track
 from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHasher
 from src.infrastructure.database.account_repository import SqlAccountRepository
+from src.infrastructure.database.assessment_repository import SqlAssessmentRepository
 from src.infrastructure.database.certificate_repository import SqlCertificateRepository
 from src.infrastructure.database.engine import create_engine, create_session_factory
 from src.infrastructure.database.models import Base
@@ -32,12 +37,13 @@ from src.main import create_app
 from tests.conftest import make_settings
 from tests.disposable_postgres import disposable_database
 from tests.test_certificate_hash import V1_DIGEST, V1_RECORD, V1_SALT
+from tests.test_challenge_generation import PART
 
 API_DIR = Path(__file__).resolve().parents[1]
 POSTGRES_URL = os.environ.get("ATTEST_TEST_POSTGRES_URL", "")
 REQUIRED = os.environ.get("ATTEST_TEST_MIGRATIONS_REQUIRED") == "1"
-HEAD = "0002"
-MIGRATED_TABLES = {"accounts", "certificates"}
+HEAD = "0003"
+MIGRATED_TABLES = {"accounts", "assessments", "certificates"}
 
 if REQUIRED and not POSTGRES_URL:
     raise RuntimeError("ATTEST_TEST_MIGRATIONS_REQUIRED=1 but ATTEST_TEST_POSTGRES_URL is not set")
@@ -48,6 +54,8 @@ needs_postgres = pytest.mark.skipif(not POSTGRES_URL, reason="ATTEST_TEST_POSTGR
 def _alembic_env(database_url: str) -> dict[str, str]:
     return {
         "PATH": os.environ["PATH"],
+        # Windows only: without it the child cannot open a socket (WinError 10106).
+        **({"SYSTEMROOT": os.environ["SYSTEMROOT"]} if "SYSTEMROOT" in os.environ else {}),
         "ENVIRONMENT": "test",
         "PYTHONPATH": str(API_DIR),
         "DATABASE_URL": database_url,
@@ -214,6 +222,7 @@ async def test_the_public_certificate_route_answers_from_a_database_built_by_the
         engine = create_engine(database_url)
         try:
             repository = SqlCertificateRepository(create_session_factory(engine), Sha256CertificateHasher())
+            await _start_assessment(engine, V1_RECORD.assessment_id)
             stored = StoredCertificate(record=V1_RECORD, certificate_hash=V1_DIGEST, salt=V1_SALT)
             assert isinstance(await repository.add_once(stored), CertificateStored)
         finally:
@@ -258,6 +267,10 @@ async def test_the_migrated_certificates_table_refuses_out_of_range_rows(tmp_pat
         )
         row = {"hash": "a" * 64, "assessment": uuid.uuid4(), "score": 50, "salt": bytes(32)}
         try:
+            with pytest.raises(IntegrityError, match="fk_certificates_assessment_id"):
+                async with engine.begin() as conn:
+                    await conn.execute(insert, row)
+            await _start_assessment(engine, row["assessment"])
             for bad, constraint in (
                 ({"hash": "a" * 63}, "ck_certificates_hash_length"),
                 ({"salt": bytes(31)}, "ck_certificates_salt_length"),
@@ -278,13 +291,66 @@ async def test_the_migrated_certificates_table_refuses_out_of_range_rows(tmp_pat
 
 @needs_postgres
 @pytest.mark.anyio
-async def test_downgrading_one_step_removes_only_the_certificates_table(tmp_path: Path) -> None:
+async def test_br014_the_migrated_assessments_table_allows_one_in_progress_per_account(
+    tmp_path: Path,
+) -> None:
     async with disposable_database(POSTGRES_URL) as url:
         database_url = url.render_as_string(hide_password=False)
         ok(alembic(database_url, tmp_path, "upgrade", "head"))
-        ok(alembic(database_url, tmp_path, "downgrade", "0001"))
-        assert await public_tables(database_url) == {"accounts", "alembic_version"}
-        assert await current_revision(database_url) == "0001"
+        engine = create_engine(database_url)
+        try:
+            repository = SqlAssessmentRepository(create_session_factory(engine))
+            account, other = _account(password_hash="x"), _account(password_hash="x")
+            for owner in (account, other):
+                assert await SqlAccountRepository(create_session_factory(engine)).add(owner)
+            now = datetime.now(UTC)
+
+            # Five starts at the same moment, each on its own connection: the database lets one through.
+            ids = [uuid.uuid4() for _ in range(5)]
+            reserved = await asyncio.gather(
+                *(repository.reserve(each, account.id, Track.DATA_ENGINEER, now) for each in ids)
+            )
+            assert sorted(reserved) == [False, False, False, False, True]
+            assert await repository.reserve(uuid.uuid4(), other.id, Track.DATA_ENGINEER, now)
+
+            winner = ids[reserved.index(True)]
+            assert await repository.abandon(winner, account.id, now)
+            current = uuid.uuid4()
+            assert await repository.reserve(current, account.id, Track.DATA_ENGINEER, now)
+
+            # The challenge comes back unchanged, a NUL character included; its time then ends it (BR-017).
+            challenge = GeneratedChallenge(Track.DATA_ENGINEER, 12345, "Orders\x00per day", (PART, PART))
+            assert await repository.show_challenge(current, challenge, now)
+            stored = await repository.get_owned(current, account.id)
+            assert stored is not None
+            assert stored.challenge == challenge
+            later = now + timedelta(seconds=1)
+            await repository.close_stale(account.id, generating_before=later, overdue_before=later)
+            stored = await repository.get_owned(current, account.id)
+            assert stored is not None
+            assert (stored.status, stored.ended_at) == (AssessmentStatus.NOT_PASSED, now)
+
+            # An end date without a finished status, or the reverse, would break the waiting period.
+            for broken in (
+                text("UPDATE assessments SET ended_at = NULL WHERE id = :id"),
+                text("UPDATE assessments SET status = 'in_progress' WHERE id = :id"),
+            ):
+                with pytest.raises(IntegrityError, match="ck_assessments_ended_at"):
+                    async with engine.begin() as conn:
+                        await conn.execute(broken, {"id": winner})
+        finally:
+            await engine.dispose()
+
+
+@needs_postgres
+@pytest.mark.anyio
+async def test_downgrading_one_step_removes_only_the_assessments_table(tmp_path: Path) -> None:
+    async with disposable_database(POSTGRES_URL) as url:
+        database_url = url.render_as_string(hide_password=False)
+        ok(alembic(database_url, tmp_path, "upgrade", "head"))
+        ok(alembic(database_url, tmp_path, "downgrade", "0002"))
+        assert await public_tables(database_url) == {"accounts", "certificates", "alembic_version"}
+        assert await current_revision(database_url) == "0002"
         ok(alembic(database_url, tmp_path, "upgrade", "head"))
         assert await current_revision(database_url) == HEAD
 
@@ -308,7 +374,18 @@ def test_offline_sql_creates_the_migrated_tables(tmp_path: Path) -> None:
     sql = ok(alembic(POSTGRES_URL, tmp_path, "upgrade", "head", "--sql"))
     for table in MIGRATED_TABLES:
         assert f"CREATE TABLE {table}" in sql
-    assert "REFERENCES assessments" not in sql  # the foreign key waits for that table
+    assert "FOREIGN KEY(assessment_id) REFERENCES assessments (id)" in sql
+
+
+async def _start_assessment(engine: AsyncEngine, assessment_id: uuid.UUID) -> None:
+    """A stored assessment of a new account, for a certificate to name."""
+    sessions = create_session_factory(engine)
+    account = _account(password_hash="bcrypt-placeholder")
+    assert await SqlAccountRepository(sessions).add(account)
+    now = datetime.now(UTC)
+    assert await SqlAssessmentRepository(sessions).reserve(
+        assessment_id, account.id, Track.DATA_ENGINEER, now
+    )
 
 
 def _account(
