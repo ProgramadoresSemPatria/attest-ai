@@ -125,3 +125,11 @@
     -webkit-print-color-adjust: exact;
   }
 }
+
+/* Printing the results page with a certificate sheet on it prints the sheet alone: the report, the
+   feedback and the header are the candidate's private notes, not part of the certificate. */
+@media print {
+  body:has([data-slot="certificate-document"]) [data-results-report] {
+    display: none;
+  }
+}

@@ -289,7 +289,7 @@ Components: Card, Textarea ➕, Progress ➕ or text, Alert, Button, Spinner.
 | Passed | "Aprovado" badge (success colour), scores, feedback, certificate block |
 | Not passed | Neutral "Não aprovado" badge, the missing criterion, feedback, "Nova avaliação de Data Engineer disponível em DD/MM" |
 
-The feedback never shows the expected solution or corrected code (BR-015). Components: Card, Badge, Progress ➕, Separator, Button, and the QR Code drawn by the web server (`CertificateQrCode` in `apps/web/src/components/certificate/`: SVG built locally from `PUBLIC_ORIGIN` and the certificate hash; the API returns no QR image).
+Built (`apps/web/src/app/results/[sessionId]/`) on the provisional assessment contract: generating, pending (AI down), not found, unavailable, interview still open, abandoned, and, until D-03 stores a pass, "O resultado final, aprovado ou não, ainda não foi definido." No final score is shown: the API returns none until D-03. The feedback never shows the expected solution or corrected code (BR-015). Components: Card, Badge, Progress ➕, Separator, Button, and the QR Code drawn by the web server (`CertificateQrCode` in `apps/web/src/components/certificate/`: SVG built locally from `PUBLIC_ORIGIN` and the certificate hash; the API returns no QR image).
 
 ### Verification (`/verify/[certificateId]`)
 
