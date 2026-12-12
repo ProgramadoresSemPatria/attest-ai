@@ -122,6 +122,15 @@ describe("report and feedback states", () => {
     };
     assert.deepEqual(reportState(results(), conflict), { kind: "changed" });
   });
+
+  it("is pending when another request still holds the step, so asking again reads its result", () => {
+    const running: StepRequest<FeedbackOutcome> = {
+      data: { status: "conflict", reason: "step_running" },
+      error: null,
+      isFetching: false,
+    };
+    assert.deepEqual(feedbackState(results(), REPORT, running), { kind: "pending" });
+  });
 });
 
 describe("keyedByContent", () => {

@@ -14,7 +14,8 @@ import { getErrorMessage } from "@/utils/errorMessage";
  * - `ready`: FastAPI's stored value. `working`: the request is running.
  * - `pending`: no AI provider answered (503) or the call timed out (504): the assessment stays pending and
  *   asking again resumes it (BR-006). `failed`: any other error, with its message; also asking again.
- * - `changed`: FastAPI says the assessment is no longer at this step: reload the results.
+ * - `changed`: FastAPI says the assessment is no longer at this step: reload the results. Another request
+ *   still holding the step (`step_running`) is `pending` instead: asking again shortly reads its result.
  * - `none`: nothing to show and nothing to ask (an abandoned assessment, or the interview still open).
  */
 export type StepState<T> =
@@ -43,7 +44,7 @@ export function reportState(
 ): StepState<ReportScores> {
   if (results.report !== null) return { kind: "ready", value: results.report };
   if (!needsReport(results)) return { kind: "none" };
-  return requestState(request, (outcome) => (outcome.status === "ready" ? outcome.report : null));
+  return requestState(request, (outcome) => (outcome.status === "ready" ? outcome.report : outcome.reason));
 }
 
 export function feedbackState(
@@ -53,13 +54,15 @@ export function feedbackState(
 ): StepState<Feedback> {
   if (results.feedback !== null) return { kind: "ready", value: results.feedback };
   if (!needsFeedback(results, report)) return { kind: "none" };
-  return requestState(request, (outcome) => (outcome.status === "ready" ? outcome.feedback : null));
+  return requestState(request, (outcome) => (outcome.status === "ready" ? outcome.feedback : outcome.reason));
 }
 
-function requestState<O, T>(request: StepRequest<O>, readyValue: (outcome: O) => T | null): StepState<T> {
+/** `read` gives the ready value, or the step conflict's reason as a string. */
+function requestState<O, T extends object>(request: StepRequest<O>, read: (outcome: O) => T | string): StepState<T> {
   if (request.data !== undefined) {
-    const value = readyValue(request.data);
-    return value === null ? { kind: "changed" } : { kind: "ready", value };
+    const value = read(request.data);
+    if (typeof value !== "string") return { kind: "ready", value };
+    return value === "step_running" ? { kind: "pending" } : { kind: "changed" };
   }
   if (request.isFetching) return { kind: "working" };
   if (request.error) {

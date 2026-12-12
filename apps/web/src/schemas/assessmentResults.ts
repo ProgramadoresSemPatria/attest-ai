@@ -65,8 +65,10 @@ export const ResultsInputSchema = z.object({ sessionId: z.uuid() });
  * `feat/ai-integration` adds the code to `ERROR_CODES`, it is named here.
  */
 export const STEP_CONFLICT_CODE = "ASSESSMENT_STEP_CONFLICT";
-export const ReportConflictSchema = z.enum(["interview_not_finished", "finished"]);
-export const FeedbackConflictSchema = z.enum(["report_missing", "finished"]);
+// `step_running`: another request holds this step (a second tab, a retry); asking again shortly reads what
+// it stored. Added on feat/ai-integration after dd5a284 (d343471).
+export const ReportConflictSchema = z.enum(["interview_not_finished", "finished", "step_running"]);
+export const FeedbackConflictSchema = z.enum(["report_missing", "finished", "step_running"]);
 
 /** Asking for the report: FastAPI's scores, or the step the assessment is not at. An outage is an error. */
 export type ReportOutcome =

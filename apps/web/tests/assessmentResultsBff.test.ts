@@ -192,7 +192,7 @@ describe("assessment.requestReport", () => {
     assert.equal(call.headers.get("origin"), "https://attest.example");
   });
 
-  for (const reason of ["interview_not_finished", "finished"] as const) {
+  for (const reason of ["interview_not_finished", "finished", "step_running"] as const) {
     it(`returns the step conflict ${reason} as an outcome`, async () => {
       script = [{ status: 409, body: errorBody("ASSESSMENT_STEP_CONFLICT", { reason }) }];
       assert.deepEqual(await api().assessment.requestReport({ sessionId: ID }), { status: "conflict", reason });
@@ -229,7 +229,7 @@ describe("assessment.requestFeedback", () => {
     assert.deepEqual(JSON.parse(call.body ?? "null"), { assessmentId: ID });
   });
 
-  for (const reason of ["report_missing", "finished"] as const) {
+  for (const reason of ["report_missing", "finished", "step_running"] as const) {
     it(`returns the step conflict ${reason} as an outcome`, async () => {
       script = [{ status: 409, body: errorBody("ASSESSMENT_STEP_CONFLICT", { reason }) }];
       assert.deepEqual(await api().assessment.requestFeedback({ sessionId: ID }), { status: "conflict", reason });
