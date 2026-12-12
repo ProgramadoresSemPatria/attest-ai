@@ -282,7 +282,12 @@ describe("public certificate verification, browser to database", { skip: fixture
     for (const body of [(await get(path(certificate.id))).body, (await get(path(certificate.id), { RSC: "1" })).body]) {
       assert.ok(!body.includes(certificate.name), "no trace of the removed certificate");
     }
-    assert.equal((await certificateRequests()).length, 4, "every read asked the API: two visits, HTML and RSC");
+    // Only this certificate's reads: a read the previous test started (a stream cancelled after its first
+    // chunk) can reach the API after `resetRequests` on a slow machine, and is another certificate's.
+    const all = await certificateRequests();
+    const own = all.filter((request) => request.path === `/api/v1/certificate/${certificate.id}`);
+    const seen = all.map((request) => `${request.path === `/api/v1/certificate/${certificate.id}` ? "own" : "other"}`);
+    assert.equal(own.length, 4, `every read asked the API: two visits, HTML and RSC (saw ${seen.join(", ")})`);
   });
 
   it("stays anonymous for a visitor with session cookies", async () => {
