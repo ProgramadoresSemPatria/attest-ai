@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from src.application.dto.challenge import (
     ChallengePart,
+    PythonPartContent,
     SourceFile,
     SqlPartContent,
     TableData,
@@ -52,7 +53,18 @@ class TypeScriptPartResponse(BaseModel):
     visible_tests: list[SourceFileResponse]
 
 
-type PartResponse = Annotated[SqlPartResponse | TypeScriptPartResponse, Field(discriminator="kind")]
+class PythonPartResponse(BaseModel):
+    """An AI Engineer part, with the same fields as a Full Stack one."""
+
+    kind: Literal["python"] = "python"
+    statement: str
+    starter_code: str
+    files: list[SourceFileResponse]
+    visible_tests: list[SourceFileResponse]
+
+
+type AnyPartResponse = SqlPartResponse | TypeScriptPartResponse | PythonPartResponse
+type PartResponse = Annotated[AnyPartResponse, Field(discriminator="kind")]
 
 
 def _table(table: TableData) -> TableResponse:
@@ -67,7 +79,7 @@ def _source(source: SourceFile) -> SourceFileResponse:
     return SourceFileResponse(path=source.path, content=source.content)
 
 
-def part_response(part: ChallengePart) -> SqlPartResponse | TypeScriptPartResponse:
+def part_response(part: ChallengePart) -> AnyPartResponse:
     """Copy only the visible fields of a part, chosen by the kind of its content."""
     match part.content:
         case SqlPartContent(visible_tables=tables):
@@ -78,6 +90,13 @@ def part_response(part: ChallengePart) -> SqlPartResponse | TypeScriptPartRespon
             )
         case TypeScriptPartContent(files=files, visible_tests=visible_tests):
             return TypeScriptPartResponse(
+                statement=part.statement,
+                starter_code=part.starter_code,
+                files=[_source(source) for source in files],
+                visible_tests=[_source(source) for source in visible_tests],
+            )
+        case PythonPartContent(files=files, visible_tests=visible_tests):
+            return PythonPartResponse(
                 statement=part.statement,
                 starter_code=part.starter_code,
                 files=[_source(source) for source in files],

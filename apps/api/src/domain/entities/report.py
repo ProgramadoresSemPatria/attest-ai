@@ -11,10 +11,10 @@ class PartResult:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Report:
-    """The BR-007 scores, each from 0 to 100, and whether the assessment passed."""
+    """The BR-007 scores, whole numbers from 0 to 100, and whether the assessment passed."""
 
-    technical: float
+    technical: int
     reasoning: int
     independence: int
-    final: float
+    final: int
     passed: bool

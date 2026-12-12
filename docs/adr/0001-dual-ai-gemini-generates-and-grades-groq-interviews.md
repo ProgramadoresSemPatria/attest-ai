@@ -90,7 +90,7 @@ The amendment above named Blueprints as what fills a challenge with both provide
 - **When a Blueprint is used:** no provider gave a valid challenge within one time limit shared by both providers, every retry and every wait, or the challenge it gave failed the check before it is shown (BR-002). The limit is 20 seconds, set in configuration. The retries above alone add up to about 96 seconds, longer than a candidate or the web waits.
 - **How it is drawn:** each part has its own catalog, and each part is drawn on its own (BR-002), so 3 Blueprints for each of 2 parts give 9 combinations, each with new names and data.
 - **In the interview:** with both providers down, the next question is a prepared one (BR-006), from the AI's challenge or from the Blueprint.
-- **Grading has no fallback.** It waits as pending and a background job retries it (BR-018). The team writes, with each Blueprint question, the points a good answer covers, so the AI grades it against the same points later.
+- **Grading has no fallback.** It waits as pending and is tried again when the candidate opens the result (BR-018). The team writes, with each Blueprint question, the points a good answer covers, so the AI grades it against the same points later.
 
 ### Rejected in this amendment
 

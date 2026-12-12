@@ -14,8 +14,8 @@ class ChallengeGenerator(Protocol):
         """Generate the whole challenge of `track` in one AI call.
 
         `assessment_id` counts the AI calls toward that assessment's cap (ADR 0001); None counts none.
-        Raises `AppError(ErrorCode.CHALLENGE_TRACK_UNAVAILABLE)` for a track that does not generate a
-        challenge, before any AI call, and `AiUnavailable` when no provider gave a valid answer.
+        Raises `AiUnavailable` when no provider gave a valid answer. Whether the track may start is decided
+        before this call (BR-001).
         """
         ...
 

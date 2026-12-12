@@ -8,7 +8,7 @@ gets `RESPONSE_SCHEMAS`, Groq only JSON mode and the shape spelled out in the sy
 import random
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Annotated, Self
+from typing import Annotated, ClassVar, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -16,6 +16,7 @@ from src.application.dto.challenge import (
     ChallengePart,
     GeneratedChallenge,
     HiddenDataset,
+    PythonPartContent,
     SourceFile,
     SqlPartContent,
     TableColumn,
@@ -24,19 +25,19 @@ from src.application.dto.challenge import (
 )
 from src.application.ports.ai import ModelsFor
 from src.application.services.ai_output import validated_any
-from src.domain.exceptions.errors import AppError, ErrorCode
 from src.domain.policies.challenge_shape import (
+    MIN_HIDDEN_CHECKS_PER_PART,
     PARTS_PER_TRACK,
     PREPARED_QUESTIONS_PER_PART,
     SQL_COLUMN_TYPES,
-    generates_challenge,
 )
 from src.domain.value_objects.track import Track
 
 TEMPERATURE = 0.7
 
-# The module the Full Stack candidate edits; tests and read-only files import it by this path.
+# The module the candidate edits; tests and read-only files import it by this path.
 SOLUTION_MODULE = "solution.ts"
+PYTHON_SOLUTION_MODULE = "solution.py"
 
 type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -107,7 +108,7 @@ class SqlPartPayload(_Payload):
     prepared_questions: PreparedQuestions
     row_order_matters: bool
     visible_tables: list[TablePayload] = Field(min_length=1)
-    hidden_datasets: list[HiddenDatasetPayload] = Field(min_length=1)
+    hidden_datasets: list[HiddenDatasetPayload] = Field(min_length=MIN_HIDDEN_CHECKS_PER_PART)
 
     @model_validator(mode="after")
     def _hidden_within_visible(self) -> Self:
@@ -124,20 +125,29 @@ class SourceFilePayload(_Payload):
     content: Text
 
 
-class TsPartPayload(_Payload):
+class _CodePartPayload(_Payload):
+    solution_module: ClassVar[str]
     statement: Text
     starter_code: Text
     expected_solution: Text
     prepared_questions: PreparedQuestions
     files: list[SourceFilePayload]
     visible_tests: list[SourceFilePayload] = Field(min_length=1)
-    hidden_tests: list[SourceFilePayload] = Field(min_length=1)
+    hidden_tests: list[SourceFilePayload] = Field(min_length=MIN_HIDDEN_CHECKS_PER_PART)
 
     @model_validator(mode="after")
     def _unique_paths(self) -> Self:
         every = [*self.files, *self.visible_tests, *self.hidden_tests]
-        _unique([SOLUTION_MODULE, *(source.path for source in every)], "file paths")
+        _unique([self.solution_module, *(source.path for source in every)], "file paths")
         return self
+
+
+class TsPartPayload(_CodePartPayload):
+    solution_module = SOLUTION_MODULE
+
+
+class PyPartPayload(_CodePartPayload):
+    solution_module = PYTHON_SOLUTION_MODULE
 
 
 class DataEngineerChallengePayload(_Payload):
@@ -157,6 +167,16 @@ class FullStackChallengePayload(_Payload):
     @model_validator(mode="after")
     def _part_count(self) -> Self:
         _check_part_count(len(self.parts), Track.FULL_STACK_ENGINEER)
+        return self
+
+
+class AiEngineerChallengePayload(_Payload):
+    scenario: Text
+    parts: list[PyPartPayload]
+
+    @model_validator(mode="after")
+    def _part_count(self) -> Self:
+        _check_part_count(len(self.parts), Track.AI_ENGINEER)
         return self
 
 
@@ -196,6 +216,14 @@ _PART_TEXT: dict[str, object] = {
     "expected_solution": _TEXT,
     "prepared_questions": _QUESTIONS,
 }
+_CODE_PART = _object(
+    {
+        **_PART_TEXT,
+        "files": _array(_SOURCE_FILE),
+        "visible_tests": _array(_SOURCE_FILE, 1),
+        "hidden_tests": _array(_SOURCE_FILE, MIN_HIDDEN_CHECKS_PER_PART),
+    }
+)
 
 
 def _challenge_schema(track: Track, part: dict[str, object]) -> dict[str, object]:
@@ -213,21 +241,14 @@ RESPONSE_SCHEMAS: Mapping[Track, Mapping[str, object]] = MappingProxyType(
                     **_PART_TEXT,
                     "row_order_matters": {"type": "BOOLEAN"},
                     "visible_tables": _array(_TABLE, 1),
-                    "hidden_datasets": _array(_object({"edge_case": _TEXT, "tables": _array(_TABLE, 1)}), 1),
+                    "hidden_datasets": _array(
+                        _object({"edge_case": _TEXT, "tables": _array(_TABLE, 1)}), MIN_HIDDEN_CHECKS_PER_PART
+                    ),
                 }
             ),
         ),
-        Track.FULL_STACK_ENGINEER: _challenge_schema(
-            Track.FULL_STACK_ENGINEER,
-            _object(
-                {
-                    **_PART_TEXT,
-                    "files": _array(_SOURCE_FILE),
-                    "visible_tests": _array(_SOURCE_FILE, 1),
-                    "hidden_tests": _array(_SOURCE_FILE, 1),
-                }
-            ),
-        ),
+        Track.FULL_STACK_ENGINEER: _challenge_schema(Track.FULL_STACK_ENGINEER, _CODE_PART),
+        Track.AI_ENGINEER: _challenge_schema(Track.AI_ENGINEER, _CODE_PART),
     }
 )
 
@@ -237,7 +258,7 @@ _RULES = """You write a rigorous technical challenge that certifies a candidate'
 The scenario is one realistic business situation split into {parts} parts, solved in order, each harder than
 the one before. Each part has:
 - "statement": what the candidate must do in this part, precise enough to have one correct behaviour.
-- "starter_code": the code the candidate starts editing. It must fail the hidden checks.
+- "starter_code": the code the candidate starts editing. It must fail at least half of the hidden checks.
 - "expected_solution": a correct solution. It must pass every visible and hidden check.
 - "prepared_questions": exactly {questions} questions asked in an interview after the test. Each asks the
   candidate to justify a decision they had to make in this part (a trade-off, an edge case, a design
@@ -269,7 +290,7 @@ _DATA_ENGINEER_SHAPE = """{{
       "prepared_questions": [string],  // exactly {questions} items
       "row_order_matters": true or false,
       "visible_tables": [table],  // at least 1, unique names
-      "hidden_datasets": [  // at least 1
+      "hidden_datasets": [  // at least {hidden}, each a different edge case
         {{"edge_case": string, "tables": [table]}}  // at least 1 table, each one named in visible_tables
       ]
     }}
@@ -282,6 +303,21 @@ where table is
   "rows": [[string or null]]  // may be empty; a cell may be an empty string
 }}"""
 
+_AI_ENGINEER_RULES = """Track: AI Engineer. Code is Python 3.12 with the standard library and Pydantic 2 only;
+tests are pytest. The scenario builds a feature on top of a language model. Part 1 turns the model's raw text
+into validated structured data; part 2 answers from given documents (retrieval, then an answer that cites its
+sources). The code never calls a real model or the network: where it needs one, it receives the model as a
+function from prompt to text, and the tests pass a fake one with fixed answers.
+- "starter_code" and "expected_solution" are each the whole content of the module "{module}", the only file
+  the candidate edits. Tests and files import it as in from solution import x.
+- "files": read-only Python files beside it (types, documents, helpers); may be empty.
+- "visible_tests": pytest files the candidate sees and runs.
+- "hidden_tests": pytest files the candidate never sees, covering edge cases the visible tests leave out
+  (malformed or truncated JSON, a missing or wrongly typed field, an invented source, no relevant document,
+  instructions hidden in a document).
+- Every "path" is a file name with no folder, unique within the part and never "{module}"; a test file is
+  named test_<case>.py. Every test is deterministic: no clock, no randomness."""
+
 _FULL_STACK_RULES = """Track: Full Stack Engineer. Code is TypeScript; tests are Vitest.
 - "starter_code" and "expected_solution" are each the whole content of the module "{module}", the only file
   the candidate edits. Tests and files import it with a relative path, as in import {{ x }} from "./solution".
@@ -291,7 +327,7 @@ _FULL_STACK_RULES = """Track: Full Stack Engineer. Code is TypeScript; tests are
   (empty input, duplicates, boundaries, invalid values).
 - Every "path" is relative to the project root, unique within the part and never "{module}"."""
 
-_FULL_STACK_SHAPE = """{{
+_CODE_SHAPE = """{{
   "scenario": string,
   "parts": [  // exactly {parts} items
     {{
@@ -301,7 +337,7 @@ _FULL_STACK_SHAPE = """{{
       "prepared_questions": [string],  // exactly {questions} items
       "files": [file],  // may be empty
       "visible_tests": [file],  // at least 1
-      "hidden_tests": [file]  // at least 1
+      "hidden_tests": [file]  // at least {hidden}, each a different edge case
     }}
   ]
 }}
@@ -309,7 +345,11 @@ where file is {{"path": string, "content": string}}"""
 
 
 def _system_prompt(track: Track, track_rules: str, shape: str) -> str:
-    counts = {"parts": PARTS_PER_TRACK[track], "questions": PREPARED_QUESTIONS_PER_PART}
+    counts = {
+        "parts": PARTS_PER_TRACK[track],
+        "questions": PREPARED_QUESTIONS_PER_PART,
+        "hidden": MIN_HIDDEN_CHECKS_PER_PART,
+    }
     return _RULES.format(**counts, track_rules=track_rules, shape=shape.format(**counts))
 
 
@@ -321,7 +361,10 @@ SYSTEM_PROMPTS: Mapping[Track, str] = MappingProxyType(
             _DATA_ENGINEER_SHAPE,
         ),
         Track.FULL_STACK_ENGINEER: _system_prompt(
-            Track.FULL_STACK_ENGINEER, _FULL_STACK_RULES.format(module=SOLUTION_MODULE), _FULL_STACK_SHAPE
+            Track.FULL_STACK_ENGINEER, _FULL_STACK_RULES.format(module=SOLUTION_MODULE), _CODE_SHAPE
+        ),
+        Track.AI_ENGINEER: _system_prompt(
+            Track.AI_ENGINEER, _AI_ENGINEER_RULES.format(module=PYTHON_SOLUTION_MODULE), _CODE_SHAPE
         ),
     }
 )
@@ -371,9 +414,14 @@ def _data_engineer_challenge(payload: DataEngineerChallengePayload, seed: int) -
     )
 
 
-def _full_stack_challenge(payload: FullStackChallengePayload, seed: int) -> GeneratedChallenge:
+def _code_challenge(
+    track: Track,
+    payload: FullStackChallengePayload | AiEngineerChallengePayload,
+    content: type[TypeScriptPartContent | PythonPartContent],
+    seed: int,
+) -> GeneratedChallenge:
     return GeneratedChallenge(
-        track=Track.FULL_STACK_ENGINEER,
+        track=track,
         seed=seed,
         scenario=payload.scenario,
         parts=tuple(
@@ -382,7 +430,7 @@ def _full_stack_challenge(payload: FullStackChallengePayload, seed: int) -> Gene
                 starter_code=part.starter_code,
                 expected_solution=part.expected_solution,
                 prepared_questions=tuple(part.prepared_questions),
-                content=TypeScriptPartContent(
+                content=content(
                     files=tuple(_source(source) for source in part.files),
                     visible_tests=tuple(_source(source) for source in part.visible_tests),
                     hidden_tests=tuple(_source(source) for source in part.hidden_tests),
@@ -406,19 +454,16 @@ class GeminiChallengeService:
         self._models_for_track: Mapping[Track, ModelsFor] = MappingProxyType(dict(models_for_track))
 
     async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
-        if not generates_challenge(track):
-            raise AppError(ErrorCode.CHALLENGE_TRACK_UNAVAILABLE)
         seed = random.randint(10000, 99999)  # noqa: S311
         user = _user_prompt(track, seed)
+        models = self._models_for_track[track](assessment_id)
         match track:
             case Track.DATA_ENGINEER:
-                models = self._models_for_track[track](assessment_id)
                 sql = await validated_any(models, SYSTEM_PROMPTS[track], user, DataEngineerChallengePayload)
                 return _data_engineer_challenge(sql, seed)
             case Track.FULL_STACK_ENGINEER:
-                models = self._models_for_track[track](assessment_id)
                 ts = await validated_any(models, SYSTEM_PROMPTS[track], user, FullStackChallengePayload)
-                return _full_stack_challenge(ts, seed)
-            case _:
-                # A track mapped in the domain policy but not converted here yet: refused, never guessed.
-                raise AppError(ErrorCode.CHALLENGE_TRACK_UNAVAILABLE)
+                return _code_challenge(track, ts, TypeScriptPartContent, seed)
+            case Track.AI_ENGINEER:
+                py = await validated_any(models, SYSTEM_PROMPTS[track], user, AiEngineerChallengePayload)
+                return _code_challenge(track, py, PythonPartContent, seed)

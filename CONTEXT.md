@@ -59,7 +59,7 @@ One step of a challenge's scenario, solved in order: a statement, the starter co
 _Avoid_: step, stage, task, section, exercise.
 
 **Blueprint**:
-The code of one kind of **Part**, written and versioned by the team, with gaps the server fills from the **Seed** (names, data), used when no AI can write the challenge (BR-002, ADR 0001). Comes with its expected solution, hidden checks and **Prepared questions**. Code: `Blueprint`, `blueprint_id`.
+The code of one kind of **Part**, written by the team, with gaps the server fills from the **Seed** (names, data), used when no AI can write the challenge (BR-002, ADR 0001). Comes with its expected solution, hidden checks and **Prepared questions**. Code: `Blueprint`, `blueprint_id`.
 _Avoid_: template, question bank, mock.
 
 **Prepared question**:
@@ -67,7 +67,7 @@ A question about one **Part**, written with it by the AI or by the team (**Bluep
 _Avoid_: question bank, quiz, follow-up.
 
 **Seed**:
-The value that generates the challenge; with the **Blueprint** versions, it reproduces a filled one exactly, for audit.
+The value that generates the challenge; it draws the **Blueprints** of a filled one and fills their gaps.
 _Avoid_: template.
 
 **Execution**:

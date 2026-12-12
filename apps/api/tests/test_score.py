@@ -4,7 +4,7 @@ import pytest
 
 from src.domain.entities.report import PartResult
 from src.domain.exceptions.report import InvalidScoreInput
-from src.domain.policies.score import grade
+from src.domain.policies.score import grade, is_solved
 from src.domain.value_objects.track import Track
 
 PASS = PartResult(hidden_passed=4, hidden_total=4)
@@ -12,18 +12,18 @@ FAIL = PartResult(hidden_passed=0, hidden_total=4)
 ALMOST = PartResult(hidden_passed=3, hidden_total=4)
 
 
-def test_full_stack_parts_1_and_2_with_75_and_75_pass_with_70_5() -> None:
+def test_full_stack_parts_1_and_2_with_75_and_75_pass() -> None:
     report = grade(Track.FULL_STACK_ENGINEER, [PASS, PASS, FAIL], reasoning=75, independence=75)
 
     assert report.technical == 60
-    assert report.final == 70.5
+    assert report.final == 70  # 70.5
     assert report.passed
 
 
-def test_every_part_with_reasoning_59_scores_81_55_and_does_not_pass() -> None:
+def test_every_part_with_reasoning_59_does_not_pass() -> None:
     report = grade(Track.DATA_ENGINEER, [PASS, PASS], reasoning=59, independence=100)
 
-    assert report.final == 81.55
+    assert report.final == 81  # 81.55
     assert not report.passed
 
 
@@ -46,18 +46,34 @@ def test_data_engineer_passes_with_either_part_and_a_very_good_interview(parts: 
     good = grade(Track.DATA_ENGINEER, parts, reasoning=78, independence=78)
 
     assert (very_good.technical, very_good.final, very_good.passed) == (50, 71, True)
-    assert (good.final, good.passed) == (69.6, False)
+    assert (good.final, good.passed) == (69, False)  # 69.6
+
+
+def test_one_hidden_test_failing_lowers_the_score_but_the_part_still_counts() -> None:
+    data = grade(Track.DATA_ENGINEER, [ALMOST, ALMOST], reasoning=80, independence=75)
+    full_stack = grade(Track.FULL_STACK_ENGINEER, [PASS, ALMOST, FAIL], reasoning=80, independence=80)
+
+    assert (data.technical, data.final, data.passed) == (75, 77, True)
+    assert (full_stack.technical, full_stack.final, full_stack.passed) == (51, 71, True)
 
 
 @pytest.mark.parametrize(
-    ("track", "parts"),
-    [
-        (Track.DATA_ENGINEER, [ALMOST, ALMOST]),
-        (Track.FULL_STACK_ENGINEER, [PASS, ALMOST, ALMOST]),
-    ],
+    ("hidden_passed", "hidden_total", "solved"),
+    [(4, 4, True), (3, 4, True), (2, 4, False), (4, 5, True), (3, 5, False), (6, 8, True), (5, 8, False)],
 )
-def test_a_part_with_one_hidden_test_failing_is_not_solved(track: Track, parts: list[PartResult]) -> None:
-    report = grade(track, parts, reasoning=100, independence=100)
+def test_a_part_is_solved_from_75_percent_of_its_hidden_tests(
+    hidden_passed: int, hidden_total: int, solved: bool
+) -> None:
+    part = PartResult(hidden_passed=hidden_passed, hidden_total=hidden_total)
+
+    assert is_solved(part) is solved
+    assert grade(Track.DATA_ENGINEER, [part, FAIL], reasoning=100, independence=100).passed is solved
+
+
+def test_two_half_solved_parts_do_not_pass() -> None:
+    half = PartResult(hidden_passed=2, hidden_total=4)
+
+    report = grade(Track.DATA_ENGINEER, [half, half], reasoning=100, independence=100)
 
     assert report.final >= 70
     assert not report.passed
@@ -68,7 +84,7 @@ def test_a_part_counts_the_share_of_its_hidden_tests() -> None:
 
     report = grade(Track.FULL_STACK_ENGINEER, [PASS, half, FAIL], reasoning=0, independence=0)
 
-    assert report.technical == 42.5
+    assert report.technical == 42  # 42.5
 
 
 def test_final_70_with_reasoning_60_is_the_lowest_pass() -> None:
@@ -76,10 +92,19 @@ def test_final_70_with_reasoning_60_is_the_lowest_pass() -> None:
     below = grade(Track.DATA_ENGINEER, [PASS, PASS], reasoning=60, independence=51)
 
     assert (lowest.final, lowest.passed) == (70, True)
-    assert (below.final, below.passed) == (69.75, False)
+    assert (below.final, below.passed) == (69, False)  # 69.75: rounded down, never shown as 70
 
 
-def test_every_score_is_between_0_and_100() -> None:
+def test_the_pass_rule_reads_the_exact_score_not_the_shown_one() -> None:
+    two_thirds = PartResult(hidden_passed=4, hidden_total=6)
+
+    report = grade(Track.DATA_ENGINEER, [PASS, two_thirds], reasoning=60, independence=72)
+
+    # Technical 83.33 gives a final of exactly 70; counted from the shown 83 it would be 69.9, not passed.
+    assert (report.technical, report.final, report.passed) == (83, 70, True)
+
+
+def test_every_score_is_a_whole_number_between_0_and_100() -> None:
     report = grade(Track.FULL_STACK_ENGINEER, [PASS, PASS, PASS], reasoning=100, independence=100)
 
     assert (report.technical, report.reasoning, report.independence, report.final) == (100, 100, 100, 100)
@@ -102,6 +127,11 @@ def test_input_outside_the_rules_never_becomes_a_score(
         grade(Track.FULL_STACK_ENGINEER, parts, reasoning=reasoning, independence=independence)
 
 
-def test_a_track_without_part_weights_has_no_score() -> None:
+def test_ai_engineer_has_2_equal_parts_and_needs_one_solved() -> None:
+    one = grade(Track.AI_ENGINEER, [FAIL, PASS], reasoning=80, independence=80)
+    none = grade(Track.AI_ENGINEER, [FAIL, FAIL], reasoning=100, independence=100)
+
+    assert (one.technical, one.final, one.passed) == (50, 71, True)
+    assert (none.final, none.passed) == (70, False)
     with pytest.raises(InvalidScoreInput):
         grade(Track.AI_ENGINEER, [PASS], reasoning=50, independence=50)
