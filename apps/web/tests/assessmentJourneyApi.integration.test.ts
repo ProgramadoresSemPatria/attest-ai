@@ -111,7 +111,7 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
 
   it("keeps another account out of every interview step (404)", async () => {
     assert.deepEqual(await rejection(other().assessment.getInterview({ sessionId })), { code: "NOT_FOUND", apiCode: "NOT_FOUND" });
-    assert.deepEqual(await rejection(other().assessment.answerQuestion({ sessionId, answer: "Intruso." })), {
+    assert.deepEqual(await rejection(other().assessment.answerQuestion({ sessionId, number: 1, answer: "Intruso." })), {
       code: "NOT_FOUND",
       apiCode: "NOT_FOUND",
     });
@@ -119,24 +119,24 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
   });
 
   it("answers the first question and gets the second", async () => {
-    const interview = await owner().assessment.answerQuestion({ sessionId, answer: answer(0) });
+    const interview = await owner().assessment.answerQuestion({ sessionId, number: 1, answer: answer(0) });
     assert.ok(interview.status === "question");
     assert.equal(interview.question.number, 2);
   });
 
   it("keeps a missing third question an error (503), then resumes it with the same answer, sent once", async () => {
-    assert.deepEqual(await rejection(owner().assessment.answerQuestion({ sessionId, answer: answer(1) })), {
+    assert.deepEqual(await rejection(owner().assessment.answerQuestion({ sessionId, number: 2, answer: answer(1) })), {
       code: "SERVICE_UNAVAILABLE",
       apiCode: "SERVICE_UNAVAILABLE",
     });
     assert.deepEqual(await owner().assessment.getInterview({ sessionId }), { status: "waiting", track: "data_engineer" });
-    const interview = await owner().assessment.answerQuestion({ sessionId, answer: answer(1) });
+    const interview = await owner().assessment.answerQuestion({ sessionId, number: 2, answer: answer(1) });
     assert.ok(interview.status === "question");
     assert.equal(interview.question.number, 3);
   });
 
   it("finishes the interview with the third answer, the status still in progress (no pass decided, D-03)", async () => {
-    assert.deepEqual(await owner().assessment.answerQuestion({ sessionId, answer: answer(2) }), {
+    assert.deepEqual(await owner().assessment.answerQuestion({ sessionId, number: 3, answer: answer(2) }), {
       status: "finished",
       track: "data_engineer",
     });
@@ -145,10 +145,10 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     assert.equal(results.interviewFinished, true);
   });
 
-  it("refuses an answer after the end with FastAPI's INTERVIEW_OVER", async () => {
-    assert.deepEqual(await rejection(owner().assessment.answerQuestion({ sessionId, answer: "Mais uma." })), {
+  it("refuses another answer to the last question after the end (a conflict the screen reloads on)", async () => {
+    assert.deepEqual(await rejection(owner().assessment.answerQuestion({ sessionId, number: 3, answer: "Mais uma." })), {
       code: "CONFLICT",
-      apiCode: "INTERVIEW_OVER",
+      apiCode: "ASSESSMENT_STEP_CONFLICT",
     });
   });
 

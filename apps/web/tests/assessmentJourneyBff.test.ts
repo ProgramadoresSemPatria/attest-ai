@@ -181,20 +181,18 @@ describe("assessment.getInterview", () => {
 });
 
 describe("assessment.answerQuestion", () => {
-  it("sends the answer to the turn FastAPI has open and returns the next question", async () => {
+  it("sends the answer to the question's number as FastAPI's turn and returns the next question", async () => {
     const after = view({ turns: [turn(1, "Primeira resposta."), turn(2, ANSWER), turn(3, null)] });
-    script = [
-      { status: 200, body: view() },
-      { status: 200, body: step(after) },
-    ];
-    const interview = await api().assessment.answerQuestion({ sessionId: ID, answer: ANSWER });
+    script = [{ status: 200, body: step(after) }];
+    const interview = await api().assessment.answerQuestion({ sessionId: ID, number: 2, answer: ANSWER });
 
     assert.deepEqual(interview, {
       status: "question",
       track: "data_engineer",
       question: { number: 3, quotedCode: "trecho 3", text: "Pergunta 3?" },
     });
-    const respond = at(calls, 1);
+    assert.equal(calls.length, 1);
+    const respond = at(calls, 0);
     assert.equal(respond.method, "POST");
     assert.equal(respond.url, `${API}/api/v1/interview/respond`);
     assert.deepEqual(body(respond), { assessmentId: ID, turn: 2, answer: ANSWER });
@@ -203,51 +201,40 @@ describe("assessment.answerQuestion", () => {
 
   it("returns finished after the last answer", async () => {
     const after = view({ turns: [turn(1, "a"), turn(2, ANSWER)], interviewFinished: true });
-    script = [
-      { status: 200, body: view() },
-      { status: 200, body: step(after) },
-    ];
-    assert.deepEqual(await api().assessment.answerQuestion({ sessionId: ID, answer: ANSWER }), {
+    script = [{ status: 200, body: step(after) }];
+    assert.deepEqual(await api().assessment.answerQuestion({ sessionId: ID, number: 2, answer: ANSWER }), {
       status: "finished",
       track: "data_engineer",
     });
   });
 
-  it("while waiting, asks FastAPI for the missing question and never sends the answer", async () => {
-    const waiting = view({ turns: [turn(1, "Primeira resposta.")] });
-    script = [
-      { status: 200, body: waiting },
-      { status: 200, body: step(view()) },
-    ];
-    const interview = await api().assessment.answerQuestion({ sessionId: ID, answer: ANSWER });
-    assert.equal(interview.status, "question");
-    const ask = at(calls, 1);
-    assert.equal(ask.url, `${API}/api/v1/interview/question`);
-    assert.deepEqual(body(ask), { assessmentId: ID });
-    assert.ok(!calls.some((call) => call.body?.includes(ANSWER)), "the answer was sent without an open turn");
+  it("keeps FastAPI's refusal of a turn that is not open a CONFLICT, which the screen reloads on", async () => {
+    script = [{ status: 409, body: errorBody("ASSESSMENT_STEP_CONFLICT", { details: { reason: "not_the_open_turn" } }) }];
+    await rejectsWith(
+      api().assessment.answerQuestion({ sessionId: ID, number: 1, answer: ANSWER }),
+      "CONFLICT",
+      "ASSESSMENT_STEP_CONFLICT",
+    );
   });
 
-  it("sends an answer after the end to FastAPI, which refuses it (INTERVIEW_OVER)", async () => {
-    script = [
-      { status: 200, body: view({ turns: [turn(1, "a"), turn(2, "b"), turn(3, "c")], interviewFinished: true }) },
-      { status: 409, body: errorBody("INTERVIEW_OVER") },
-    ];
-    await rejectsWith(api().assessment.answerQuestion({ sessionId: ID, answer: ANSWER }), "CONFLICT", "INTERVIEW_OVER");
-    // The turn after the last: FastAPI answers INTERVIEW_OVER for it (another answer to turn 3 would be
-    // `not_the_open_turn`, a different refusal).
-    assert.deepEqual(body(at(calls, 1)), { assessmentId: ID, turn: 4, answer: ANSWER });
+  it("keeps an answer after the end FastAPI's INTERVIEW_OVER", async () => {
+    script = [{ status: 409, body: errorBody("INTERVIEW_OVER") }];
+    await rejectsWith(api().assessment.answerQuestion({ sessionId: ID, number: 3, answer: ANSWER }), "CONFLICT", "INTERVIEW_OVER");
+    assert.deepEqual(body(at(calls, 0)), { assessmentId: ID, turn: 3, answer: ANSWER });
   });
 
   it("keeps a 503 an error: the answer may be stored, and the next read says waiting", async () => {
-    script = [
-      { status: 200, body: view() },
-      { status: 503, body: errorBody("SERVICE_UNAVAILABLE") },
-    ];
-    await rejectsWith(api().assessment.answerQuestion({ sessionId: ID, answer: ANSWER }), "SERVICE_UNAVAILABLE", "SERVICE_UNAVAILABLE");
+    script = [{ status: 503, body: errorBody("SERVICE_UNAVAILABLE") }];
+    await rejectsWith(
+      api().assessment.answerQuestion({ sessionId: ID, number: 2, answer: ANSWER }),
+      "SERVICE_UNAVAILABLE",
+      "SERVICE_UNAVAILABLE",
+    );
   });
 
-  it("refuses a blank answer without calling FastAPI", async () => {
-    await rejectsWith(api().assessment.answerQuestion({ sessionId: ID, answer: "   " }), "BAD_REQUEST");
+  it("refuses a blank answer or a number outside the interview without calling FastAPI", async () => {
+    await rejectsWith(api().assessment.answerQuestion({ sessionId: ID, number: 2, answer: "   " }), "BAD_REQUEST");
+    await rejectsWith(api().assessment.answerQuestion({ sessionId: ID, number: 0, answer: ANSWER }), "BAD_REQUEST");
     assert.equal(calls.length, 0);
   });
 });
