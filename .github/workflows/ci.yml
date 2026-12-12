@@ -150,6 +150,7 @@ jobs:
           tests/test_certificate_verification_api.py tests/test_disposable_postgres.py
           tests/test_certificate_issue.py tests/test_candidate_name.py tests/test_assessment_store.py
           tests/test_migrations.py tests/test_certificate_verification_bff.py tests/test_assessment_results_bff.py
+          tests/test_assessment_journey_bff.py
 
       - name: Test report (completion, counts, no skip for a missing service)
         if: ${{ !cancelled() }}
@@ -214,7 +215,7 @@ jobs:
           ATTEST_TEST_E2E: 1
         run: >-
           pytest -q -ra -p no:cacheprovider -p ci_pytest_completion --junitxml="$RUNNER_TEMP/pytest.xml"
-          tests/test_certificate_verification_e2e.py tests/test_candidate_name_e2e.py
+          tests/test_certificate_verification_e2e.py tests/test_candidate_name_e2e.py tests/test_assessment_results_e2e.py
 
       - name: Test report (completion, counts, no skip for a missing service or build)
         if: ${{ !cancelled() }}
