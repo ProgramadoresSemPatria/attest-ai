@@ -1,0 +1,121 @@
+"use client";
+
+import { Loader2 } from "lucide-react";
+import { redirect, useRouter } from "next/navigation";
+import { useState } from "react";
+
+import { InterviewQuestionForm } from "@/components/assessment/interviewQuestionForm";
+import { InterviewSkeleton } from "@/components/assessment/interviewSkeleton";
+import { AppHeader } from "@/components/header/appHeader";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { ROUTES } from "@/constants/routes";
+import { TRACK_LABELS } from "@/constants/tracks";
+import { useAnswerQuestion } from "@/hooks/useAnswerQuestion";
+import { useInterview } from "@/hooks/useInterview";
+
+const UNAVAILABLE =
+  "Não foi possível continuar a entrevista agora. Seu progresso está salvo: tente de novo em alguns minutos ou volte pelo painel.";
+
+function answerErrorMessage(status: number | undefined) {
+  if (status === 429) return "Muitas tentativas. Aguarde um momento e tente de novo.";
+  if (status === 503) return UNAVAILABLE;
+  return "Sua resposta não foi enviada. Ela continua no campo: tente de novo em alguns minutos.";
+}
+
+type InterviewPageClientProps = { sessionId: string };
+
+export function InterviewPageClient({ sessionId }: InterviewPageClientProps) {
+  const interview = useInterview(sessionId);
+  const status = interview.error?.data?.httpStatus;
+  const [answer, setAnswer] = useState("");
+  const router = useRouter();
+  const answering = useAnswerQuestion();
+  const resultsUrl = `${ROUTES.RESULTS}/${sessionId}`;
+
+  // No session: same as the other pages.
+  if (status === 401 || answering.error?.data?.httpStatus === 401) redirect(ROUTES.LOGIN);
+
+  if (interview.isPending) {
+    return (
+      <>
+        <AppHeader />
+        <InterviewSkeleton />
+      </>
+    );
+  }
+
+  if (interview.isError) {
+    // 400 is an id that is not a UUID: to the candidate, it is just an assessment that does not exist.
+    const notFound = status === 400 || status === 404;
+    return (
+      <>
+        <AppHeader />
+        <main className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-center">
+          <p className="max-w-md text-sm">{notFound ? "Avaliação não encontrada." : UNAVAILABLE}</p>
+          {!notFound && (
+            <Button variant="outline" onClick={() => interview.refetch()} className="h-11 sm:h-9">
+              Tentar de novo
+            </Button>
+          )}
+        </main>
+      </>
+    );
+  }
+
+  const { track } = interview.data;
+  const header = (
+    <AppHeader>
+      <p className="text-sm text-muted-foreground">{TRACK_LABELS[track]} · Entrevista</p>
+    </AppHeader>
+  );
+
+  if (interview.data.status === "finished") {
+    // Opened after the end (a reload, the back button): straight to the report.
+    if (!answering.isSuccess) redirect(resultsUrl);
+    return (
+      <>
+        {header}
+        <main role="status" className="flex flex-1 items-center justify-center gap-2 px-4 py-16 text-sm">
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          Entrevista concluída. Gerando seu relatório...
+        </main>
+      </>
+    );
+  }
+
+  const { question } = interview.data;
+
+  function handleSubmit() {
+    answering.mutate(
+      { sessionId, answer },
+      {
+        onSuccess: (next) => {
+          setAnswer("");
+          if (next.status === "finished") router.replace(resultsUrl);
+        },
+      },
+    );
+  }
+
+  return (
+    <>
+      {header}
+      <main className="mx-auto flex w-full max-w-180 flex-col gap-6 px-4 py-8">
+        <InterviewQuestionForm
+          key={question.number}
+          question={question}
+          answer={answer}
+          onAnswerChange={setAnswer}
+          pending={answering.isPending}
+          onSubmit={handleSubmit}
+        />
+        {answering.isError && (
+          <Alert variant="destructive">
+            <AlertDescription>{answerErrorMessage(answering.error.data?.httpStatus)}</AlertDescription>
+          </Alert>
+        )}
+      </main>
+    </>
+  );
+}
