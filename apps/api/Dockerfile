@@ -15,4 +15,7 @@ COPY alembic.ini ./
 COPY migrations ./migrations
 USER app
 EXPOSE 8000
+# The app never migrates at start: replicas would race. Railway runs `alembic upgrade head` once per deploy, in
+# its own container from this image, before the new version starts (`preDeployCommand` in railway.json); if it
+# fails, the deploy does not proceed.
 CMD ["sh", "-c", "exec fastapi run src/main.py --host 0.0.0.0 --port ${PORT:-8000}"]

@@ -1,6 +1,6 @@
 # Checks every push and pull request to main. API, web and docs run as parallel jobs; each step is one check, so the
 # Actions page shows which one failed. No secrets and no .env.
-# Not here yet: API and web tests, pip-audit and pnpm audit (see the PRD Tasks).
+# Not here yet: PostgreSQL tests, the opt-in live suites, pip-audit and pnpm audit (see the PRD Tasks).
 name: ci
 
 on:
@@ -9,6 +9,7 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -50,6 +51,103 @@ jobs:
       - name: Layers (import-linter, ADR 0003)
         run: lint-imports
 
+  # The API tests: SQLite in memory and fakeredis, so no service, secret or .env is needed. A job of its own, so a
+  # lint failure does not hide test results and the Actions page names which one failed. -ra lists every skip and
+  # failure with its reason. pytest's exit code alone misses a run that stops early with exit 0, so the CI-only
+  # plugin .github/scripts/ci_pytest_completion.py records how far the session got, and pytest_report.py fails the
+  # job unless the run finished, ran at least one test and wrote a valid JUnit report. It also puts the counts and
+  # the pytest step's outcome on the run page.
+  api-tests:
+    name: api (pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14" # same as the Dockerfile
+          cache: pip
+          cache-dependency-path: apps/api/requirements-dev.txt
+
+      - name: Install locked dependencies
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      - name: Tests (pytest)
+        id: pytest
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.github/scripts
+          PYTEST_COMPLETION_FILE: ${{ runner.temp }}/pytest-completion.json
+        run: pytest -q -ra -p no:cacheprovider -p ci_pytest_completion --junitxml="$RUNNER_TEMP/pytest.xml"
+
+      # Runs after a failure too, so a failed run still gets its counts. It exits 1 on any problem, including a
+      # failed pytest step; it can never turn a failed step into a success.
+      - name: Test report (completion, counts, summary)
+        if: ${{ !cancelled() }}
+        env:
+          PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
+        run: >-
+          python "$GITHUB_WORKSPACE/.github/scripts/pytest_report.py"
+          --junit "$RUNNER_TEMP/pytest.xml"
+          --completion "$RUNNER_TEMP/pytest-completion.json"
+          --outcome "$PYTEST_OUTCOME"
+          >> "$GITHUB_STEP_SUMMARY"
+
+  api-migrations:
+    name: api (migrations, PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/api
+    # A throwaway database for this job only; its password is not a secret (nothing outside the runner reaches it).
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: attest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+asyncpg://postgres:ci-only@127.0.0.1:5432/attest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14" # same as the Dockerfile
+          cache: pip
+          cache-dependency-path: apps/api/requirements-dev.txt
+
+      - name: Install locked dependencies
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      # What the deploy runs (railway.json), on an empty database, then again on the migrated one.
+      - name: Upgrade a fresh database to head
+        run: alembic upgrade head
+      - name: The models match the migrations (alembic check)
+        run: alembic check
+      - name: Upgrading a migrated database changes nothing
+        run: alembic upgrade head && test "$(alembic current 2>/dev/null)" = "$(alembic heads 2>/dev/null)"
+      - name: Downgrade to base and upgrade again
+        run: alembic downgrade base && alembic upgrade head && alembic check
+
+      # Each test creates and drops its own database; a missing database fails instead of skipping.
+      - name: Migration tests (tests/test_migrations.py)
+        env:
+          ATTEST_TEST_POSTGRES_URL: postgresql+asyncpg://postgres:ci-only@127.0.0.1:5432/postgres
+          ATTEST_TEST_MIGRATIONS_REQUIRED: "1"
+        run: pytest -q -rs -p no:cacheprovider tests/test_migrations.py
+
   web:
     name: web (eslint, typecheck)
     runs-on: ubuntu-latest
@@ -69,6 +167,48 @@ jobs:
 
       - name: Types (next typegen + tsc)
         run: pnpm typecheck
+
+  # The web tests (`pnpm test`: node --test over tests/**/*.test.{ts,tsx}): no service, secret or .env. A job of its
+  # own, like the API tests. NODE_OPTIONS adds two reporters to the package script without restating it: spec, so
+  # the log shows every result, and .github/scripts/node_test_record.mjs, which records each result and the run's
+  # summary. node's exit code alone passes a run with no test file, a file that registers no test or ends early
+  # with process.exit(0), and a run where every test is skipped, so web_test_report.ts fails the job unless the
+  # step succeeded, the run reached its end, every test file reported a test of its own and at least one test ran.
+  # It puts the counts on the run page and lists every skipped test with its reason: the opt-in suites that need
+  # PostgreSQL or a browser show there as not run, never as executed.
+  web-tests:
+    name: web (node --test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-web
+
+      - name: Tests (node --test)
+        id: tests
+        env:
+          NODE_OPTIONS: >-
+            --test-reporter=spec --test-reporter-destination=stdout
+            --test-reporter=${{ github.workspace }}/.github/scripts/node_test_record.mjs
+            --test-reporter-destination=${{ runner.temp }}/web-tests.jsonl
+        run: pnpm test
+
+      # Runs after a failure too, so a failed run still gets its counts. It exits 1 on any problem, including a
+      # failed test step; it can never turn a failed step into a success.
+      - name: Test report (completion, counts, summary)
+        if: ${{ !cancelled() }}
+        env:
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+        run: >-
+          node "$GITHUB_WORKSPACE/.github/scripts/web_test_report.ts"
+          --record "$RUNNER_TEMP/web-tests.jsonl"
+          --root .
+          --outcome "$TESTS_OUTCOME"
+          >> "$GITHUB_STEP_SUMMARY"
 
   # React Doctor (lint, dead code, design) over the whole web app. The app has no findings today, so any warning
   # fails the job: it can only start clean. A false positive is silenced inline, with the reason, in the PR diff.

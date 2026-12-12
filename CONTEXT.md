@@ -15,8 +15,16 @@ The person who opens the verification page to check a certificate. Has no accoun
 _Avoid_: company, client.
 
 **Account**:
-The candidate's login: e-mail, password and a verified e-mail (BR-011). Code: `account`, table `accounts`.
+The candidate's login: a verified e-mail plus a password, a **Linked provider** or both (BR-011, BR-016). An account created through a provider has no password until the candidate sets one through password recovery (BR-013). Code: `account`, table `accounts`.
 _Avoid_: user, profile, login (as a noun).
+
+**Linked provider**:
+Google or GitHub, once the candidate's account there is tied to their **Account** (BR-016, ADR 0007). The account keeps only that provider's id for the person: Google's `sub` or GitHub's numeric user id. A link never moves to another account. Code: `IdentityProvider`, columns `google_sub` and `github_id`.
+_Avoid_: social account, identity, connection, OAuth account.
+
+**Provider login attempt**:
+The short-lived record of a Google or GitHub login between leaving for the provider and coming back: `state`, the PKCE verifier and the `nonce`, in a signed cookie (ADR 0007). Code: `OAuthAttempt`, cookie `attest_oauth`.
+_Avoid_: OAuth session, login session (that is the **Login session**).
 
 **Login session**:
 What keeps a candidate logged in after login: an **Access token** plus a **Refresh token**, both in HttpOnly cookies (BR-012, ADR 0006). It starts at login and keeps its start time through refreshes; a password reset ends every session that started before it (BR-013). Code: `session` in the auth layer only; route `GET /api/v1/auth/session`.
@@ -43,28 +51,24 @@ One pass of a candidate through one track, from challenge generation to certific
 _Avoid_: session (clashes with a login session), attempt, exam, test.
 
 **Challenge**:
-What the candidate solves in an assessment: its **Parts**, built by the server from **Blueprints** and a **Seed** (BR-002). Stored whole; grading always uses the stored one. Code: `challenge`, id `challenge_id`.
-_Avoid_: question, exercise, problem, exam.
+The scenario written by the AI for an assessment, or filled from **Blueprints** when no AI can, split into **Parts**, each with its statement (BR-002). Code: `challenge`, `GeneratedChallenge`, stored in `AssessmentRow.challenge`.
+_Avoid_: question, exercise, problem.
 
 **Part**:
-One task of a challenge, answered by one query (Data Engineer) or one code change (Full Stack), with its own **Visible tests** and **Hidden tests** and its weight in the technical score (BR-004, BR-007). Parts grow in difficulty. Code: `part`.
-_Avoid_: question (that is the interview), level, step, item.
+One step of a challenge's scenario, solved in order: a statement, the starter code the candidate edits, the visible tables or files and tests, and, kept on the server, the expected solution, the hidden checks and the **Prepared questions** (BR-002). Code: `ChallengePart`, `parts`.
+_Avoid_: step, stage, task, section, exercise.
 
 **Blueprint**:
-The code of one kind of **Part**, written and versioned by the team, with gaps the server fills from the seed (domain, names, data, the variant of the defect, edge-case limits), plus its expected solution, its hidden tests and its **Prepared questions** (BR-002, ADR 0007). The same seed and the same Blueprint version always fill the same part. Code: `blueprint`.
-_Avoid_: template, pattern, bank item, question.
+The code of one kind of **Part**, written and versioned by the team, with gaps the server fills from the **Seed** (names, data), used when no AI can write the challenge (BR-002, ADR 0001). Comes with its expected solution, hidden checks and **Prepared questions**. Code: `Blueprint`, `blueprint_id`.
+_Avoid_: template, question bank, mock.
+
+**Prepared question**:
+A question about one **Part**, written with it by the AI or by the team (**Blueprint**) and kept on the server, that the **Interview** asks only when no AI can write one (BR-002, BR-006). Code: `prepared_questions`.
+_Avoid_: question bank, quiz, follow-up.
 
 **Seed**:
-The value the server fills the Blueprints from. With the Blueprint versions, it reproduces the challenge exactly, for audit and for a scripted demo.
+The value that generates the challenge; with the **Blueprint** versions, it reproduces a filled one exactly, for audit.
 _Avoid_: template.
-
-**Visible test** / **Hidden test**:
-A check of a part's solution run by the server: one the candidate sees and can run before submitting, or one they never see, which decides the part's result (BR-004). Code: `visible_tests`, `hidden_tests`.
-_Avoid_: test case, sample, answer key.
-
-**Hotfix**:
-The last Full Stack part: a production incident to fix fast, such as a route that crashes or answers 503 on a large payload, or one too slow for its input (BR-018). Code: `hotfix`.
-_Avoid_: performance part, bonus, optimization.
 
 **Execution**:
 Running the candidate's solution in the isolated environment and getting the test results (BR-003, BR-004). Code: `execution`.
@@ -86,18 +90,6 @@ _Avoid_: chat, oral exam, defense.
 One turn of the interview: the AI asks, the candidate answers.
 _Avoid_: follow-up, message.
 
-**Opening question**:
-The fixed first question of every interview: how hard the challenge was and what the candidate did. Asked without an AI; its answer is graded for coherence with the submitted code (BR-006). Code: `opening_question`.
-_Avoid_: warm-up, survey, icebreaker.
-
-**Prepared question**:
-A question written in a Blueprint about its own defect, asked when both AI providers fail (BR-006). Code: `prepared_questions`.
-_Avoid_: generic question, fallback question, default question.
-
-**Awaiting grade**:
-The state of an assessment whose interview ended and whose report does not exist yet: the AI has not graded it, or its quota is spent (BR-019). Neither passed nor not passed. Code: status `awaiting_grade`.
-_Avoid_: pending (also used for an interview waiting for the candidate), processing, under review.
-
 **Hint**:
 Help the candidate asks for during the challenge; it counts toward the Independence Score (see D-05 in the PRD). Code: `hint`.
 _Avoid_: help, tip, clue.
@@ -115,19 +107,23 @@ The candidate ending an assessment in progress on their own; it counts as not pa
 _Avoid_: cancel, quit, give up.
 
 **Waiting period**:
-The N days after an assessment that did not pass before a new assessment on the same track opens (BR-014, D-11). Code: `waiting_period`.
+The days after a finished assessment, passed or not, before a new assessment on the same track opens (BR-014, D-11). Code: `ASSESSMENT_WAIT_DAYS`, error `ASSESSMENT_WAITING_PERIOD`.
 _Avoid_: cooldown, lockout, ban.
 
+**Challenge time**:
+The time the candidate has to work on the challenge, counted by the server from when the challenge is shown (BR-017). The countdown on the screen only displays it. Code: `deadline`, `challenge_time`.
+_Avoid_: timer (that is the one on the screen), timeout, session time.
+
 **Independence Score**:
-The candidate's autonomy score, computed by the server (BR-007, formula in D-03). Code: `independence_score`.
+The candidate's autonomy score, computed by the server (BR-007; how it combines its inputs is open, D-03). Code: `independence_score`.
 _Avoid_: autonomy score, cheat score.
 
 **Certificate**:
-The immutable record issued at the end of a passed assessment (BR-008). Code: `certificate`.
+The immutable record issued at the end of a passed assessment (BR-008). Code: `certificate`; stored as `StoredCertificate` (canonical record, certificate hash and salt).
 _Avoid_: diploma, badge, seal. "Seal" never names the certificate; in the code, `seal` is only the operation that computes a certificate hash (see Certificate hash).
 
 **Certificate hash**:
-The certificate's public id, used in the link and the QR Code (ADR 0004). Sealing a canonical record computes it; verification recomputes it. Code: `certificate_hash`; the operations `CertificateHasher.seal` and `CertificateHasher.matches`.
+The certificate's public id, used in the link and the QR Code (ADR 0004). Sealing a canonical record computes it; verification recomputes it. Code: `certificate_hash`; the operations `CertificateHasher.seal` and `CertificateHasher.matches`; on the web, `certificateId` (`isCertificateId`, `CertificateQrCode`).
 _Avoid_: code, token, key.
 
 **Canonical record**:
@@ -135,7 +131,7 @@ The fixed, versioned set of certificate fields the certificate hash covers: the 
 _Avoid_: payload, body, certificate data.
 
 **Verification page**:
-The public page where the recruiter checks a certificate (BR-009). Web route `verify/[certificateId]`.
+The public page where the recruiter checks a certificate (BR-009). Web route `verify/[certificateId]`. Behind it, `CertificateVerification` answers valid (with the public summary), invalid or not found; valid means the stored record matches the certificate hash, not who issued it (D-10).
 _Avoid_: validation page, lookup.
 
 **BFF**:
@@ -146,16 +142,21 @@ _Avoid_: gateway, middleware, backend (that is FastAPI).
 The Redis cache of FastAPI answers that are the same for every visitor, kept by the BFF (ADR 0005). Code: `getPublic`.
 _Avoid_: Next cache, CDN cache.
 
+**Circuit**:
+Per AI provider, open after repeated availability failures; while open the provider is skipped at once. After the cool-down, a background **Probe** makes a trial call and closes it on success (ADR 0001). Code: `CircuitStore`, `AiCircuitProbe`; Redis keys `ai_circuit_open`, `ai_circuit_cooldown`.
+_Avoid_: breaker (alone), health check, fuse.
+
 ## Relationships
 
 - A **Candidate** has one **Account**, which has many **Login sessions**.
+- An **Account** has at most one Google and one GitHub **Linked provider**; each provider account is linked to one **Account**.
 - An **Assessment** belongs to one **Candidate** and one **Track**, and has one **Challenge**.
-- A **Challenge** has 2 (Data Engineer) or 3 (Full Stack) **Parts**; each **Part** is filled from one **Blueprint** and the challenge's **Seed**.
-- An **Assessment** has many **Executions**, one **Submission**, one **Interview** with an **Opening question** and 2 to 3 **Questions**, one **Report** and at most one **Certificate**.
+- A **Challenge** has the **Parts** its **Track** sets; each **Part** has its **Prepared questions**.
+- An **Assessment** has many **Executions**, one **Submission**, one **Interview** with 1 to 3 **Questions** (none when no **Part** was answered), one **Report** and at most one **Certificate**.
 - A **Certificate** is found by its **Certificate hash** on the **Verification page**.
 
 ## Flagged ambiguities
 
-- `sessionId` (web route `assessment/[sessionId]`) and `challenge_id` (API) look like the same assessment id under two names. Recommendation: one id, `assessmentId` on the web and `assessment_id` in the API, with the challenge inside the assessment.
+- `sessionId` (web route `assessment/[sessionId]`) is the assessment's id. The API calls it `assessment_id`, with the challenge inside the assessment and no id of its own; the web still has to rename it to `assessmentId`.
 - `certificateId` (web route `verify/[certificateId]`) and `{hash}` (API `GET /certificate/{hash}`) are the same value. Recommendation: call it `certificateHash` on both sides.
 - The original description uses "attempt" as a synonym for **Assessment**; use **Assessment**.

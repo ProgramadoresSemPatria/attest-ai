@@ -15,6 +15,10 @@ def create_engine(url: str) -> AsyncEngine:
     return create_async_engine(
         url,
         pool_pre_ping=True,
+        # Bound values (e-mails, password hashes, candidate names, certificate salts) stay out of the text
+        # SQLAlchemy writes for an error. It does not reach the driver's own error, chained under it, whose
+        # DETAIL can quote the failing row: `presentation.middleware.unhandled_errors` logs no such message.
+        hide_parameters=True,
         pool_size=POOL_SIZE,
         max_overflow=MAX_OVERFLOW,
         pool_timeout=POOL_TIMEOUT,

@@ -26,3 +26,17 @@ class CertificateRecord:
     technical_score: int = field(repr=False)
     track: Track = field(repr=False)
     format: str = field(default=CERTIFICATE_FORMAT_V1, repr=False)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StoredCertificate:
+    """A certificate as stored at issue (ADR 0004): its canonical record and the hash and salt sealed with it.
+
+    Written once and never replaced. The hash is the public identifier, a bearer link; the salt never leaves
+    the server. Neither shows in the repr, and the record hides its own fields. A plain carrier, like the
+    record: the rules live in `src.domain.policies.certificate_record`.
+    """
+
+    record: CertificateRecord
+    certificate_hash: str = field(repr=False)
+    salt: bytes = field(repr=False)

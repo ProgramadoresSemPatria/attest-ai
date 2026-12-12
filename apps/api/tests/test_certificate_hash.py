@@ -11,7 +11,6 @@ import json
 import logging
 import secrets
 from datetime import UTC, datetime, timedelta, timezone, tzinfo
-from typing import Any
 from uuid import UUID
 
 import pytest
@@ -121,7 +120,7 @@ GOLDEN = [
 HASHER = Sha256CertificateHasher()
 
 
-def _v1(**changes: Any) -> CertificateRecord:
+def _v1(**changes: object) -> CertificateRecord:
     return dataclasses.replace(V1_RECORD, **changes)
 
 
@@ -375,7 +374,10 @@ STRUCTURE_FAILURES = [
     pytest.param({"format": b"attest.ai/certificate/v1"}, "format", RecordRule.TYPE, id="format-bytes"),
     pytest.param({"issued_at": "2026-12-12T14:03:07Z"}, "issued_at", RecordRule.TYPE, id="time-text"),
     pytest.param(
-        {"issued_at": datetime(2026, 12, 12, 14, 3, 7)}, "issued_at", RecordRule.TIMEZONE, id="time-naive"
+        {"issued_at": datetime(2026, 12, 12, 14, 3, 7)},  # noqa: DTZ001 (naive on purpose)
+        "issued_at",
+        RecordRule.TIMEZONE,
+        id="time-naive",
     ),
     pytest.param(
         {"issued_at": datetime(2026, 12, 12, 14, 3, 7, tzinfo=timezone(timedelta(hours=-3)))},
@@ -424,7 +426,7 @@ for _score in ("independence_score", "reasoning_score", "technical_score"):
 
 
 @pytest.mark.parametrize(("changes", "field", "rule"), STRUCTURE_FAILURES)
-def test_structure_refuses(changes: dict[str, Any], field: str, rule: RecordRule) -> None:
+def test_structure_refuses(changes: dict[str, object], field: str, rule: RecordRule) -> None:
     record = _v1(**changes)
     with pytest.raises(InvalidCertificateRecord) as caught:
         check_structure(record)
@@ -450,7 +452,7 @@ def test_structure_refuses_something_that_is_not_a_record() -> None:
         pytest.param({"technical_score": 0, "reasoning_score": 100}, id="score-limits"),
     ],
 )
-def test_structure_accepts_the_limits(changes: dict[str, Any]) -> None:
+def test_structure_accepts_the_limits(changes: dict[str, object]) -> None:
     check_for_issue(_v1(**changes))
 
 
@@ -609,7 +611,7 @@ TAMPERED = [
 
 
 @pytest.mark.parametrize(("changes", "digest"), TAMPERED)
-def test_tampered_record_does_not_match_the_original_hash(changes: dict[str, Any], digest: str) -> None:
+def test_tampered_record_does_not_match_the_original_hash(changes: dict[str, object], digest: str) -> None:
     tampered = _v1(**changes)
     assert HASHER.matches(tampered, V1_SALT, V1_DIGEST) is False
     assert HASHER.matches(tampered, V1_SALT, digest) is True
@@ -628,7 +630,7 @@ def test_tampered_record_does_not_match_the_original_hash(changes: dict[str, Any
     ],
 )
 def test_every_field_is_covered_by_the_hash(field: str) -> None:
-    replacements: dict[str, Any] = {
+    replacements: dict[str, object] = {
         "assessment_id": UUID("00000000-0000-4000-8000-000000000000"),
         "candidate_name": "Maria Silvb",
         "independence_score": 90,
@@ -679,7 +681,7 @@ def test_tampered_hash_does_not_match(certificate_hash: str) -> None:
         pytest.param(None, id="none"),
     ],
 )
-def test_malformed_hash_is_refused(certificate_hash: Any) -> None:
+def test_malformed_hash_is_refused(certificate_hash: object) -> None:
     assert is_well_formed_certificate_hash(certificate_hash) is False
     assert HASHER.matches(V1_RECORD, V1_SALT, certificate_hash) is False
 
@@ -695,7 +697,7 @@ def test_malformed_hash_is_refused(certificate_hash: Any) -> None:
         pytest.param(None, id="none"),
     ],
 )
-def test_malformed_salt_is_refused(salt: Any) -> None:
+def test_malformed_salt_is_refused(salt: object) -> None:
     assert HASHER.matches(V1_RECORD, salt, V1_DIGEST) is False
 
 
@@ -707,7 +709,7 @@ def test_malformed_salt_is_refused(salt: Any) -> None:
         pytest.param(V1_CANONICAL, id="canonical-bytes"),
     ],
 )
-def test_malformed_stored_record_is_refused(record: Any) -> None:
+def test_malformed_stored_record_is_refused(record: object) -> None:
     assert HASHER.matches(record, V1_SALT, V1_DIGEST) is False
 
 
@@ -868,7 +870,7 @@ NAME_HELPER_FAILURES = [
 
 
 @pytest.mark.parametrize(("name", "rule"), NAME_HELPER_FAILURES)
-def test_candidate_name_helper_refuses_exactly_what_issue_refuses(name: Any, rule: RecordRule) -> None:
+def test_candidate_name_helper_refuses_exactly_what_issue_refuses(name: object, rule: RecordRule) -> None:
     with pytest.raises(InvalidCertificateRecord) as from_helper:
         check_candidate_name(name)
     with pytest.raises(InvalidCertificateRecord) as from_issue:

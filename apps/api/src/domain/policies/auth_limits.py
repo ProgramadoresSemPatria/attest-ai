@@ -1,4 +1,4 @@
-"""Time windows and attempt limits of BR-011, BR-012 and BR-013, in seconds."""
+"""Time windows and attempt limits of BR-011, BR-012, BR-013 and BR-016, in seconds."""
 
 HOUR = 60 * 60
 
@@ -16,3 +16,6 @@ LOGIN_WINDOW = 15 * 60
 SIGN_UPS_PER_IP_PER_HOUR = 10
 RESENDS_PER_EMAIL_PER_HOUR = 5
 RESET_REQUESTS_PER_EMAIL_PER_HOUR = 5
+
+# A provider login must come back from the provider within this window (BR-016).
+OAUTH_ATTEMPT_TTL = 10 * 60

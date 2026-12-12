@@ -4,6 +4,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from pydantic.alias_generators import to_camel
 
+from src.domain.value_objects.identity_provider import IdentityProvider
+
 # The strength rule (BR-011) is checked in the use case; here only a size cap, so a huge
 # body never reaches bcrypt.
 Password = Annotated[str, Field(min_length=1, max_length=128)]
@@ -42,3 +44,7 @@ class AccountResponse(ApiModel):
 
 class MessageResponse(ApiModel):
     message: str
+
+
+class ProvidersResponse(ApiModel):
+    providers: list[IdentityProvider]

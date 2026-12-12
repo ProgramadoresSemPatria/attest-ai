@@ -1,0 +1,927 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>attest.ai · mockup do front-end</title>
+<meta name="claude:search" content="Mockup clicável e escuro do front-end de uma plataforma de certificação técnica: landing, cadastro, painel, desafio com editor SQL, entrevista, relatório e verificação pública do certificado. Um menu lateral alterna páginas, abas trocam estados (vazio, carregando, erro, regras de negócio) e há modo celular. Protótipo de interface com dados fictícios.">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@500;600&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
+<!--
+  Mockup only: fictional sample data, no backend. Dark theme is the only theme.
+  Tokens below are the proposed dark palette (hex) for docs/frontend-plan.md; contrast ratios
+  are computed live on the "Referência visual" page.
+-->
+<style type="text/tailwindcss">
+@theme {
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-serif: "IBM Plex Serif", ui-serif, Georgia, serif;
+
+  --color-bg: #0F1218;          /* background: night paper */
+  --color-surface: #161B24;     /* card, popover */
+  --color-surface-2: #1D2330;   /* muted, secondary */
+  --color-line: #283040;        /* decorative border */
+  --color-field: #5C677D;       /* input/control boundary, >= 3:1 */
+  --color-ink: #E9E7E2;         /* foreground */
+  --color-ink-muted: #9AA3B2;   /* muted-foreground */
+  --color-primary: #3D5FC4;     /* ink blue: buttons */
+  --color-primary-hover: #4A6CD1;
+  --color-on-primary: #FFFFFF;
+  --color-link: #93AEF7;        /* links, focus ring, active text */
+  --color-score: #6B8BE8;       /* score bars: one blue only */
+  --color-success: #5CC49F;     /* only "Aprovado" and "Certificado válido" */
+  --color-success-muted: #10261E;
+  --color-warning: #F0B85A;     /* timer under 10 min, waiting period */
+  --color-warning-muted: #2B2210;
+  --color-danger: #F2837A;      /* error text */
+  --color-danger-solid: #C2352E;/* destructive button */
+  --color-danger-muted: #2C1515;
+  --color-chrome: #08090C;      /* mockup chrome, not product */
+}
+@layer base {
+  html { background: var(--color-chrome); color-scheme: dark; }
+  body { font-family: var(--font-sans); }
+  :focus-visible { outline: 2px solid var(--color-link); outline-offset: 2px; border-radius: 0.375rem; }
+  [contenteditable]:focus-visible { outline-offset: -2px; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  }
+}
+</style>
+</head>
+<body class="min-h-dvh text-ink antialiased">
+
+<div class="flex min-h-dvh flex-col lg:flex-row">
+  <!-- Mockup chrome -->
+  <aside class="border-b border-white/10 bg-chrome lg:sticky lg:top-0 lg:h-dvh lg:w-64 lg:shrink-0 lg:overflow-y-auto lg:border-b-0 lg:border-r">
+    <div class="p-4">
+      <p class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Mockup · sem backend</p>
+      <p class="mt-1 font-semibold">attest<span class="text-link">.</span>ai</p>
+      <p class="mt-1 text-xs text-ink-muted">Dados fictícios. Tema escuro único.</p>
+    </div>
+    <nav aria-label="Páginas do mockup" class="px-2 pb-2">
+      <p class="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Fluxo</p>
+      <ol id="pageNav" class="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible"></ol>
+    </nav>
+    <div class="px-2 pb-2">
+      <p class="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Diálogos</p>
+      <div id="dialogNav" class="flex flex-wrap gap-1 lg:flex-col"></div>
+    </div>
+    <div class="px-4 pb-6">
+      <p class="pb-1 text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Largura</p>
+      <div id="deviceNav" class="inline-flex rounded-lg border border-white/10 p-0.5"></div>
+    </div>
+  </aside>
+
+  <main class="flex-1 min-w-0 p-3 lg:p-6">
+    <div class="mb-3 space-y-3">
+      <div>
+        <p class="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">Estado</p>
+        <div id="stateNav" role="tablist" aria-label="Estados da página" class="mt-1 flex flex-wrap gap-1"></div>
+      </div>
+      <div id="note" class="rounded-lg border border-dashed border-white/15 bg-chrome px-3 py-2 text-xs leading-relaxed text-ink-muted"></div>
+    </div>
+    <div id="frameWrap" class="mx-auto transition-[max-width] duration-200">
+      <div id="frame" class="@container relative min-h-[760px] overflow-hidden rounded-xl border border-white/10 bg-bg"></div>
+    </div>
+  </main>
+</div>
+
+<div id="overlayHost"></div>
+
+<script>
+/* ---------- sample data (fictional; from the "Sample data" section of the plan) ---------- */
+const HASH = '9f2c4e7a1b3d5f60718293a4b5c6d7e8f9012345678abcdef0123456789abcd';
+const HASH_SHORT = HASH.slice(0, 8) + '…' + HASH.slice(-6);
+const EMAIL = 'ana.souza@exemplo.com';
+const STATEMENT = 'Uma rede de lojas quer saber, para cada cliente, qual foi o primeiro pedido acima de R$ 500 em 2026.';
+const QUESTION = 'Por que ROW_NUMBER() e não RANK() nesta linha? O que mudaria se dois pedidos tivessem a mesma data?';
+const TABLES = {
+  pedidos: {
+    cols: [['id_pedido', 'INTEGER'], ['id_cliente', 'INTEGER'], ['data', 'DATE'], ['valor', 'DECIMAL(10,2)']],
+    rows: [['1001', '17', '2026-01-14', '320.00'], ['1002', '17', '2026-02-03', '780.50'], ['1003', '42', '2026-02-03', '515.00'], ['1004', '8', '2025-12-29', '940.00'], ['1005', '42', '2026-03-11', '1210.00']],
+  },
+  clientes: {
+    cols: [['id_cliente', 'INTEGER'], ['nome', 'VARCHAR'], ['cidade', 'VARCHAR']],
+    rows: [['8', 'Bruno Teixeira', 'Curitiba'], ['17', 'Marina Lopes', 'Recife'], ['23', 'Caio Ramos', 'Belém'], ['42', 'Júlia Prado', 'Campinas'], ['51', 'Rafael Nunes', 'Natal']],
+  },
+  itens: {
+    cols: [['id_pedido', 'INTEGER'], ['produto', 'VARCHAR'], ['quantidade', 'INTEGER']],
+    rows: [['1001', 'Cafeteira', '1'], ['1002', 'Liquidificador', '2'], ['1002', 'Jarra', '1'], ['1003', 'Panela de pressão', '1'], ['1005', 'Air fryer', '1']],
+  },
+};
+const SQL = `WITH pedidos_2026 AS (
+  SELECT id_pedido, id_cliente, data, valor
+  FROM pedidos
+  WHERE valor > 500
+    AND data >= DATE '2026-01-01'
+    AND data <  DATE '2027-01-01'
+),
+numerados AS (
+  SELECT *,
+         ROW_NUMBER() OVER (PARTITION BY id_cliente ORDER BY data) AS ordem
+  FROM pedidos_2026
+)
+SELECT c.nome, n.id_pedido, n.data, n.valor
+FROM numerados n
+JOIN clientes c ON c.id_cliente = n.id_cliente
+WHERE n.ordem = 1;`;
+const SQL_TYPO = SQL.replace('  FROM pedidos_2026', '  FORM pedidos_2026');
+const SCORES_PASS = [['Competência técnica', 88], ['Raciocínio', 80], ['Independence Score', 76]];
+const SCORES_FAIL = [['Competência técnica', 58], ['Raciocínio', 72], ['Independence Score', 81]];
+const FEEDBACK_PASS = [
+  ['O que você fez bem', 'Você filtrou os pedidos de 2026 e o valor mínimo antes de numerar as linhas, o que deixa a função de janela trabalhar sobre menos dados. Os nomes das CTEs explicam cada etapa.'],
+  ['O que deu errado', 'Na entrevista, a explicação sobre pedidos com a mesma data ficou incompleta: você disse que ROW_NUMBER() escolhe uma linha, mas não disse qual critério decide entre dois pedidos do mesmo dia.'],
+  ['O que melhorar', 'Quando a ordenação puder empatar, deixe o critério de desempate explícito e explique por que ele faz sentido para o negócio.'],
+  ['O que estudar', 'Diferenças entre ROW_NUMBER(), RANK() e DENSE_RANK(); ordenação determinística em funções de janela.'],
+];
+const FEEDBACK_FAIL = [
+  ['O que você fez bem', 'Você separou o filtro de 2026 da escolha do primeiro pedido em CTEs e explicou essa divisão com clareza na entrevista.'],
+  ['O que deu errado', 'A consulta não segue um dos limites do enunciado ao filtrar o valor dos pedidos; por isso nem todos os testes passaram.'],
+  ['O que melhorar', 'Antes de enviar, releia cada condição do enunciado e confira se o operador da consulta diz o mesmo que o texto.'],
+  ['O que estudar', 'Operadores de comparação e limites inclusivos e exclusivos; filtros de data com intervalos semiabertos.'],
+];
+
+/* ---------- copy (exact strings from the plan's "Copy" section) ---------- */
+const C = {
+  heroTitle: 'Certificação técnica baseada em evidências.',
+  heroBody: 'Resolva um desafio inédito, execute sua solução no servidor e explique suas decisões numa entrevista conduzida por IA. O recrutador confere seu certificado por um link público.',
+  steps: ['1. Escolha uma trilha', '2. Resolva o desafio', '3. Explique suas decisões', '4. Receba o relatório e o certificado'],
+  recruiters: 'Para recrutadores: confira um certificado pelo link ou QR Code que o candidato compartilhou.',
+  timerRule: 'Você terá 60 minutos, contados a partir de agora, para resolver o desafio e responder à entrevista.',
+  telemetry: 'Enquanto você resolve, registramos quando você cola texto (e o trecho colado), quando troca de aba e o tempo gasto. Isso não reprova ninguém: serve para a entrevista perguntar sobre o que você colou.',
+  aiRule: 'Resolva sem assistentes de IA. Consultar documentação e buscar na web é permitido. A entrevista vai perguntar sobre as decisões do seu código.',
+  e429: 'Muitas tentativas. Aguarde um momento e tente de novo.',
+  e503: 'O serviço está indisponível agora. Nada foi perdido: tente de novo em alguns minutos.',
+  session503: 'Não foi possível verificar sua sessão. Tente de novo em alguns minutos.',
+  feedbackFooter: 'Este feedback não traz a solução esperada, para que o desafio continue justo para todos.',
+  verifyFooter: 'Este certificado foi verificado pelo servidor do attest.ai e não foi alterado desde a emissão.',
+};
+
+/* ---------- UI state ---------- */
+const S = { page: 'landing', state: 'principal', device: 'desktop', dialog: null, menu: false, tableTab: 'pedidos', mobileTab: 'enunciado', toast: null };
+let autoTimer = null, toastTimer = null;
+
+/* ---------- helpers ---------- */
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const ic = (n, c = 'size-4') => `<i data-lucide="${n}" class="${c} shrink-0" aria-hidden="true"></i>`;
+
+function btn(label, o = {}) {
+  const variants = {
+    primary: 'bg-primary text-on-primary hover:bg-primary-hover',
+    secondary: 'border border-field text-ink hover:bg-surface-2',
+    ghost: 'text-link hover:bg-surface-2',
+    danger: 'bg-danger-solid text-white hover:brightness-110',
+    'danger-outline': 'border border-danger/60 text-danger hover:bg-danger-muted',
+  };
+  const attrs = [
+    o.go && `data-go="${o.go}"`, o.dialog && `data-dialog="${o.dialog}"`, o.close && 'data-close',
+    o.toast && `data-toast="${esc(o.toast)}"`, o.set && `data-set="${o.set}"`, o.auto && 'data-autofocus',
+    (o.disabled || o.pending) && 'disabled aria-disabled="true"', o.pending && 'aria-busy="true"',
+  ].filter(Boolean).join(' ');
+  const lead = o.pending ? ic('loader-circle', 'size-4 animate-spin') : o.icon ? ic(o.icon) : '';
+  return `<button type="button" ${attrs} class="inline-flex h-11 @3xl:h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium cursor-pointer transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50 ${variants[o.v || 'primary']} ${o.cls || ''}">${lead}${label}${o.trail ? ic(o.trail) : ''}</button>`;
+}
+const link = (label, o = {}) => `<button type="button" ${o.go ? `data-go="${o.go}"` : ''} ${o.dialog ? `data-dialog="${o.dialog}"` : ''} ${o.toast ? `data-toast="${esc(o.toast)}"` : ''} class="cursor-pointer text-link underline-offset-4 hover:underline ${o.cls || ''}">${label}</button>`;
+
+function alertBox(tone, title, body = '', action = '') {
+  const m = {
+    danger: ['border-danger/40 bg-danger-muted', 'text-danger', 'circle-alert'],
+    warning: ['border-warning/40 bg-warning-muted', 'text-warning', 'triangle-alert'],
+    info: ['border-line bg-surface-2', 'text-link', 'info'],
+    success: ['border-success/40 bg-success-muted', 'text-success', 'circle-check'],
+  }[tone];
+  return `<div role="${tone === 'danger' ? 'alert' : 'status'}" class="flex gap-3 rounded-lg border p-4 ${m[0]}">
+    ${ic(m[2], 'size-5 mt-0.5 ' + m[1])}
+    <div class="min-w-0 flex-1 space-y-1">
+      <p class="text-sm font-medium text-ink">${title}</p>
+      ${body ? `<p class="text-sm text-ink-muted">${body}</p>` : ''}
+      ${action ? `<div class="flex flex-wrap gap-2 pt-2">${action}</div>` : ''}
+    </div></div>`;
+}
+function badge(text, tone = 'neutral', icon = '') {
+  const m = {
+    neutral: 'border-line bg-surface-2 text-ink-muted',
+    success: 'border-success/40 bg-success-muted text-success',
+    warning: 'border-warning/40 bg-warning-muted text-warning',
+    info: 'border-link/30 bg-surface-2 text-link',
+  }[tone];
+  return `<span class="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${m}">${icon ? ic(icon, 'size-3.5') : ''}${text}</span>`;
+}
+const sk = (cls) => `<div class="animate-pulse rounded-md bg-surface-2 ${cls}"></div>`;
+const spinner = (text, sub = '') => `<div role="status" aria-live="polite" class="flex flex-col items-center gap-3 py-16 text-center">
+  ${ic('loader-circle', 'size-7 animate-spin text-link')}<p class="text-base text-ink">${text}</p>${sub ? `<p class="max-w-md text-sm text-ink-muted">${sub}</p>` : ''}</div>`;
+
+function scoreRow(label, value, compact = false) {
+  return `<div class="${compact ? 'space-y-1.5' : 'space-y-2'}">
+    <div class="flex items-baseline justify-between gap-4">
+      <span class="text-sm ${compact ? 'text-ink-muted' : 'text-ink'}">${label}</span>
+      <span class="font-mono text-base font-medium tabular-nums text-ink">${value}</span>
+    </div>
+    <div class="h-2 rounded-full bg-line" role="presentation"><div class="h-2 rounded-full bg-score" style="width:${value}%"></div></div>
+  </div>`;
+}
+
+function timerBadge(t, warn) {
+  if (warn) return `<div class="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning-muted px-2.5 py-1.5 text-warning">
+      ${ic('clock')}<span role="timer" aria-label="Tempo restante" data-timer class="font-mono text-sm font-medium tabular-nums">${t}</span>
+      <span class="hidden text-xs @2xl:inline">menos de 10 min</span></div>
+    <p class="sr-only" role="status">Restam menos de 10 minutos.</p>`;
+  return `<div class="flex items-center gap-2 rounded-lg border border-line bg-surface-2 px-2.5 py-1.5 text-ink">
+      ${ic('clock', 'size-4 text-ink-muted')}<span role="timer" aria-label="Tempo restante" data-timer class="font-mono text-sm font-medium tabular-nums">${t}</span></div>`;
+}
+
+const wordmark = (go = 'landing') => `<button type="button" data-go="${go}" class="cursor-pointer text-base font-semibold tracking-tight text-ink">attest<span class="text-link">.</span>ai</button>`;
+
+function publicHeader(actions = true) {
+  return `<header class="flex items-center justify-between border-b border-line px-4 py-3 @3xl:px-8">
+    ${wordmark()}
+    ${actions ? `<div class="flex items-center gap-2">${btn('Entrar', { v: 'ghost', toast: 'A tela de login já existe e não muda.' })}${btn('Criar conta', { v: 'secondary', go: 'signup:principal' })}</div>` : ''}
+  </header>`;
+}
+
+function accountMenu() {
+  return `<div class="relative">
+    <button type="button" data-set="menu" aria-haspopup="menu" aria-expanded="${S.menu}" class="flex h-10 cursor-pointer items-center gap-2 rounded-lg px-2 text-sm text-ink-muted hover:bg-surface-2">
+      ${ic('circle-user-round', 'size-5')}<span class="hidden max-w-44 truncate @3xl:inline">${EMAIL}</span>${ic('chevron-down')}
+      <span class="sr-only">Menu da conta</span>
+    </button>
+    ${S.menu ? `<div role="menu" class="absolute right-0 top-12 z-30 w-64 rounded-lg border border-line bg-surface p-1 shadow-xl shadow-black/40">
+      <p class="truncate px-3 py-2 text-xs text-ink-muted">${EMAIL}</p>
+      <div class="my-1 h-px bg-line"></div>
+      <button type="button" role="menuitem" data-go="landing:principal" class="flex w-full cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm text-danger hover:bg-danger-muted">${ic('log-out')}Sair</button>
+    </div>` : ''}
+  </div>`;
+}
+
+const STEPS = [['desafio', 'Desafio'], ['entrevista', 'Entrevista'], ['relatorio', 'Relatório']];
+function stepper(cur) {
+  const idx = STEPS.findIndex(s => s[0] === cur);
+  const full = STEPS.map(([k, l], i) => {
+    const done = i < idx, now = i === idx;
+    return `<li class="flex items-center gap-1.5 ${now ? 'text-ink font-medium' : done ? 'text-ink-muted' : 'text-ink-muted/70'}" ${now ? 'aria-current="step"' : ''}>
+      ${done ? ic('check', 'size-3.5 text-link') : `<span class="grid size-4 place-items-center rounded-full border ${now ? 'border-link text-link' : 'border-field'} text-[10px]">${i + 1}</span>`}${l}
+    </li>${i < 2 ? `<li aria-hidden="true" class="text-field">${ic('chevron-right', 'size-3.5')}</li>` : ''}`;
+  }).join('');
+  return `<nav aria-label="Etapas da avaliação"><ol class="hidden items-center gap-2 text-sm @3xl:flex">${full}</ol>
+    <p class="text-sm text-ink-muted @3xl:hidden">${STEPS[idx][1]} · ${idx + 1} de 3</p></nav>`;
+}
+
+function appHeader(o = {}) {
+  return `<header class="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5 @3xl:px-6">
+    <div class="flex min-w-0 items-center gap-4">
+      ${wordmark('dashboard:principal')}
+      ${o.step ? `<span class="hidden h-5 w-px bg-line @3xl:block"></span><span class="hidden text-sm text-ink-muted @3xl:inline">Data Engineer</span>${stepper(o.step)}` : ''}
+    </div>
+    <div class="flex items-center gap-2">
+      ${o.timer ? timerBadge(o.timer, o.warn) : ''}
+      ${o.step && o.step !== 'relatorio' ? `<button type="button" data-go="dashboard:andamento" data-toast="O tempo continua contando enquanto você está no painel." class="hidden h-10 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-sm text-link hover:bg-surface-2 @2xl:inline-flex">${ic('layout-dashboard')}Painel</button>` : ''}
+      ${accountMenu()}
+    </div>
+  </header>`;
+}
+
+/* QR Code: illustrative only, the real image comes from the API (BR-008) */
+function qr(size = 120) {
+  const n = 25; let seed = 7; const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+  const finder = (x, y) => { const out = []; for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) { const edge = i === 0 || i === 6 || j === 0 || j === 6; const core = i >= 2 && i <= 4 && j >= 2 && j <= 4; if (edge || core) out.push([x + i, y + j]); } return out; };
+  const inFinder = (x, y) => (x < 8 && y < 8) || (x > n - 9 && y < 8) || (x < 8 && y > n - 9);
+  let cells = [...finder(0, 0), ...finder(n - 7, 0), ...finder(0, n - 7)];
+  for (let x = 0; x < n; x++) for (let y = 0; y < n; y++) if (!inFinder(x, y) && rnd() > 0.52) cells.push([x, y]);
+  return `<svg role="img" aria-label="QR Code do certificado (ilustrativo)" viewBox="-2 -2 ${n + 4} ${n + 4}" width="${size}" height="${size}" class="rounded-md bg-white shrink-0">${cells.map(([x, y]) => `<rect x="${x}" y="${y}" width="1" height="1" fill="#0F1218"/>`).join('')}</svg>`;
+}
+
+/* SQL highlighting for the simulated editor */
+function hl(sql, errLine = -1) {
+  return sql.split('\n').map((line, i) => {
+    let l = esc(line);
+    l = l.replace(/('[^']*')/g, '<span class="text-[#D7C9A8]">$1</span>');
+    l = l.replace(/\b(WITH|AS|SELECT|FROM|WHERE|AND|OVER|PARTITION|BY|ORDER|JOIN|ON|DATE)\b/g, '<span class="text-link">$1</span>');
+    l = l.replace(/\b(ROW_NUMBER)\b/g, '<span class="text-[#E3C27F]">$1</span>');
+    if (line.trim().startsWith('--')) l = `<span class="text-ink-muted">${esc(line)}</span>`;
+    if (i === errLine) l = `<span class="underline decoration-danger decoration-wavy underline-offset-4">${l}</span>`;
+    return l || ' ';
+  }).join('\n');
+}
+function editor(o = {}) {
+  const code = o.empty ? '' : (o.code || SQL);
+  const lines = Math.max(code.split('\n').length, 18);
+  const nums = Array.from({ length: lines }, (_, i) => i + 1).join('\n');
+  return `<div class="relative flex min-h-0 flex-1 overflow-hidden rounded-lg border ${o.readOnly ? 'border-line' : 'border-field'} bg-[#0B0E13]">
+    <pre aria-hidden="true" class="select-none border-r border-line px-3 py-3 text-right font-mono text-[13px] leading-6 text-ink-muted/60">${nums}</pre>
+    <div class="relative min-w-0 flex-1 overflow-auto">
+      ${o.empty ? `<pre aria-hidden="true" class="pointer-events-none absolute inset-0 px-4 py-3 font-mono text-[13px] leading-6 text-ink-muted/70">-- Escreva sua consulta SQL aqui</pre>` : ''}
+      <pre role="textbox" aria-multiline="true" aria-label="Editor SQL" ${o.readOnly ? 'aria-readonly="true" contenteditable="false"' : 'contenteditable="true"'} spellcheck="false" class="min-h-full px-4 py-3 font-mono text-[13px] leading-6 text-ink outline-none ${o.readOnly ? 'opacity-70' : ''}">${hl(code, o.errLine ?? -1)}</pre>
+    </div>
+    ${o.readOnly ? `<span class="absolute right-3 top-3">${badge('Somente leitura', 'neutral', 'lock')}</span>` : ''}
+  </div>`;
+}
+
+function dataTable(cols, rows, caption) {
+  return `<div class="overflow-x-auto rounded-lg border border-line">
+    <table class="w-full min-w-max text-left text-sm">
+      <caption class="sr-only">${caption}</caption>
+      <thead class="bg-surface-2 text-xs text-ink-muted"><tr>${cols.map(c => `<th scope="col" class="px-3 py-2 font-medium">${c}</th>`).join('')}</tr></thead>
+      <tbody class="font-mono text-[13px] tabular-nums">${rows.map(r => `<tr class="border-t border-line">${r.map(v => `<td class="px-3 py-2">${v}</td>`).join('')}</tr>`).join('')}</tbody>
+    </table></div>`;
+}
+
+const authCard = (inner) => `${publicHeader(false)}<div class="flex justify-center px-4 py-10 @3xl:py-16"><div class="w-full max-w-[400px] rounded-xl border border-line bg-surface p-6 @md:p-8">${inner}</div></div>`;
+const field = (id, label, o = {}) => `<div class="space-y-1.5">
+  <label for="${id}" class="block text-sm font-medium text-ink">${label}${o.req ? ' <span class="text-ink-muted" aria-hidden="true">*</span>' : ''}</label>
+  <div class="relative"><input id="${id}" type="${o.type || 'text'}" ${o.ac ? `autocomplete="${o.ac}"` : ''} value="${esc(o.value || '')}" ${o.err ? `aria-invalid="true" aria-describedby="${id}-err"` : o.help ? `aria-describedby="${id}-help"` : ''} ${o.readOnly ? 'readonly' : ''}
+    class="h-11 w-full rounded-lg border ${o.err ? 'border-danger' : 'border-field'} bg-bg px-3 text-base text-ink placeholder:text-ink-muted/70 @3xl:h-10 @3xl:text-sm ${o.type === 'password' ? 'pr-11' : ''}">
+  ${o.type === 'password' ? `<button type="button" class="absolute right-1 top-1/2 grid size-9 -translate-y-1/2 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-surface-2" aria-label="Mostrar senha">${ic('eye')}</button>` : ''}</div>
+  ${o.help && !o.err ? `<p id="${id}-help" class="text-xs text-ink-muted">${o.help}</p>` : ''}
+  ${o.err ? `<p id="${id}-err" class="flex items-center gap-1.5 text-xs text-danger">${ic('circle-alert', 'size-3.5')}${o.err}</p>` : ''}
+</div>`;
+
+/* ================================================================ PAGES ================================================================ */
+const PAGES = [
+  {
+    id: 'landing', label: 'Landing', icon: 'house', states: [
+      ['principal', 'Principal', 'Página estática, sem estados. Sem números, clientes ou depoimentos (PRODUCT.md). Um primário por tela (<i>primary-action</i>): "Criar conta" no herói; no cabeçalho ele é secundário.'],
+    ],
+  },
+  {
+    id: 'signup', label: 'Cadastro', icon: 'user-plus', states: [
+      ['principal', 'Principal', 'Adiciona "Nome completo" (<b>PRD pendente</b>: BR-011 não pede nome; BR-009 o exibe) com <code>autocomplete="name"</code> (<i>autofill-support</i>) e o consentimento obrigatório (<b>PRD pendente</b>: nenhuma tarefa). O link abre a política num diálogo.'],
+      ['validacao', 'Erros de validação', 'Resumo no topo + erro junto a cada campo, ligado por <code>aria-describedby</code> (<i>error-summary</i>, <i>error-placement</i>). Textos de nome e consentimento são propostas; os demais já existem no app.'],
+      ['enviando', 'Enviando', 'Botão pendente, sem envio duplo (<i>loading-buttons</i>).'],
+      ['e429', '429', 'BR-011: no máximo 10 cadastros por IP por hora.'],
+      ['e503', '503', 'BR-012: com o armazenamento de sessão fora, o cadastro é recusado (fail closed).'],
+    ],
+  },
+  {
+    id: 'verify-email', label: 'Verificação de e-mail', icon: 'mail-check', states: [
+      ['principal', 'Principal', 'Tela já construída; mantida. O campo aceita colar o código (<i>accessible-authentication</i>).'],
+      ['invalido', 'Código inválido', 'BR-011: código vale 15 min e trava após 5 tentativas erradas. A mensagem não diz qual dos dois aconteceu.'],
+      ['enviando', 'Enviando', ''],
+      ['e429', '429', ''],
+      ['e503', '503', ''],
+    ],
+  },
+  {
+    id: 'dashboard', label: 'Painel', icon: 'layout-dashboard', states: [
+      ['principal', 'Sucesso', 'Histórico e certificados. Abaixo de 768 px a tabela vira lista (veja em "Celular").'],
+      ['vazio', 'Vazio', ''],
+      ['carregando', 'Carregando', 'Skeletons reservam o espaço (<i>content-jumping</i>); no app, via <code>loading.tsx</code> (stack nextjs).'],
+      ['erro', 'Erro', 'Texto genérico que já existe no app.'],
+      ['e503', '503', ''],
+      ['sessao', 'Sessão 503', 'Compartilhado por todas as páginas logadas.'],
+      ['andamento', 'Em andamento', 'BR-014: com uma avaliação em andamento, "Iniciar avaliação" some; "Retomar" passa a ser o primário. "Abandonar" abre o diálogo.'],
+      ['pendente', 'Pendente (BR-006)', 'Entrevista interrompida porque as duas IAs falharam. Dá para retomar ou abandonar (BR-014).'],
+      ['espera', 'Período de espera', 'BR-014 / D-11 (proposta: 7 dias). Âmbar com ícone e texto, nunca só cor (<i>color-not-only</i>). Link para o feedback: tempo de estudo (BR-015). Histórico com "Não aprovado" e "Abandonada".'],
+      ['removido', 'Após remover certificado', 'BR-009: depois de remover, o link público responde "não encontrado". Confirmação breve (<i>success-feedback</i>).'],
+    ],
+  },
+  {
+    id: 'new', label: 'Nova avaliação', icon: 'list-checks', states: [
+      ['p1-carregando', '1 · Carregando', ''],
+      ['p1', '1 · Escolher trilha', 'BR-001: uma trilha por avaliação. AI Engineer e Full Stack desabilitadas (D-01).'],
+      ['p1-obtido', '1 · Trilha já aprovada', '<b>Diverge do PRD</b>: o plano bloqueia uma trilha já aprovada; o BR-014 permite refazê-la. O estado fica aqui só para decisão.'],
+      ['p1-espera', '1 · Período de espera', 'BR-014: a trilha não aprovada reabre na data; outras trilhas abririam na hora.'],
+      ['p1-409', '1 · Avaliação em andamento', 'BR-014: a recusa nomeia a avaliação em andamento. Texto proposto.'],
+      ['p2', '2 · Antes de começar', 'BR-005: a telemetria é explicada antes de gerar o desafio, sem tom de vigilância: ícone neutro, linguagem de contexto. BR-005: a regra "sem assistentes de IA; documentação e web liberadas" aparece antes de começar, em tom neutro (sem "cola" nem "proibido"). Como fiscalizar ainda está em aberto no PRD.'],
+      ['p2-gerando', '2 · Gerando', 'Clique em "Gerar desafio" no estado anterior: segue para o desafio após o carregamento.'],
+      ['p2-demorado', '2 · Gerando (demorado)', 'Segunda frase quando passa do esperado (<i>loading-states</i>). Proposta: só vale se o tempo começar com o desafio pronto (ponto aberto "o que o timer cobre", alt. B).'],
+      ['p2-429', '2 · 429', 'BR-010: no máximo 5 avaliações por IP por hora.'],
+      ['p2-503', '2 · 503 (IA fora)', ''],
+      ['p2-altb', '2 · Alt. B: timer só no desafio', '<b>Ponto aberto</b>. Alt. A é o texto do plano (desafio + entrevista). Alt. B: o tempo cobre só o desafio, a partir do desafio pronto. Texto proposto.'],
+    ],
+  },
+  {
+    id: 'challenge', label: 'Desafio', icon: 'square-terminal', states: [
+      ['principal', 'Principal', 'Dois painéis; abaixo de 768 px vira abas Enunciado | Tabelas | Editor com barra fixa de envio. "Painel" no cabeçalho avisa que o tempo continua. "O que registramos" fica fixo no rodapé (BR-005). Editor simulado.'],
+      ['timer10', 'Menos de 10 min', 'Fundo âmbar escuro com texto claro (o âmbar puro sobre o fundo daria pouco contraste), ícone e "menos de 10 min"; um único anúncio em <code>role="status"</code> (<i>contextual-live-badge-updates</i>).'],
+      ['carregando', 'Carregando', 'Monaco carrega sem bloquear o enunciado.'],
+      ['vazio', 'Editor vazio', '"Enviar solução" desabilitado com o editor vazio (proposta).'],
+      ['enviando', 'Enviando', 'Editor somente leitura, botão pendente. Segue para a entrevista.'],
+      ['e503', 'Erro 503 no envio', 'A solução <b>não</b> foi enviada e continua no editor (fail closed).'],
+      ['e429', 'Erro 429 no envio', ''],
+      ['sem-entrevista', 'Enviada, entrevista não começou', '<b>Lacuna do plano</b> (BR-006): a primeira pergunta vem na resposta do envio; se as duas IAs falham, a solução <b>foi</b> enviada e a avaliação fica pendente. Texto proposto.'],
+      ['e404', '404', 'Também para a avaliação de outra conta.'],
+      ['exec-a', 'Executar · alt. A', '<b>Ponto aberto D-05</b>, alt. A: "Executar" mostra uma prévia do resultado e conta até 30 execuções (BR-010). Dá lugar ao erro do BR-003.'],
+      ['exec-b', 'Executar · alt. B', '<b>Ponto aberto D-05</b>, alt. B: sem "Executar"; o envio checa a sintaxe antes e devolve o erro sem contar como envio. Texto proposto.'],
+      ['zero-a', 'Tempo esgotado · alt. A', '<b>Ponto aberto</b>, alt. A: envia o que está no editor e segue para a entrevista. Texto proposto.'],
+      ['zero-b', 'Tempo esgotado · alt. B', '<b>Ponto aberto</b>, alt. B: termina como não aprovada, com período de espera (BR-014). Texto proposto.'],
+    ],
+  },
+  {
+    id: 'interview', label: 'Entrevista', icon: 'message-square-text', states: [
+      ['principal', 'Pergunta', 'Rótulo visível no campo (<i>input-labels</i>), aviso de que as perguntas vêm da IA (UX "AI disclaimer"), "Pergunta 2 de até 3" em texto (sem barra: o total não é fixo). Rascunho salvo no navegador (<i>form-autosave</i>, proposta).'],
+      ['carregando', 'Carregando pergunta', ''],
+      ['vazia', 'Resposta vazia', '"Responder" desabilitado.'],
+      ['enviando', 'Enviando', 'Campo somente leitura, sem envio duplo.'],
+      ['e503', '503 (BR-006)', 'As duas IAs fora: a resposta foi salva, nenhum certificado é emitido, a avaliação fica pendente.'],
+      ['e429', '429', ''],
+      ['concluida', 'Concluída', 'Segue para o relatório.'],
+    ],
+  },
+  {
+    id: 'report', label: 'Relatório', icon: 'file-text', states: [
+      ['aprovado', 'Aprovado', 'Verde só em "Aprovado", com ícone. Notas em um único azul, número escrito ao lado (<i>direct-labeling</i>). Feedback em prosa, sem bloco de código (BR-015). Primário: "Copiar link". "Baixar QR Code" é o ponto aberto "página do certificado", alt. A.'],
+      ['nao-aprovado', 'Não aprovado', 'Marcador neutro com ícone, nota baixa no mesmo azul (BR-005: contexto, não punição). Critério de D-03 (proposta). Data de reabertura (BR-014).'],
+      ['gerando', 'Gerando', ''],
+      ['pendente', 'Pendente (IA fora)', 'BR-007 / BR-008: sem relatório validado, nada de nota nem certificado.'],
+      ['emissao', 'Certificado em emissão', '<b>Lacuna do plano</b> (BR-008): aprovado, mas o serviço de certificado falhou. Texto proposto.'],
+      ['removido', 'Certificado removido', '<b>Lacuna do plano</b> (BR-009). Texto proposto.'],
+      ['e404', '404', 'Também para o relatório de outra conta (BR-015).'],
+      ['cert-b', 'Alt. B: página do certificado', '<b>Ponto aberto</b>, alt. B: página privada com layout de impressão (salvar em PDF pelo navegador). A página pública continua sendo a referência.'],
+    ],
+  },
+  {
+    id: 'verify', label: 'Verificação pública', icon: 'shield-check', device: 'mobile', states: [
+      ['valido', 'Válido', 'Aberta por QR Code: celular primeiro. Só os campos do BR-009: nome, trilha, data, 3 notas e validade. Nada de código, telemetria, entrevista ou feedback.'],
+      ['carregando', 'Carregando', ''],
+      ['e404', 'Não encontrado', 'Removido, desconhecido ou adulterado respondem igual (BR-008, BR-009). Ícone e texto, não só cor.'],
+      ['e503', '503', ''],
+    ],
+  },
+  {
+    id: 'ref', label: 'Referência visual', icon: 'palette', states: [
+      ['tokens', 'Tokens e contraste', 'Paleta escura proposta para o frontend-plan, com o contraste calculado agora, neste navegador.'],
+    ],
+  },
+];
+
+/* ---------------- render functions ---------------- */
+const R = {};
+
+R.landing = () => `${publicHeader()}
+<section class="mx-auto max-w-5xl px-4 py-16 @3xl:px-8 @3xl:py-24">
+  <h1 class="max-w-3xl text-3xl font-semibold leading-tight tracking-tight text-balance @3xl:text-[36px]">${C.heroTitle}</h1>
+  <p class="mt-5 max-w-2xl text-base leading-relaxed text-ink-muted @3xl:text-lg">${C.heroBody}</p>
+  <div class="mt-8 flex flex-wrap items-center gap-4">${btn('Criar conta', { go: 'signup:principal', trail: 'arrow-right' })}
+    <p class="text-sm text-ink-muted">Já tem conta? ${link('Entrar', { toast: 'A tela de login já existe e não muda.' })}</p></div>
+</section>
+<section class="border-y border-line bg-surface/50">
+  <ol class="mx-auto grid max-w-5xl gap-px px-4 py-12 @2xl:grid-cols-2 @4xl:grid-cols-4 @3xl:px-8">
+    ${C.steps.map((s, i) => `<li class="flex items-start gap-3 p-3">${ic(['list-checks', 'square-terminal', 'message-square-text', 'file-check'][i], 'size-5 mt-0.5 text-link')}<span class="text-sm leading-relaxed text-ink">${s}</span></li>`).join('')}
+  </ol>
+</section>
+<section class="mx-auto max-w-5xl px-4 py-16 @3xl:px-8">
+  <h2 class="text-xl font-semibold">Trilhas</h2>
+  <div class="mt-6 grid gap-4 @3xl:grid-cols-3">
+    <div class="rounded-xl border border-line bg-surface p-5"><div class="flex items-center justify-between"><h3 class="font-medium">Data Engineer</h3>${ic('database', 'size-5 text-link')}</div><p class="mt-2 text-sm text-ink-muted">Desafio em SQL</p></div>
+    <div class="rounded-xl border border-line p-5 opacity-60"><div class="flex items-center justify-between"><h3 class="font-medium">AI Engineer</h3>${badge('Em breve')}</div></div>
+    <div class="rounded-xl border border-line p-5 opacity-60"><div class="flex items-center justify-between"><h3 class="font-medium">Full Stack Engineer</h3>${badge('Em breve')}</div></div>
+  </div>
+</section>
+<section class="mx-auto max-w-5xl px-4 pb-16 @3xl:px-8">
+  <div class="flex items-start gap-3 rounded-xl border border-line p-5">${ic('qr-code', 'size-5 mt-0.5 text-link')}<p class="text-sm leading-relaxed text-ink">${C.recruiters}</p></div>
+</section>
+<footer class="border-t border-line px-4 py-6 text-sm @3xl:px-8">${link('Política de privacidade', { dialog: 'privacy' })}</footer>`;
+
+R.signup = (st) => {
+  const v = st === 'validacao', pend = st === 'enviando';
+  const top = v ? alertBox('danger', 'Confira os campos e tente de novo.') : st === 'e429' ? alertBox('danger', C.e429) : st === 'e503' ? alertBox('danger', C.e503) : '';
+  const rules = ['Pelo menos 8 caracteres', 'Uma letra maiúscula (A–Z)', 'Uma letra minúscula (a–z)', 'Um número', 'Um caractere especial', 'Não muito longa (até 72 bytes)'];
+  const met = v ? [true, false, true, false, false, true] : [true, true, true, true, true, true];
+  return authCard(`
+    <h1 class="text-xl font-semibold">Criar conta</h1>
+    <p class="mt-1.5 text-sm text-ink-muted">Depois de criar a conta, confirme o e-mail com o código de verificação que vamos enviar.</p>
+    <form class="mt-6 space-y-4" novalidate onsubmit="return false">
+      ${top}
+      ${field('nome', 'Nome completo', { ac: 'name', req: true, value: v ? '' : 'Ana Souza', help: 'Aparece no seu certificado.', err: v && 'Informe seu nome completo.', readOnly: pend })}
+      ${field('email', 'E-mail', { type: 'email', ac: 'email', req: true, value: v ? 'ana.souza@' : EMAIL, err: v && 'Informe um e-mail válido.', readOnly: pend })}
+      ${field('senha', 'Senha', { type: 'password', ac: 'new-password', req: true, value: v ? 'anasouza1' : 'Ana#Souza2026', err: v && 'A senha não atende aos requisitos.', readOnly: pend })}
+      <ul class="space-y-1 text-xs" aria-label="Requisitos da senha">${rules.map((r, i) => `<li class="flex items-center gap-1.5 ${met[i] ? 'text-ink-muted' : 'text-ink'}">${ic(met[i] ? 'check' : 'circle-dashed', 'size-3.5 ' + (met[i] ? 'text-link' : 'text-ink-muted'))}<span class="sr-only">${met[i] ? 'Atendido: ' : 'Pendente: '}</span>${r}</li>`).join('')}</ul>
+      <div class="space-y-1.5">
+        <label class="flex cursor-pointer items-start gap-2.5 text-sm">
+          <input type="checkbox" ${v ? '' : 'checked'} ${v ? 'aria-invalid="true" aria-describedby="consent-err"' : ''} class="mt-0.5 size-4 accent-[#3D5FC4]">
+          <span>Li e aceito a ${link('Política de privacidade', { dialog: 'privacy' })}</span>
+        </label>
+        ${v ? `<p id="consent-err" class="flex items-center gap-1.5 text-xs text-danger">${ic('circle-alert', 'size-3.5')}Aceite a Política de privacidade para continuar.</p>` : ''}
+      </div>
+      ${btn('Criar conta', { go: 'verify-email:principal', pending: pend, cls: 'w-full' })}
+      <p class="text-center text-sm text-ink-muted">Já tem conta? ${link('Entrar', { toast: 'A tela de login já existe e não muda.' })}</p>
+    </form>`);
+};
+
+R['verify-email'] = (st) => {
+  const inv = st === 'invalido', pend = st === 'enviando';
+  const digits = inv ? ['4', '8', '1', '9', '0', '2'] : pend ? ['4', '8', '1', '9', '0', '7'] : ['4', '8', '1', '', '', ''];
+  const top = inv ? alertBox('danger', 'Código inválido ou expirado. Confira o e-mail ou peça um novo código.') : st === 'e429' ? alertBox('danger', C.e429) : st === 'e503' ? alertBox('danger', C.e503) : '';
+  return authCard(`
+    <h1 class="text-xl font-semibold">Confirme seu e-mail</h1>
+    <p class="mt-1.5 text-sm text-ink-muted">Enviamos um código de 6 dígitos para <span class="text-ink">${EMAIL}</span>. ${link('Usar outro e-mail', { go: 'signup:principal' })}</p>
+    <div class="mt-6 space-y-4">
+      ${top}
+      <div class="space-y-1.5">
+        <label class="block text-sm font-medium" for="otp-0">Código de 6 dígitos</label>
+        <div class="flex gap-2" role="group" aria-label="Código de 6 dígitos">
+          ${digits.map((d, i) => `<input id="otp-${i}" inputmode="numeric" autocomplete="${i === 0 ? 'one-time-code' : 'off'}" maxlength="1" value="${d}" ${inv ? 'aria-invalid="true"' : ''} ${pend ? 'readonly' : ''} class="h-12 w-full min-w-0 rounded-lg border ${inv ? 'border-danger' : 'border-field'} bg-bg text-center font-mono text-lg tabular-nums">`).join('')}
+        </div>
+      </div>
+      ${btn('Confirmar e-mail', { go: 'dashboard:vazio', pending: pend, cls: 'w-full' })}
+      <div class="text-center">${btn('Reenviar código', { v: 'ghost', icon: 'rotate-cw', toast: 'Se houver um pedido pendente para este e-mail, enviamos um novo código.' })}</div>
+    </div>`);
+};
+
+/* ---- dashboard ---- */
+function historyTable(rows) {
+  const sit = { ok: badge('Aprovado', 'success', 'circle-check'), no: badge('Não aprovado', 'neutral', 'circle-minus'), ab: badge('Abandonada', 'neutral', 'circle-x'), pe: badge('Pendente', 'neutral', 'hourglass') };
+  return `<div class="hidden overflow-hidden rounded-xl border border-line @3xl:block">
+    <table class="w-full text-left text-sm"><caption class="sr-only">Histórico de avaliações</caption>
+      <thead class="bg-surface-2 text-xs text-ink-muted"><tr><th scope="col" class="px-4 py-2.5 font-medium">Trilha</th><th scope="col" class="px-4 py-2.5 font-medium">Data</th><th scope="col" class="px-4 py-2.5 font-medium">Situação</th><th scope="col" class="px-4 py-2.5"><span class="sr-only">Ações</span></th></tr></thead>
+      <tbody>${rows.map(r => `<tr class="border-t border-line"><td class="px-4 py-3">${r[0]}</td><td class="px-4 py-3 font-mono tabular-nums text-ink-muted">${r[1]}</td><td class="px-4 py-3">${sit[r[2]]}</td><td class="px-4 py-3 text-right">${r[3] ? link('Ver relatório', { go: r[3] }) : ''}</td></tr>`).join('')}</tbody>
+    </table></div>
+    <ul class="space-y-2 @3xl:hidden" aria-label="Histórico de avaliações">${rows.map(r => `<li class="rounded-xl border border-line p-4"><div class="flex items-center justify-between gap-3"><span class="font-medium">${r[0]}</span>${sit[r[2]]}</div><div class="mt-2 flex items-center justify-between text-sm"><span class="font-mono tabular-nums text-ink-muted">${r[1]}</span>${r[3] ? link('Ver relatório', { go: r[3] }) : ''}</div></li>`).join('')}</ul>`;
+}
+function certCard() {
+  return `<div class="flex flex-col gap-4 rounded-xl border border-line bg-surface p-5 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+    <div class="flex min-w-0 items-start gap-3">${ic('file-badge', 'size-5 mt-0.5 text-link')}<div class="min-w-0"><p class="font-medium">Data Engineer · 08/12/2026</p><p class="mt-0.5 truncate font-mono text-xs text-ink-muted" title="${HASH}">attest.ai/verify/${HASH_SHORT}</p></div></div>
+    <div class="flex flex-wrap gap-2">${btn('Copiar link', { v: 'secondary', icon: 'copy', toast: 'Link copiado.' })}${btn('Ver página', { v: 'ghost', icon: 'external-link', go: 'verify:valido' })}${btn('Remover', { v: 'danger-outline', icon: 'trash-2', dialog: 'remove' })}</div>
+  </div>`;
+}
+R.dashboard = (st) => {
+  const head = (cta = true) => `<div class="flex flex-wrap items-center justify-between gap-4"><h1 class="text-2xl font-semibold">Olá, Ana</h1>${cta ? btn('Iniciar avaliação', { go: 'new:p1', icon: 'plus' }) : ''}</div>`;
+  const wrap = (inner) => `${appHeader()}<div class="mx-auto max-w-[1120px] space-y-8 px-4 py-8 @3xl:px-8 @3xl:py-10">${inner}</div>`;
+  const section = (title, inner) => `<section class="space-y-3"><h2 class="text-sm font-semibold uppercase tracking-wider text-ink-muted">${title}</h2>${inner}</section>`;
+  const ongoing = (pending) => `<section aria-label="Avaliação em andamento" class="rounded-xl border border-link/40 bg-surface p-5 @3xl:p-6">
+      <div class="flex flex-col gap-4 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+        <div class="space-y-1.5">
+          <p class="flex items-center gap-2 font-medium">${ic(pending ? 'hourglass' : 'play', 'size-4 text-link')}Avaliação em andamento · Data Engineer · <span data-timer class="font-mono tabular-nums">42:10</span> restantes</p>
+          ${pending ? `<p class="text-sm text-ink-muted">A entrevista não pôde continuar. Retome quando quiser.</p>` : `<p class="text-sm text-ink-muted">Etapa atual: desafio. O tempo continua contando.</p>`}
+        </div>
+        <div class="flex flex-wrap gap-2">${btn('Abandonar', { v: 'danger-outline', dialog: 'abandon' })}${btn('Retomar', { go: pending ? 'interview:principal' : 'challenge:principal', trail: 'arrow-right' })}</div>
+      </div></section>`;
+  if (st === 'sessao') return `${appHeader()}<div class="mx-auto max-w-lg px-4 py-20">${alertBox('danger', C.session503, '', btn('Tentar de novo', { icon: 'rotate-cw', go: 'dashboard:principal' }))}</div>`;
+  if (st === 'carregando') return wrap(`<div class="flex items-center justify-between">${sk('h-8 w-40')}${sk('h-10 w-44')}</div><div class="space-y-3">${sk('h-4 w-28')}${sk('h-20 w-full')}</div><div class="space-y-3">${sk('h-4 w-24')}${sk('h-11 w-full')}${sk('h-11 w-full')}${sk('h-11 w-full')}</div><p class="sr-only" role="status">Carregando o painel.</p>`);
+  if (st === 'erro') return wrap(`${head(false)}${alertBox('danger', 'Não foi possível concluir. Tente de novo.', '', btn('Tentar de novo', { icon: 'rotate-cw', go: 'dashboard:principal' }))}`);
+  if (st === 'e503') return wrap(`${head(false)}${alertBox('danger', C.e503, '', btn('Tentar de novo', { icon: 'rotate-cw', go: 'dashboard:principal' }))}`);
+  if (st === 'vazio') return wrap(`${head(false)}<div class="flex flex-col items-center gap-4 rounded-xl border border-dashed border-field px-6 py-16 text-center">${ic('clipboard-list', 'size-8 text-ink-muted')}<p class="text-base">Você ainda não fez nenhuma avaliação.</p>${btn('Iniciar avaliação', { go: 'new:p1', icon: 'plus' })}</div>`);
+  if (st === 'andamento' || st === 'pendente') return wrap(`${head(false)}${ongoing(st === 'pendente')}${section('Certificados', certCard())}${section('Histórico', historyTable([['Data Engineer', '09/12/2026', 'pe', ''], ['Data Engineer', '08/12/2026', 'ok', 'report:aprovado']]))}`);
+  if (st === 'espera') return wrap(`${head()}
+      <div class="flex flex-col gap-3 rounded-xl border border-warning/40 bg-warning-muted p-4 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+        <p class="flex items-center gap-2 text-sm text-warning">${ic('calendar-clock')}<span>Data Engineer reabre em 15/12</span></p>
+        <p class="text-sm text-ink">Use esse tempo para ${link('ler o feedback', { go: 'report:nao-aprovado' })}.</p>
+      </div>
+      ${section('Certificados', `<p class="text-sm text-ink-muted">Nenhum certificado no momento.</p>`)}
+      ${section('Histórico', historyTable([['Data Engineer', '08/12/2026', 'no', 'report:nao-aprovado'], ['Data Engineer', '01/12/2026', 'ab', '']]))}`);
+  if (st === 'removido') return wrap(`${head()}${section('Certificados', `<p class="text-sm text-ink-muted">Nenhum certificado no momento.</p>`)}${section('Histórico', historyTable([['Data Engineer', '08/12/2026', 'ok', 'report:removido']]))}`);
+  return wrap(`${head()}${section('Certificados', certCard())}${section('Histórico', historyTable([['Data Engineer', '08/12/2026', 'ok', 'report:aprovado']]))}`);
+};
+
+/* ---- new assessment ---- */
+R.new = (st) => {
+  const wrap = (inner) => `${appHeader()}<div class="mx-auto max-w-[880px] px-4 py-8 @3xl:px-8 @3xl:py-12">${inner}</div>`;
+  if (st.startsWith('p1')) {
+    const passed = st === 'p1-obtido', wait = st === 'p1-espera', busy = st === 'p1-409';
+    const deDisabled = passed || wait;
+    const deTag = passed ? badge('Certificado obtido', 'success', 'circle-check') : wait ? badge('Reabre em 15/12', 'warning', 'calendar-clock') : '';
+    const card = (title, sub, o = {}) => `<label class="relative flex ${o.disabled ? 'cursor-not-allowed opacity-60' : 'cursor-pointer hover:border-field'} flex-col gap-3 rounded-xl border ${o.sel ? 'border-link ring-1 ring-link bg-surface' : 'border-line bg-surface'} p-5">
+        <div class="flex items-start justify-between gap-2"><span class="font-medium">${title}</span><input type="radio" name="trilha" ${o.sel ? 'checked' : ''} ${o.disabled ? 'disabled' : ''} class="mt-1 size-4 accent-[#3D5FC4]"></div>
+        <span class="text-sm text-ink-muted">${sub}</span>${o.tag ? `<span>${o.tag}</span>` : ''}</label>`;
+    const body = st === 'p1-carregando'
+      ? `<div class="grid gap-4 @3xl:grid-cols-3">${sk('h-32')}${sk('h-32')}${sk('h-32')}</div><p class="sr-only" role="status">Carregando trilhas.</p>`
+      : `<fieldset><legend class="sr-only">Trilha</legend><div class="grid gap-4 @3xl:grid-cols-3">
+          ${card('Data Engineer', 'Desafio em SQL', { sel: !deDisabled && !busy, disabled: deDisabled, tag: deTag })}
+          ${card('AI Engineer', 'Python', { disabled: true, tag: badge('Em breve') })}
+          ${card('Full Stack Engineer', 'JavaScript', { disabled: true, tag: badge('Em breve') })}
+        </div></fieldset>`;
+    return wrap(`<p class="text-sm text-ink-muted">Passo 1 de 2</p><h1 class="mt-1 text-2xl font-semibold">Escolha a trilha</h1>
+      <div class="mt-6 space-y-6">
+        ${busy ? alertBox('info', 'Você já tem uma avaliação em andamento: Data Engineer, iniciada em 09/12/2026.', 'Termine ou abandone essa avaliação antes de iniciar outra.', btn('Retomar', { go: 'challenge:principal', trail: 'arrow-right' })) : ''}
+        ${body}
+        <div class="flex justify-end">${btn('Continuar', { go: 'new:p2', trail: 'arrow-right', disabled: deDisabled || busy || st === 'p1-carregando' })}</div>
+      </div>`);
+  }
+  const gen = st === 'p2-gerando' || st === 'p2-demorado';
+  const timerText = st === 'p2-altb' ? 'Você terá 60 minutos para resolver o desafio, contados a partir do momento em que ele aparecer. A entrevista vem depois e não tem tempo limite.' : C.timerRule;
+  const err = st === 'p2-429' ? alertBox('danger', 'Você iniciou muitas avaliações na última hora. Tente de novo mais tarde.') : st === 'p2-503' ? alertBox('danger', 'Não conseguimos gerar o desafio agora. Nada foi iniciado. Tente de novo em alguns minutos.') : '';
+  return wrap(`<p class="text-sm text-ink-muted">Passo 2 de 2 · Data Engineer</p><h1 class="mt-1 text-2xl font-semibold">Antes de começar</h1>
+    <div class="mt-6 space-y-4">
+      ${err}
+      <div class="flex gap-4 rounded-xl border border-line bg-surface p-5">${ic('clock', 'size-5 mt-0.5 text-link')}<div><h2 class="font-medium">Tempo</h2><p class="mt-1.5 text-base leading-relaxed text-ink-muted">${timerText}</p></div></div>
+      <div class="flex gap-4 rounded-xl border border-line bg-surface p-5">${ic('clipboard-list', 'size-5 mt-0.5 text-link')}<div><h2 class="font-medium">O que registramos e por quê</h2><p class="mt-1.5 max-w-prose text-base leading-relaxed text-ink-muted">${C.telemetry}</p></div></div>
+      <div class="flex gap-4 rounded-xl border border-line bg-surface p-5">${ic('book-open', 'size-5 mt-0.5 text-link')}<div><h2 class="font-medium">Regras</h2><p class="mt-1.5 max-w-prose text-base leading-relaxed text-ink-muted">${C.aiRule}</p></div></div>
+      ${gen ? `<div role="status" aria-live="polite" class="flex items-start gap-3 rounded-xl border border-line p-4">${ic('loader-circle', 'size-5 animate-spin text-link')}<div class="space-y-1"><p class="text-sm">Gerando seu desafio. Isso leva alguns segundos.</p>${st === 'p2-demorado' ? `<p class="text-sm text-ink-muted">Ainda gerando. O tempo de 60 minutos só começa quando o desafio aparecer.</p>` : ''}</div></div>` : ''}
+      <div class="flex flex-wrap justify-end gap-2 pt-2">${btn('Voltar', { v: 'secondary', go: 'new:p1', disabled: gen })}${btn('Gerar desafio', { go: 'new:p2-gerando', pending: gen })}</div>
+    </div>`);
+};
+
+/* ---- challenge ---- */
+R.challenge = (st) => {
+  const warn = st === 'timer10';
+  const time = warn ? '08:41' : st.startsWith('zero') ? '00:00' : '47:32';
+  if (st === 'e404') return `${appHeader()}<div class="mx-auto flex max-w-md flex-col items-center gap-4 px-4 py-24 text-center">${ic('search-x', 'size-8 text-ink-muted')}<h1 class="text-xl font-semibold">Avaliação não encontrada.</h1>${btn('Voltar ao painel', { go: 'dashboard:principal' })}</div>`;
+  const loading = st === 'carregando';
+  const readOnly = ['enviando', 'sem-entrevista', 'zero-a', 'zero-b'].includes(st);
+  const mt = S.mobileTab;
+  const show = (k) => (mt === k ? '' : 'hidden');
+  const t = TABLES[S.tableTab];
+  const alertTop = {
+    e503: alertBox('danger', 'Sua solução não foi enviada.', C.e503),
+    e429: alertBox('danger', 'Sua solução não foi enviada.', C.e429),
+    'sem-entrevista': alertBox('warning', 'Sua solução foi enviada. A entrevista não pôde começar agora.', 'Seu progresso está salvo: tente de novo em alguns minutos ou volte pelo painel. Nenhum certificado é emitido sem a entrevista.', btn('Tentar de novo', { icon: 'rotate-cw', go: 'interview:principal' }) + btn('Ir ao painel', { v: 'secondary', go: 'dashboard:pendente' })),
+    'exec-b': alertBox('danger', 'Sua solução não foi enviada: a consulta tem um erro de sintaxe perto de "FORM" (linha 10).', 'Corrija e envie de novo; isso não conta como envio.'),
+    'zero-a': alertBox('info', 'O tempo acabou. Enviamos o que estava no editor.', 'A entrevista começa em seguida.', btn('Ir para a entrevista', { go: 'interview:principal', trail: 'arrow-right' })),
+    'zero-b': alertBox('warning', 'O tempo acabou. A avaliação terminou como não aprovada.', 'Nenhum certificado foi emitido. Data Engineer reabre em 16/12.', btn('Voltar ao painel', { go: 'dashboard:espera' })),
+  }[st] || '';
+  const statement = loading ? `<div class="space-y-3">${sk('h-5 w-28')}${sk('h-4 w-full')}${sk('h-4 w-5/6')}${sk('h-4 w-2/3')}</div>` : `
+    <section class="${show('enunciado')} space-y-3 @3xl:block" aria-labelledby="h-enunciado">
+      <h2 id="h-enunciado" class="text-xs font-semibold uppercase tracking-wider text-ink-muted">Enunciado</h2>
+      <p class="max-w-prose text-base leading-relaxed">${STATEMENT}</p>
+      <p class="text-sm text-ink-muted">Retorne o nome do cliente, o id do pedido, a data e o valor.</p>
+    </section>`;
+  const tables = loading ? `<div class="mt-8 space-y-3">${sk('h-5 w-24')}${sk('h-9 w-64')}${sk('h-40 w-full')}</div>` : `
+    <section class="${show('tabelas')} mt-0 space-y-3 @3xl:mt-8 @3xl:block" aria-labelledby="h-tabelas">
+      <h2 id="h-tabelas" class="text-xs font-semibold uppercase tracking-wider text-ink-muted">Tabelas</h2>
+      <div role="tablist" aria-label="Tabelas do desafio" class="inline-flex rounded-lg border border-line bg-surface-2 p-0.5">
+        ${Object.keys(TABLES).map(k => `<button type="button" role="tab" aria-selected="${S.tableTab === k}" data-set="tableTab:${k}" class="cursor-pointer rounded-md px-3 py-1.5 font-mono text-[13px] ${S.tableTab === k ? 'bg-bg text-ink shadow' : 'text-ink-muted hover:text-ink'}">${k}</button>`).join('')}
+      </div>
+      ${dataTable(['coluna', 'tipo'], t.cols, `Colunas da tabela ${S.tableTab}`)}
+      <h3 class="pt-2 text-sm font-medium text-ink-muted">Prévia (5 linhas)</h3>
+      ${dataTable(t.cols.map(c => c[0]), t.rows, `Prévia da tabela ${S.tableTab}`)}
+    </section>`;
+  const execResult = st === 'exec-a' ? `<div class="space-y-2 border-t border-line pt-3">
+      <div class="flex items-center justify-between text-xs text-ink-muted"><span class="flex items-center gap-1.5">${ic('circle-check', 'size-3.5 text-link')}3 linhas em 42 ms</span><span>Execução 4 de 30</span></div>
+      ${dataTable(['nome', 'id_pedido', 'data', 'valor'], [['Marina Lopes', '1002', '2026-02-03', '780.50'], ['Júlia Prado', '1003', '2026-02-03', '515.00'], ['Bruno Teixeira', '1011', '2026-04-22', '602.90']], 'Resultado da execução')}
+    </div>` : '';
+  const editorPane = `<div class="${show('editor')} min-h-[420px] flex-col gap-3 p-4 @3xl:flex @3xl:min-h-0 @3xl:p-5 ${mt === 'editor' ? 'flex' : ''}">
+      <div class="flex items-center justify-between"><h2 class="text-xs font-semibold uppercase tracking-wider text-ink-muted">Sua solução · SQL</h2>${!readOnly && !loading ? `<span class="flex items-center gap-1.5 text-xs text-ink-muted">${ic('save', 'size-3.5')}Rascunho salvo neste navegador</span>` : ''}</div>
+      ${loading ? sk('flex-1 min-h-[300px]') : editor({ empty: st === 'vazio', readOnly, code: st === 'exec-b' ? SQL_TYPO : SQL, errLine: st === 'exec-b' ? 9 : -1 })}
+      ${execResult}
+    </div>`;
+  const execBtn = st === 'exec-a' ? btn('Executar <kbd class="ml-1 rounded border border-field px-1 font-mono text-[11px] text-ink-muted">Ctrl+Enter</kbd>', { v: 'secondary', icon: 'play', toast: 'Execução simulada.' }) : '';
+  const sendBtn = btn(st === 'enviando' ? 'Enviando…' : 'Enviar solução', { dialog: 'submit', icon: st === 'enviando' ? '' : 'send', pending: st === 'enviando', disabled: loading || st === 'vazio' || ['sem-entrevista', 'zero-a', 'zero-b'].includes(st) });
+  return `${appHeader({ step: 'desafio', timer: time, warn })}
+    <div class="border-b border-line px-4 py-2 @3xl:hidden">
+      <div role="tablist" aria-label="Seções do desafio" class="grid grid-cols-3 rounded-lg border border-line bg-surface-2 p-0.5 text-sm">
+        ${[['enunciado', 'Enunciado'], ['tabelas', 'Tabelas'], ['editor', 'Editor']].map(([k, l]) => `<button type="button" role="tab" aria-selected="${mt === k}" data-set="mobileTab:${k}" class="h-10 cursor-pointer rounded-md ${mt === k ? 'bg-bg text-ink shadow' : 'text-ink-muted'}">${l}</button>`).join('')}
+      </div>
+      <p class="mt-2 flex items-center gap-1.5 text-xs text-ink-muted">${ic('monitor', 'size-3.5')}Para escrever SQL com conforto, prefira um computador. Você pode continuar por aqui.</p>
+    </div>
+    ${alertTop ? `<div class="px-4 pt-4 @3xl:px-6">${alertTop}</div>` : ''}
+    <div class="grid @3xl:h-[620px] @3xl:grid-cols-2">
+      <div class="${mt === 'editor' ? 'hidden' : ''} overflow-y-auto border-line p-4 @3xl:block @3xl:border-r @3xl:p-6">${statement}${tables}</div>
+      ${editorPane}
+    </div>
+    <div class="sticky bottom-0 z-10 flex items-center justify-between gap-3 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur-sm @3xl:px-6">
+      <button type="button" data-dialog="telemetry" class="flex cursor-pointer items-center gap-1.5 text-sm text-link hover:underline">${ic('info')}O que registramos</button>
+      <div class="flex items-center gap-2">${execBtn}${sendBtn}</div>
+    </div>`;
+};
+
+/* ---- interview ---- */
+R.interview = (st) => {
+  const wrap = (inner) => `${appHeader({ step: 'entrevista', timer: '21:05' })}<div class="mx-auto max-w-[720px] px-4 py-8 @3xl:py-12">${inner}</div>`;
+  if (st === 'carregando') return wrap(`<div role="status" aria-live="polite" class="space-y-4"><p class="flex items-center gap-2 text-sm text-ink-muted">${ic('loader-circle', 'size-4 animate-spin text-link')}Preparando a próxima pergunta...</p>${sk('h-4 w-32')}${sk('h-14 w-full')}${sk('h-5 w-full')}${sk('h-5 w-3/4')}${sk('h-36 w-full')}</div>`);
+  if (st === 'concluida') return wrap(spinner('Entrevista concluída. Gerando seu relatório...'));
+  const empty = st === 'vazia', pend = st === 'enviando';
+  const answer = empty ? '' : 'Usei ROW_NUMBER() porque preciso de exatamente um pedido por cliente. Com RANK(), dois pedidos na mesma data receberiam a posição 1 e o cliente apareceria duas vezes.';
+  const err = st === 'e503' ? alertBox('danger', 'Não foi possível continuar a entrevista agora. Seu progresso está salvo: tente de novo em alguns minutos ou volte pelo painel.', '', btn('Tentar de novo', { icon: 'rotate-cw', go: 'interview:principal' }) + btn('Ir ao painel', { v: 'secondary', go: 'dashboard:pendente' })) : st === 'e429' ? alertBox('danger', C.e429) : '';
+  return wrap(`
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <p class="text-sm font-medium">Pergunta 2 de até 3</p>
+      <p class="flex items-center gap-1.5 text-xs text-ink-muted">${ic('bot', 'size-3.5')}Perguntas geradas por IA a partir do seu código</p>
+    </div>
+    <div class="mt-6 space-y-5">
+      ${err}
+      <div class="space-y-2">
+        <p class="text-sm text-ink-muted">Sobre este trecho do seu código:</p>
+        <pre class="overflow-x-auto rounded-lg border border-line bg-[#0B0E13] px-4 py-3 font-mono text-[13px] leading-6">${hl('ROW_NUMBER() OVER (PARTITION BY id_cliente ORDER BY data)')}</pre>
+      </div>
+      <h1 class="text-lg font-medium leading-relaxed">${QUESTION}</h1>
+      <div class="space-y-1.5">
+        <label for="resposta" class="block text-sm font-medium">Sua resposta</label>
+        <textarea id="resposta" rows="6" ${pend ? 'readonly' : ''} aria-describedby="resposta-help" placeholder="Sua resposta..." class="w-full resize-y rounded-lg border border-field bg-bg px-3 py-2.5 text-base leading-relaxed text-ink placeholder:text-ink-muted/70 ${pend ? 'opacity-70' : ''}">${answer}</textarea>
+        <div class="flex flex-wrap items-center justify-between gap-2"><p id="resposta-help" class="text-xs text-ink-muted">Explique com suas palavras.</p><span class="flex items-center gap-1.5 text-xs text-ink-muted">${ic('save', 'size-3.5')}Rascunho salvo neste navegador</span></div>
+      </div>
+      <div class="flex justify-end">${btn(pend ? 'Enviando…' : 'Responder', { go: 'interview:concluida', pending: pend, disabled: empty || st === 'e503' })}</div>
+    </div>`);
+};
+
+/* ---- report ---- */
+function certBlock(kind) {
+  if (kind === 'emissao') return `<section class="rounded-xl border border-line p-5">${alertBox('info', 'Aprovado · certificado em emissão.', 'Volte em alguns minutos. Nada foi perdido.')}</section>`;
+  if (kind === 'removido') return `<section class="flex items-start gap-3 rounded-xl border border-line p-5">${ic('file-x', 'size-5 mt-0.5 text-ink-muted')}<div><h2 class="font-medium">Certificado removido.</h2><p class="mt-1 text-sm text-ink-muted">O link e o QR Code mostram "Certificado não encontrado".</p></div></section>`;
+  return `<section aria-labelledby="h-cert" class="rounded-xl border border-line bg-surface p-5 @3xl:p-6">
+    <div class="flex flex-col gap-5 @2xl:flex-row @2xl:items-center">
+      ${qr(112)}
+      <div class="min-w-0 flex-1 space-y-2">
+        <h2 id="h-cert" class="flex items-center gap-2 font-medium">${ic('file-badge', 'size-4 text-link')}Certificado emitido</h2>
+        <p class="font-serif text-xl">Ana Souza</p>
+        <p class="truncate font-mono text-xs text-ink-muted" title="attest.ai/verify/${HASH}">attest.ai/verify/${HASH_SHORT}</p>
+        <div class="flex flex-wrap gap-2 pt-1">${btn('Copiar link', { icon: 'copy', toast: 'Link copiado.' })}${btn('Baixar QR Code', { v: 'secondary', icon: 'download', toast: 'Download simulado.' })}${btn('Ver página de verificação', { v: 'ghost', icon: 'external-link', go: 'verify:valido' })}</div>
+      </div>
+    </div></section>`;
+}
+R.report = (st) => {
+  const wrap = (inner) => `${appHeader({ step: 'relatorio' })}<div class="mx-auto max-w-[720px] space-y-8 px-4 py-8 @3xl:py-12">${inner}</div>`;
+  if (st === 'gerando') return wrap(spinner('Estamos avaliando sua solução e suas respostas.', 'Isso pode levar alguns segundos. Você pode sair desta página: o relatório fica no painel.'));
+  if (st === 'pendente') return wrap(alertBox('warning', 'Seu relatório ainda não está pronto. Nenhum certificado foi emitido. Volte em alguns minutos.', '', btn('Voltar ao painel', { v: 'secondary', go: 'dashboard:principal' })));
+  if (st === 'e404') return wrap(`<div class="flex flex-col items-center gap-4 py-16 text-center">${ic('search-x', 'size-8 text-ink-muted')}<h1 class="text-xl font-semibold">Não encontramos o que você pediu.</h1>${btn('Voltar ao painel', { go: 'dashboard:principal' })}</div>`);
+  if (st === 'cert-b') return `${appHeader()}<div class="mx-auto max-w-[820px] px-4 py-8 @3xl:py-12">
+      <div class="mb-4 flex flex-wrap items-center justify-between gap-3"><p class="text-sm text-ink-muted">Certificado · Data Engineer</p>${btn('Imprimir ou salvar em PDF', { icon: 'printer', toast: 'Impressão simulada.' })}</div>
+      <article class="aspect-[1/1.414] w-full rounded-lg border border-line bg-surface p-8 @3xl:p-14">
+        <div class="flex h-full flex-col">
+          <p class="text-base font-semibold">attest<span class="text-link">.</span>ai</p>
+          <div class="mt-auto space-y-4">
+            <p class="text-sm uppercase tracking-[0.2em] text-ink-muted">Certificado</p>
+            <p class="text-ink-muted">attest.ai certifica que</p>
+            <p class="font-serif text-4xl @3xl:text-5xl">Ana Souza</p>
+            <p class="text-ink-muted">concluiu a avaliação da trilha <span class="text-ink">Data Engineer</span> em 08/12/2026.</p>
+          </div>
+          <div class="mt-10 grid gap-4 @2xl:grid-cols-3">${SCORES_PASS.map(([l, v]) => `<div class="border-t border-line pt-3"><p class="text-xs text-ink-muted">${l}</p><p class="font-mono text-2xl tabular-nums">${v}</p></div>`).join('')}</div>
+          <div class="mt-auto flex items-end justify-between gap-6 pt-10">
+            <p class="min-w-0 break-all font-mono text-[11px] leading-relaxed text-ink-muted">Verifique em attest.ai/verify/${HASH}</p>${qr(96)}
+          </div>
+        </div>
+      </article></div>`;
+  const pass = st !== 'nao-aprovado';
+  const scores = pass ? SCORES_PASS : SCORES_FAIL;
+  const fb = pass ? FEEDBACK_PASS : FEEDBACK_FAIL;
+  return wrap(`
+    <header class="space-y-4">
+      <p class="text-sm text-ink-muted">Relatório · Data Engineer · 08/12/2026</p>
+      ${pass
+        ? `<div class="flex flex-wrap items-center gap-3"><h1 class="text-2xl font-semibold">Aprovado · Data Engineer</h1>${badge('Aprovado', 'success', 'circle-check')}</div><p class="text-ink-muted">${st === 'aprovado' ? 'Seu certificado foi emitido.' : ''}</p>`
+        : `<div class="flex flex-wrap items-center gap-3"><h1 class="text-2xl font-semibold">Não aprovado desta vez.</h1>${badge('Não aprovado', 'neutral', 'circle-minus')}</div>
+           <p class="text-ink">Faltou: todos os testes passando e nota final de pelo menos 70.</p>
+           <p class="flex items-center gap-2 text-sm text-warning">${ic('calendar-clock')}Nova avaliação de Data Engineer disponível em 15/12</p>`}
+    </header>
+    <section aria-labelledby="h-notas" class="rounded-xl border border-line bg-surface p-5 @3xl:p-6">
+      <div class="flex items-baseline justify-between"><h2 id="h-notas" class="font-medium">Nota final</h2><p class="font-mono text-4xl font-medium tabular-nums">${pass ? 82 : 69}</p></div>
+      <div class="mt-6 space-y-5">${scores.map(([l, v]) => scoreRow(l, v)).join('')}</div>
+      <p class="mt-5 text-xs text-ink-muted">Notas de 0 a 100, calculadas pelo servidor.</p>
+    </section>
+    <section aria-labelledby="h-fb" class="space-y-4">
+      <h2 id="h-fb" class="text-lg font-semibold">Feedback</h2>
+      <div class="grid gap-4 @2xl:grid-cols-2">${fb.map(([h, t]) => `<div class="rounded-xl border border-line p-5"><h3 class="font-medium">${h}</h3><p class="mt-2 text-base leading-relaxed text-ink-muted">${t}</p></div>`).join('')}</div>
+      <p class="flex items-start gap-2 text-sm text-ink-muted">${ic('info', 'size-4 mt-0.5')}${C.feedbackFooter}</p>
+    </section>
+    ${pass ? certBlock(st) : ''}`);
+};
+
+/* ---- public verification ---- */
+R.verify = (st) => {
+  const wrap = (inner) => `<header class="border-b border-line px-5 py-3">${wordmark('landing:principal')}</header><div class="mx-auto max-w-md px-5 py-8">${inner}</div>`;
+  if (st === 'carregando') return wrap(`<div class="space-y-4">${sk('h-6 w-44')}${sk('h-9 w-56')}${sk('h-4 w-32')}${sk('h-4 w-40')}${sk('h-32 w-full')}</div><p class="sr-only" role="status">Verificando o certificado.</p>`);
+  if (st === 'e404') return wrap(`<div class="flex flex-col items-start gap-4 py-8">${ic('search-x', 'size-8 text-ink-muted')}<h1 class="text-xl font-semibold">Certificado não encontrado.</h1><p class="text-base leading-relaxed text-ink-muted">Ele pode ter sido removido ou o link está incorreto.</p></div>`);
+  if (st === 'e503') return wrap(alertBox('danger', 'Não foi possível verificar agora. Tente de novo em alguns minutos.', '', btn('Tentar de novo', { icon: 'rotate-cw', go: 'verify:valido' })));
+  return wrap(`
+    <div class="flex items-center gap-2 rounded-lg border border-success/40 bg-success-muted px-3 py-2.5 text-success">${ic('shield-check', 'size-5')}<p class="font-medium">Certificado válido</p></div>
+    <div class="mt-6 space-y-1">
+      <h1 class="font-serif text-3xl">Ana Souza</h1>
+      <p class="text-lg">Data Engineer</p>
+      <p class="text-sm text-ink-muted">Emitido por attest.ai em 08/12/2026</p>
+    </div>
+    <section aria-label="Notas" class="mt-6 space-y-4 rounded-xl border border-line bg-surface p-5">${SCORES_PASS.map(([l, v]) => scoreRow(l, v, true)).join('')}</section>
+    <p class="mt-6 text-sm leading-relaxed text-ink-muted">${C.verifyFooter}</p>`);
+};
+
+/* ---- reference ---- */
+function lum(hex) { const c = hex.replace('#', '').match(/../g).map(h => parseInt(h, 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; }
+function ratio(a, b) { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return ((x + 0.05) / (y + 0.05)).toFixed(1); }
+R.ref = () => {
+  const rows = [
+    ['Fundo', 'bg', '#0F1218', null, null],
+    ['Superfície (card)', 'surface', '#161B24', null, null],
+    ['Superfície 2 (muted)', 'surface-2', '#1D2330', null, null],
+    ['Texto', 'ink', '#E9E7E2', '#0F1218', 4.5],
+    ['Texto secundário', 'ink-muted', '#9AA3B2', '#161B24', 4.5],
+    ['Borda de controle', 'field', '#5C677D', '#0F1218', 3],
+    ['Borda decorativa', 'line', '#283040', null, null],
+    ['Ação (fundo do botão) × texto branco', 'primary', '#3D5FC4', '#FFFFFF', 4.5],
+    ['Link e foco', 'link', '#93AEF7', '#0F1218', 4.5],
+    ['Barra de nota', 'score', '#6B8BE8', '#283040', 3],
+    ['Aprovado / válido', 'success', '#5CC49F', '#10261E', 4.5],
+    ['Aviso (timer, espera)', 'warning', '#F0B85A', '#2B2210', 4.5],
+    ['Erro (texto)', 'danger', '#F2837A', '#2C1515', 4.5],
+    ['Destrutivo (botão) × texto branco', 'danger-solid', '#C2352E', '#FFFFFF', 4.5],
+  ];
+  return `${publicHeader(false)}<div class="mx-auto max-w-[960px] space-y-10 px-4 py-8 @3xl:px-8">
+    <section class="space-y-3"><h1 class="text-2xl font-semibold">Tokens do tema escuro</h1>
+      <p class="max-w-prose text-sm text-ink-muted">Proposta para substituir a paleta clara do frontend-plan. Mantém o conceito: tinta azul para toda ação, verde só para "Aprovado" e "Certificado válido", sem gradientes. O contraste é calculado agora a partir dos hex.</p>
+      <div class="overflow-x-auto rounded-xl border border-line"><table class="w-full min-w-max text-left text-sm"><caption class="sr-only">Tokens e contraste</caption>
+        <thead class="bg-surface-2 text-xs text-ink-muted"><tr><th class="px-4 py-2 font-medium" scope="col">Papel</th><th class="px-4 py-2 font-medium" scope="col">Token</th><th class="px-4 py-2 font-medium" scope="col">Hex</th><th class="px-4 py-2 font-medium" scope="col">Contraste</th></tr></thead>
+        <tbody>${rows.map(([r, t, h, against, min]) => {
+          const cr = against ? ratio(h, against) : null;
+          return `<tr class="border-t border-line"><td class="px-4 py-2.5"><span class="flex items-center gap-2.5"><span class="size-5 rounded border border-white/15" style="background:${h}"></span>${r}</span></td><td class="px-4 py-2.5 font-mono text-xs text-ink-muted">--color-${t}</td><td class="px-4 py-2.5 font-mono text-xs">${h}</td>
+            <td class="px-4 py-2.5">${cr ? `<span class="font-mono text-xs tabular-nums">${cr}:1</span> <span class="text-xs text-ink-muted">vs ${against} · mín. ${min}:1 ${parseFloat(cr) >= min ? '✓' : '✗'}</span>` : '<span class="text-xs text-ink-muted">superfície</span>'}</td></tr>`;
+        }).join('')}</tbody></table></div>
+    </section>
+    <section class="space-y-4"><h2 class="text-lg font-semibold">Tipografia · IBM Plex</h2>
+      <div class="space-y-3 rounded-xl border border-line p-5">
+        <p class="text-[36px] font-semibold leading-tight">36 · Título da landing</p>
+        <p class="text-2xl font-semibold">24 · Título de página</p>
+        <p class="text-lg font-medium">18 · Pergunta da entrevista</p>
+        <p class="text-base">16 · Texto longo, feedback</p>
+        <p class="text-sm">14 · Interface</p>
+        <p class="text-xs text-ink-muted">12 · Legenda</p>
+        <p class="font-mono text-sm tabular-nums">Plex Mono · 47:32 · ${HASH_SHORT}</p>
+        <p class="font-serif text-2xl">Plex Serif · Ana Souza</p>
+      </div>
+    </section>
+    <section class="space-y-4"><h2 class="text-lg font-semibold">Componentes</h2>
+      <div class="flex flex-wrap gap-2 rounded-xl border border-line p-5">${btn('Primário')}${btn('Secundário', { v: 'secondary' })}${btn('Link', { v: 'ghost' })}${btn('Destrutivo', { v: 'danger' })}${btn('Destrutivo leve', { v: 'danger-outline' })}${btn('Pendente', { pending: true })}${btn('Desabilitado', { disabled: true })}</div>
+      <div class="flex flex-wrap gap-2 rounded-xl border border-line p-5">${badge('Aprovado', 'success', 'circle-check')}${badge('Não aprovado', 'neutral', 'circle-minus')}${badge('Reabre em 15/12', 'warning', 'calendar-clock')}${badge('Em breve')}${timerBadge('47:32')}${timerBadge('08:41', true)}</div>
+    </section>
+  </div>`;
+};
+
+/* ---------------- dialogs ---------------- */
+const DIALOGS = {
+  submit: { title: 'Enviar sua solução?', body: 'Depois do envio você não pode alterá-la, e a entrevista começa em seguida.', actions: () => btn('Continuar editando', { v: 'secondary', close: true, auto: true }) + btn('Enviar solução', { go: 'challenge:enviando', icon: 'send' }), page: 'challenge:principal' },
+  abandon: { title: 'Abandonar a avaliação?', body: 'Ela conta como não aprovada e a trilha Data Engineer só reabre em 7 dias. Nenhum certificado será emitido.', actions: () => btn('Abandonar avaliação', { v: 'danger-outline', go: 'dashboard:espera', toast: 'Avaliação abandonada.' }) + btn('Continuar avaliação', { close: true, auto: true }), page: 'dashboard:andamento' },
+  remove: { title: 'Remover este certificado?', body: 'O link e o QR Code passam a mostrar "Certificado não encontrado". Isso não pode ser desfeito.', actions: () => btn('Manter certificado', { v: 'secondary', close: true, auto: true }) + btn('Remover certificado', { v: 'danger', icon: 'trash-2', go: 'dashboard:removido', toast: 'Certificado removido.' }), page: 'dashboard:principal' },
+  privacy: { title: 'Política de privacidade', body: '<span class="block space-y-3"><span class="block">Pedimos só o seu nome e o seu e-mail. O nome aparece no certificado; o e-mail serve para entrar e receber códigos.</span><span class="block">A página pública do certificado mostra nome, trilha, data e as 3 notas. Seu código, a telemetria e a entrevista nunca são públicos.</span><span class="block text-xs">[Texto completo da política a definir. Resumo de mockup baseado no BR-009 e no PRODUCT.md.]</span></span>', actions: () => btn('Fechar', { close: true, auto: true }), page: 'signup:principal' },
+  telemetry: { title: 'O que registramos', body: `<span class="block space-y-3"><span class="block">${C.telemetry}</span><span class="block">${C.aiRule}</span></span>`, actions: () => btn('Entendi', { close: true, auto: true }), page: 'challenge:principal' },
+};
+
+/* ---------------- shell ---------------- */
+function navTo(target) {
+  const [p, s] = target.split(':');
+  const page = PAGES.find(x => x.id === p);
+  if (p !== S.page) { S.device = page.device || 'desktop'; S.mobileTab = 'enunciado'; }
+  S.page = p; S.state = s || page.states[0][0]; S.dialog = null; S.menu = false;
+  render(); window.scrollTo({ top: 0 });
+}
+function render() {
+  clearTimeout(autoTimer);
+  const page = PAGES.find(p => p.id === S.page);
+  const stDef = page.states.find(s => s[0] === S.state) || page.states[0];
+  document.getElementById('pageNav').innerHTML = PAGES.map((p, i) => `<li><button type="button" data-go="${p.id}" ${p.id === S.page ? 'aria-current="page"' : ''} class="flex w-full cursor-pointer items-center gap-2 whitespace-nowrap rounded-md px-2 py-1.5 text-left text-sm ${p.id === S.page ? 'bg-white/10 text-ink' : 'text-ink-muted hover:bg-white/5 hover:text-ink'}"><span class="w-4 text-right font-mono text-[11px] text-ink-muted">${p.id === 'ref' ? '·' : i + 1}</span>${ic(p.icon, 'size-4')}${p.label}</button></li>`).join('');
+  document.getElementById('dialogNav').innerHTML = [['submit', 'Enviar solução'], ['abandon', 'Abandonar'], ['remove', 'Remover certificado'], ['privacy', 'Política de privacidade'], ['telemetry', 'O que registramos']].map(([k, l]) => `<button type="button" data-open-dialog="${k}" class="cursor-pointer whitespace-nowrap rounded-md px-2 py-1 text-left text-xs text-ink-muted hover:bg-white/5 hover:text-ink">${l}</button>`).join('');
+  document.getElementById('deviceNav').innerHTML = [['desktop', 'monitor', 'Desktop'], ['mobile', 'smartphone', 'Celular']].map(([k, i, l]) => `<button type="button" data-device="${k}" aria-pressed="${S.device === k}" class="flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs ${S.device === k ? 'bg-white/10 text-ink' : 'text-ink-muted hover:text-ink'}">${ic(i, 'size-3.5')}${l}</button>`).join('');
+  document.getElementById('stateNav').innerHTML = page.states.map(([id, label]) => `<button type="button" role="tab" aria-selected="${id === S.state}" data-go="${page.id}:${id}" class="cursor-pointer rounded-md border px-2.5 py-1 text-xs ${id === S.state ? 'border-link/60 bg-white/10 text-ink' : 'border-white/10 text-ink-muted hover:text-ink'}">${label}</button>`).join('');
+  document.getElementById('note').innerHTML = `<span class="font-semibold text-ink">Nota do mockup · ${page.label} › ${stDef[1]}.</span> ${stDef[2] || 'Sem observações além do plano.'}`;
+  document.getElementById('frameWrap').style.maxWidth = S.device === 'mobile' ? '375px' : '1440px';
+  const frame = document.getElementById('frame');
+  frame.innerHTML = R[page.id](S.state) + (S.toast ? `<div role="status" aria-live="polite" class="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-lg border border-line bg-surface px-4 py-3 text-sm shadow-xl shadow-black/40">${ic('check', 'size-4 text-link')}${S.toast}</div>` : '');
+  renderDialog();
+  lucide.createIcons();
+  const autos = { 'new:p2-gerando': 'challenge:principal', 'challenge:enviando': 'interview:principal', 'interview:concluida': 'report:aprovado' };
+  const key = `${S.page}:${S.state}`;
+  if (autos[key]) autoTimer = setTimeout(() => navTo(autos[key]), 2200);
+}
+function renderDialog() {
+  const host = document.getElementById('overlayHost');
+  if (!S.dialog) { host.innerHTML = ''; return; }
+  const d = DIALOGS[S.dialog];
+  const r = document.getElementById('frame').getBoundingClientRect();
+  host.innerHTML = `<div class="fixed inset-y-0 z-40 flex items-center justify-center bg-black/70 p-4" style="left:${r.left}px;width:${r.width}px" data-close-backdrop>
+    <div role="alertdialog" aria-modal="true" aria-labelledby="dlg-t" aria-describedby="dlg-b" class="w-full max-w-md rounded-xl border border-line bg-surface p-6 shadow-2xl shadow-black/60">
+      <h2 id="dlg-t" class="text-lg font-semibold">${d.title}</h2>
+      <div id="dlg-b" class="mt-2 text-sm leading-relaxed text-ink-muted">${d.body}</div>
+      <div class="mt-6 flex flex-col-reverse gap-2 @container sm:flex-row sm:justify-end">${d.actions()}</div>
+    </div></div>`;
+  lucide.createIcons();
+  (host.querySelector('[data-autofocus]') || host.querySelector('button'))?.focus();
+}
+function showToast(msg) { S.toast = msg; clearTimeout(toastTimer); toastTimer = setTimeout(() => { S.toast = null; const t = document.querySelector('#frame > [role=status].fixed'); t && t.remove(); }, 4000); }
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('button, [data-close-backdrop]');
+  if (!el) return;
+  if (el.hasAttribute('data-close-backdrop') && e.target !== el) return;
+  if (el.disabled) return;
+  if (el.dataset.device) { S.device = el.dataset.device; render(); return; }
+  if (el.dataset.openDialog) { const d = DIALOGS[el.dataset.openDialog]; navTo(d.page); S.dialog = el.dataset.openDialog; renderDialog(); return; }
+  if (el.dataset.set) {
+    const [k, v] = el.dataset.set.split(':');
+    if (k === 'menu') S.menu = !S.menu; else S[k] = v;
+    render(); return;
+  }
+  if (el.dataset.toast) showToast(el.dataset.toast);
+  if ('close' in el.dataset || el.hasAttribute('data-close-backdrop')) { S.dialog = null; renderDialog(); }
+  if (el.dataset.dialog) { S.dialog = el.dataset.dialog; S.menu = false; renderDialog(); return; }
+  if (el.dataset.go) { navTo(el.dataset.go); return; }
+  if (el.dataset.toast) render();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && S.dialog) { S.dialog = null; renderDialog(); }
+  if (e.key === 'Escape' && S.menu) { S.menu = false; render(); }
+});
+window.addEventListener('resize', () => S.dialog && renderDialog());
+
+/* live countdown for every [data-timer] */
+setInterval(() => {
+  document.querySelectorAll('[data-timer]').forEach(el => {
+    const [m, s] = el.textContent.split(':').map(Number);
+    let t = m * 60 + s; if (!t) return; t--;
+    el.textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+  });
+}, 1000);
+
+/* deep link: #page--state or #page--state--mobile (letters, digits and hyphens only) */
+function fromHash() {
+  const [p, s, d] = decodeURIComponent(location.hash.slice(1)).split('--');
+  if (p && PAGES.some(x => x.id === p)) { navTo(s ? `${p}:${s}` : p); if (d) { S.device = d; render(); } return true; }
+  return false;
+}
+window.addEventListener('hashchange', fromHash);
+const _render = render;
+render = function () { _render(); history.replaceState(null, '', `#${S.page}--${S.state}${S.device === 'mobile' ? '--mobile' : ''}`); };
+if (!fromHash()) render();
+</script>
+</body>
+</html>

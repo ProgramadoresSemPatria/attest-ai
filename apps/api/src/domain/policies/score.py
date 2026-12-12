@@ -6,12 +6,15 @@ from src.domain.exceptions.report import InvalidScoreInput
 from src.domain.value_objects.track import Track
 
 PART_WEIGHTS: Mapping[Track, tuple[int, ...]] = {
-    Track.DATA_ENGINEER: (40, 60),
+    Track.DATA_ENGINEER: (50, 50),
     Track.FULL_STACK_ENGINEER: (25, 35, 40),
 }
-TECHNICAL_WEIGHT = 50
-REASONING_WEIGHT = 30
-INDEPENDENCE_WEIGHT = 20
+# Whole parts, any of them, that an assessment needs to pass. Only 30% of the final score comes from tests:
+# without this minimum, one part of three and a strong interview would pass in Full Stack.
+MIN_SOLVED_PARTS: Mapping[Track, int] = {Track.DATA_ENGINEER: 1, Track.FULL_STACK_ENGINEER: 2}
+TECHNICAL_WEIGHT = 30
+REASONING_WEIGHT = 45
+INDEPENDENCE_WEIGHT = 25
 PASSING_FINAL = 70
 PASSING_REASONING = 60
 
@@ -30,7 +33,11 @@ def grade(track: Track, parts: Sequence[PartResult], *, reasoning: int, independ
         technical * TECHNICAL_WEIGHT + reasoning * REASONING_WEIGHT + independence * INDEPENDENCE_WEIGHT
     )
     final = weighted / 100
-    passed = final >= PASSING_FINAL and reasoning >= PASSING_REASONING and shares[0] == 1
+    passed = (
+        final >= PASSING_FINAL
+        and reasoning >= PASSING_REASONING
+        and sum(share == 1 for share in shares) >= MIN_SOLVED_PARTS[track]
+    )
     return Report(
         technical=float(technical),
         reasoning=reasoning,
