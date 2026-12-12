@@ -212,6 +212,10 @@ jobs:
           ATTEST_TEST_POSTGRES_URL: postgresql+asyncpg://postgres:ci-throwaway@127.0.0.1:5432/postgres
           ATTEST_TEST_REDIS_URL: redis://127.0.0.1:6379/0
           ATTEST_TEST_E2E: 1
+          # The runner's Google Chrome, not the `chromium` found first on PATH: on Ubuntu 24.04 that Chromium did
+          # not start (no DevTools endpoint; run 48961689083), while Chrome ships its own AppArmor profile. The
+          # sandbox stays on.
+          ATTEST_TEST_CHROME: google-chrome-stable
         run: >-
           pytest -q -ra -p no:cacheprovider -p ci_pytest_completion --junitxml="$RUNNER_TEMP/pytest.xml"
           tests/test_certificate_verification_e2e.py tests/test_candidate_name_e2e.py
