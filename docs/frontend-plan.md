@@ -6,7 +6,7 @@ This file is self-contained on purpose: a person or an AI tool can read only thi
 
 ## Product in one paragraph
 
-attest.ai is evidence-based technical certification. A candidate creates an account, picks one track (only Data Engineer, SQL, is on in the PoC), gets a challenge the AI generated only for them, writes the solution in a code editor in the browser, submits it, and defends their own decisions in a short Socratic interview run by the AI (2 to 3 questions). The server, never the browser, computes the scores. At the end the candidate sees a report (technical competence, reasoning and Independence Score, each 0 to 100) with constructive feedback, and, if they passed, a certificate with a QR Code. A recruiter, without an account, opens the QR Code and sees a public verification page with the name, track, date, the 3 scores and whether the certificate is valid. Every screen is in pt-BR. Hackathon pitch: 2026-12-16.
+attest.ai is evidence-based technical certification. A candidate creates an account, picks one track (only Data Engineer, SQL, is on in the PoC), gets a challenge the AI generated only for them, writes the solution in a code editor in the browser, submits it, and defends their own decisions in a short Socratic interview run by the AI (1 to 3 questions). The server, never the browser, computes the scores. At the end the candidate sees a report (technical competence, reasoning and Independence Score, each 0 to 100) with constructive feedback, and, if they passed, a certificate with a QR Code. A recruiter, without an account, opens the QR Code and sees a public verification page with the name, track, date, the 3 scores and whether the certificate is valid. Every screen is in pt-BR. Hackathon pitch: 2026-12-16.
 
 ## Decisions for the front end
 
@@ -22,7 +22,7 @@ Taken with the product owner on 2026-12-08. Items marked **(PRD update pending)*
 - The candidate is told what the telemetry records before the challenge is generated (BR-005).
 - AI assistants are not allowed; documentation and web search are (BR-005, decided 2026-12-09, replacing the earlier "using AI is allowed"). The screen states the rule neutrally, without the words "cola" or "proibido"; how it is enforced is still open in the PRD.
 - Interview answers come back whole, with a loading indicator; no streaming.
-- Minimum to certify: the D-03 proposal (all tests passing and a final score of at least 70).
+- Minimum to certify: BR-007 (final score of at least 70, with minimums for reasoning and for solved parts).
 - A track already passed cannot be taken again. **(PRD update pending: BR-014 allows it today.)**
 - AI Engineer and Full Stack show as "Em breve", disabled (D-01).
 - Dark theme only, with no light theme and no toggle (decided 2026-12-09, replacing "light mode only"). Responsive: below 768 px the challenge becomes tabs (Enunciado, Tabelas, Editor) with a fixed submit bar, and the history table becomes a list.
@@ -37,7 +37,7 @@ Taken with the product owner on 2026-12-08. Items marked **(PRD update pending)*
 - **The certificate's own page and download.** Decided after the certificate service works; for now it is a block inside the report.
 - **"Executar" (D-05)** and what an execution shows, if it exists.
 
-The mockup shows two alternatives for each of these, as separate states. The branch `feat/heberty/blueprint-tracks-scope` (not merged yet) proposes requirements that settle most of them: the 60 minutes cover only the challenge, counted from the moment it is shown; at zero the server grades the last saved draft (no draft: not passed); "Executar" runs on the visible data and shows rows and visible tests; after the interview the assessment waits for its grade and the result arrives by e-mail. When that branch is merged, this plan and the mockup follow it.
+The mockup shows two alternatives for each of these, as separate states. Settled in the PRD since: the 60 minutes cover only the challenge, counted from the moment it is shown (BR-017), and when the AI cannot grade, the assessment waits as pending and opening the result tries the grading again (BR-018). The mockup does not show these two yet. Proposed but not in the PRD: at zero the server grades the last saved draft (no draft: not passed), and "Executar" runs on the visible data and shows rows and visible tests.
 
 ## Review of 2026-12-09
 

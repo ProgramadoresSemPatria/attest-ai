@@ -112,6 +112,12 @@ async def _with_tables(context: AbstractAsyncContextManager[AsyncEngine]) -> Asy
     async with context as created:
         async with created.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            if created.dialect.name == "postgresql":
+                # Certificates here name made-up assessments, as SQLite allows. The foreign key itself is
+                # tested on the migrated tables (`test_migrations.py`).
+                await conn.execute(
+                    text("ALTER TABLE certificates DROP CONSTRAINT fk_certificates_assessment_id")
+                )
         yield created
 
 

@@ -40,3 +40,4 @@ When a decision is revisited, append `## Amendment (<what prompted it>)` at the 
 | [0006](0006-accounts-in-postgresql-sessions-and-codes-in-redis.md) | Accounts in PostgreSQL, sessions and codes in Redis (amended: JWT access token, refresh token in Redis) |
 | [0007](0007-google-and-github-login-link-to-the-account-by-verified-e-mail.md) | Google and GitHub login link to the account by verified e-mail, stored as two columns |
 | [0010](0010-a-table-is-declared-only-in-the-change-whose-code-uses-it.md) | A table is declared only in the change whose code uses it |
+| [0011](0011-python-and-typescript-run-in-a-railway-sandbox.md) | Python and TypeScript run in a Railway Sandbox per execution, isolated again inside it |

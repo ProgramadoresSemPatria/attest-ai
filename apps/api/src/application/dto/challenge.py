@@ -5,6 +5,7 @@ question stays on the server and never reaches a response, a log or the HTML (BR
 """
 
 from dataclasses import dataclass
+from typing import Literal
 
 from src.domain.value_objects.track import Track
 
@@ -39,10 +40,14 @@ class HiddenDataset:
 
 @dataclass(frozen=True, slots=True)
 class SqlPartContent:
-    """The candidate sees `visible_tables`; `hidden_datasets` never leave the server (BR-002)."""
+    """The candidate sees `visible_tables`; `hidden_datasets` never leave the server (BR-002).
+
+    `row_order_matters`: the statement asks for an order, so the same rows in another one fail (BR-004).
+    """
 
     visible_tables: tuple[TableData, ...]
     hidden_datasets: tuple[HiddenDataset, ...]
+    row_order_matters: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,11 +69,21 @@ class TypeScriptPartContent:
 
 
 @dataclass(frozen=True, slots=True)
+class PythonPartContent:
+    """As `TypeScriptPartContent`, in Python with pytest files. `kind` tells the two apart when stored."""
+
+    files: tuple[SourceFile, ...]
+    visible_tests: tuple[SourceFile, ...]
+    hidden_tests: tuple[SourceFile, ...]
+    kind: Literal["python"] = "python"
+
+
+@dataclass(frozen=True, slots=True)
 class ChallengePart:
     """One part of the scenario, with its checks and the questions the interview asks about it.
 
-    `starter_code` (an SQL query or a TS module) is what the candidate starts editing and fails the hidden
-    checks; `expected_solution` passes them. `expected_solution` and `prepared_questions` (asked in the
+    `starter_code` (an SQL query, a TS or a Python module) is what the candidate starts editing and fails the
+    hidden checks; `expected_solution` passes them. `expected_solution` and `prepared_questions` (asked in the
     interview after the test) never leave the server (BR-002).
     """
 
@@ -76,7 +91,7 @@ class ChallengePart:
     starter_code: str
     expected_solution: str
     prepared_questions: tuple[str, ...]
-    content: SqlPartContent | TypeScriptPartContent
+    content: SqlPartContent | TypeScriptPartContent | PythonPartContent
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,14 +102,6 @@ class GeneratedChallenge:
     seed: int
     scenario: str
     parts: tuple[ChallengePart, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class SqlExecution:
-    success: bool
-    error: str | None
-    result: list[dict[str, object]] | None
-    technical_score: float
 
 
 @dataclass(frozen=True, slots=True)

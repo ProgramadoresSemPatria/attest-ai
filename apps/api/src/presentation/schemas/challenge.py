@@ -1,27 +1,22 @@
-"""What `POST /challenge/generate` answers: only what the candidate sees while solving the challenge.
+"""The parts of a challenge as the candidate sees them while solving it.
 
 Never in here (BR-002): a part's expected solution, its hidden datasets or tests, or its prepared questions.
 Every field is built explicitly from the generated challenge, never by copying the whole record.
 """
 
-from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
 from src.application.dto.challenge import (
     ChallengePart,
-    GeneratedChallenge,
+    PythonPartContent,
     SourceFile,
     SqlPartContent,
     TableData,
     TypeScriptPartContent,
 )
-from src.domain.value_objects.track import Track
-
-
-class ChallengeBase(BaseModel):
-    track: Track = Field(..., description="Challenge track (BR-001)")
+from src.application.services.part_tests import VisiblePartRun
 
 
 class ColumnResponse(BaseModel):
@@ -59,17 +54,18 @@ class TypeScriptPartResponse(BaseModel):
     visible_tests: list[SourceFileResponse]
 
 
-type PartResponse = Annotated[SqlPartResponse | TypeScriptPartResponse, Field(discriminator="kind")]
+class PythonPartResponse(BaseModel):
+    """An AI Engineer part, with the same fields as a Full Stack one."""
+
+    kind: Literal["python"] = "python"
+    statement: str
+    starter_code: str
+    files: list[SourceFileResponse]
+    visible_tests: list[SourceFileResponse]
 
 
-class ChallengeResponse(ChallengeBase):
-    """The challenge as the candidate sees it; the answer key stays on the server (BR-002)."""
-
-    id: str
-    seed: int
-    scenario: str
-    parts: list[PartResponse]
-    created_at: datetime | None
+type AnyPartResponse = SqlPartResponse | TypeScriptPartResponse | PythonPartResponse
+type PartResponse = Annotated[AnyPartResponse, Field(discriminator="kind")]
 
 
 def _table(table: TableData) -> TableResponse:
@@ -84,7 +80,7 @@ def _source(source: SourceFile) -> SourceFileResponse:
     return SourceFileResponse(path=source.path, content=source.content)
 
 
-def part_response(part: ChallengePart) -> SqlPartResponse | TypeScriptPartResponse:
+def part_response(part: ChallengePart) -> AnyPartResponse:
     """Copy only the visible fields of a part, chosen by the kind of its content."""
     match part.content:
         case SqlPartContent(visible_tables=tables):
@@ -100,16 +96,35 @@ def part_response(part: ChallengePart) -> SqlPartResponse | TypeScriptPartRespon
                 files=[_source(source) for source in files],
                 visible_tests=[_source(source) for source in visible_tests],
             )
+        case PythonPartContent(files=files, visible_tests=visible_tests):
+            return PythonPartResponse(
+                statement=part.statement,
+                starter_code=part.starter_code,
+                files=[_source(source) for source in files],
+                visible_tests=[_source(source) for source in visible_tests],
+            )
 
 
-def challenge_response(
-    generated: GeneratedChallenge, *, challenge_id: str, created_at: datetime | None
-) -> ChallengeResponse:
-    return ChallengeResponse(
-        id=challenge_id,
-        track=generated.track,
-        seed=generated.seed,
-        scenario=generated.scenario,
-        parts=[part_response(part) for part in generated.parts],
-        created_at=created_at,
+type CellValue = str | int | float | bool | None
+
+
+class ChallengeExecuteResponse(BaseModel):
+    visible_pass: bool
+    error: str | None = None
+    rows: list[list[CellValue]] | None = None
+    truncated: bool = False
+
+
+def challenge_execute_response(run: VisiblePartRun) -> ChallengeExecuteResponse:
+    rows: list[list[CellValue]] | None = None
+    if run.rows is not None:
+        rows = [[_cell(value) for value in row] for row in run.rows]
+    return ChallengeExecuteResponse(
+        visible_pass=run.visible_pass, error=run.error, rows=rows, truncated=run.truncated
     )
+
+
+def _cell(value: object) -> CellValue:
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    return str(value)

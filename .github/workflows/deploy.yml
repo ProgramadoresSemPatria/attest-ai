@@ -47,8 +47,11 @@ jobs:
       - name: Install the Railway CLI
         run: npm install --global @railway/cli@5.80.5
 
-      - name: Deploy api
-        run: railway up apps/api --path-as-root --service api --ci --message "$GITHUB_REF_NAME"
+      # Attached, not --ci: --ci exits when the build ends, before the pre-deploy migration (railway.json) runs.
+      # Attached, the exit code is the deployment's final status, so a failed migration fails this job and the
+      # web is not deployed against a database it does not match.
+      - name: Deploy api (migrations run first, as Railway's pre-deploy command)
+        run: railway up apps/api --path-as-root --service api --message "$GITHUB_REF_NAME"
 
       - name: Deploy web
         run: railway up apps/web --path-as-root --service web --ci --message "$GITHUB_REF_NAME"

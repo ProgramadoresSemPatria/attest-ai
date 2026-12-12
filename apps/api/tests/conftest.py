@@ -11,6 +11,7 @@ Settings.model_config["env_file"] = None
 
 from collections.abc import AsyncIterator  # noqa: E402
 from dataclasses import dataclass, field  # noqa: E402
+from datetime import timedelta  # noqa: E402
 
 import pytest  # noqa: E402
 from fakeredis import FakeAsyncRedis, FakeServer  # noqa: E402
@@ -19,11 +20,13 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
+from src.application.use_cases.assessments import AssessmentUseCases  # noqa: E402
 from src.application.use_cases.auth import AuthUseCases  # noqa: E402
 from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL  # noqa: E402
 from src.infrastructure.cryptography.access_tokens import JwtAccessTokens  # noqa: E402
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher  # noqa: E402
 from src.infrastructure.database.account_repository import SqlAccountRepository  # noqa: E402
+from src.infrastructure.database.assessment_repository import SqlAssessmentRepository  # noqa: E402
 from src.infrastructure.database.engine import create_session_factory  # noqa: E402
 from src.infrastructure.database.models import Base  # noqa: E402
 from src.infrastructure.redis.attempt_counter import RedisAttemptCounter  # noqa: E402
@@ -119,7 +122,10 @@ async def app(redis_server: FakeServer, outbox: Outbox) -> AsyncIterator[FastAPI
         outbox,
         attempts=attempts,
     )
-    yield create_app(make_settings(), auth=auth, attempts=attempts)
+    assessments = AssessmentUseCases(
+        SqlAssessmentRepository(create_session_factory(engine)), wait=timedelta(days=30), challenge_minutes=60
+    )
+    yield create_app(make_settings(), auth=auth, attempts=attempts, assessments=assessments)
     await redis.aclose()
     await engine.dispose()
 
