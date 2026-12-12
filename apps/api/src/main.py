@@ -16,6 +16,7 @@ from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
 from src.application.services.certificate_issuance import CertificateIssuance
 from src.application.services.part_tests import verify_challenge
+from src.application.use_cases.account_certificates import ListAccountCertificates
 from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
 from src.application.use_cases.assessments import AssessmentUseCases
 from src.application.use_cases.auth import AuthUseCases
@@ -148,6 +149,14 @@ def build_certificate_verification(engine: AsyncEngine | None) -> CertificateVer
         return None
     hasher = Sha256CertificateHasher()
     return CertificateVerification(SqlCertificateRepository(create_session_factory(engine), hasher), hasher)
+
+
+def build_account_certificates(engine: AsyncEngine | None) -> ListAccountCertificates | None:
+    """Wire the logged-in candidate's certificate list; None (the route answers 503) without a database."""
+    if engine is None:
+        return None
+    hasher = Sha256CertificateHasher()
+    return ListAccountCertificates(SqlCertificateRepository(create_session_factory(engine), hasher), hasher)
 
 
 def build_certificate_issue(engine: AsyncEngine | None) -> IssueCertificate | None:
@@ -305,6 +314,7 @@ def create_app(
     certificate_issue: IssueCertificate | None = None,
     candidate_names: CandidateNames | None = None,
     assessments: AssessmentUseCases | None = None,
+    account_certificates: ListAccountCertificates | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     closers: list[Closer] = []
@@ -316,6 +326,7 @@ def create_app(
         certificate_issue,
         candidate_names,
         assessments,
+        account_certificates,
     ):
         engine = create_engine(settings.database_url)
     if auth is None:
@@ -341,6 +352,8 @@ def create_app(
         certificate_issue = build_certificate_issue(engine)
     if candidate_names is None and engine is not None:
         candidate_names = CandidateNames(SqlCandidateNameStore(create_session_factory(engine)))
+    if account_certificates is None:
+        account_certificates = build_account_certificates(engine)
     challenge_generator, evaluation, runner, ai_closers = build_ai(settings)
     closers.extend(ai_closers)
     if assessments is None:
@@ -384,6 +397,7 @@ def create_app(
     app.state.challenge_generator = challenge_generator
     app.state.certificate_issue = certificate_issue  # None without a database: the issue route answers 503
     app.state.candidate_names = candidate_names  # None without a database: the name routes answer 503
+    app.state.account_certificates = account_certificates  # likewise: the list answers 503, never empty
     app.state.sql_executor = sql_executor
     app.state.code_executor = code_executor  # None without a token: Python and TypeScript parts cannot run
     register_error_handlers(app)

@@ -549,6 +549,7 @@ def test_injected_use_cases_create_no_engine(engines: EngineSpy) -> None:
         certificate_issue=object(),  # type: ignore[arg-type]
         candidate_names=object(),  # type: ignore[arg-type]
         assessments=object(),  # type: ignore[arg-type]
+        account_certificates=object(),  # type: ignore[arg-type]
     )
     with TestClient(app):
         pass

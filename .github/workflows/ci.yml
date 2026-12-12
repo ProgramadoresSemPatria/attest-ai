@@ -143,11 +143,11 @@ jobs:
         run: alembic downgrade base && alembic upgrade head && alembic check
 
       # Each test creates and drops its own database; a missing database fails instead of skipping.
-      - name: Migration tests (tests/test_migrations.py)
+      - name: Migration tests, and certificate issue on the migrated schema
         env:
           ATTEST_TEST_POSTGRES_URL: postgresql+asyncpg://postgres:ci-only@127.0.0.1:5432/postgres
           ATTEST_TEST_MIGRATIONS_REQUIRED: "1"
-        run: pytest -q -rs -p no:cacheprovider tests/test_migrations.py
+        run: pytest -q -rs -p no:cacheprovider tests/test_migrations.py tests/test_certificate_issue_migrated.py
 
   # The suites that need PostgreSQL 16 and Redis 7: each test creates and drops its own database
   # (`attest_disposable_<random>`) on the service, so the password below guards a throwaway service, not data.
@@ -198,7 +198,7 @@ jobs:
           ATTEST_TEST_BFF: 1
         run: >-
           pytest -q -ra -p no:cacheprovider -p ci_pytest_completion --junitxml="$RUNNER_TEMP/pytest.xml"
-          tests/test_certificate_repository.py tests/test_certificate_verification_sql.py
+          tests/test_account_certificates.py tests/test_certificate_repository.py tests/test_certificate_verification_sql.py
           tests/test_certificate_verification_api.py tests/test_disposable_postgres.py
           tests/test_certificate_issue.py tests/test_candidate_name.py tests/test_assessment_progress.py
           tests/test_certificate_verification_bff.py tests/test_assessment_results_bff.py
