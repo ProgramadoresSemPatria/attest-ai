@@ -34,12 +34,6 @@ DEVELOPMENT_URL = "postgresql+asyncpg://USER:PASSWORD@127.0.0.1:5432/attest"
 POSTGRES_URL = os.environ.get("ATTEST_TEST_POSTGRES_URL", "")
 
 
-class _Engine: ...
-
-
-class _Connection: ...
-
-
 class _Server:
     """What a fake server was sent, and what it answers to the fixture's two checks."""
 

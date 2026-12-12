@@ -32,11 +32,13 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-002: A new challenge for every assessment
 
-- **Rule:** each assessment generates a new challenge from a unique seed: its own scenario, table names and data. The server keeps the seed and the challenge for audit. The expected solution and the hidden tests never leave the server.
+- **Rule:** each assessment generates a new challenge from a unique seed: its own scenario, table names and data. The challenge is one scenario split into parts (Data Engineer 2, Full Stack Engineer 3); each part has a statement, starter code, an expected solution, hidden checks and 2 prepared questions for the interview, all from one validated AI output. The server keeps the seed and the challenge for audit. The expected solution, the hidden checks and the prepared questions never leave the server. AI Engineer has no challenge until its shape is mapped, and generation refuses it.
 - **Why:** avoid ready-made answer keys; a repeated challenge can be solved with someone else's answer.
 - **Acceptance criteria:**
   - Two consecutive assessments in the same track get different table names and data.
-  - The generation response carries the statement and the dataset/schema, and no field with the expected solution or the hidden tests.
+  - The generation response carries, per part, only the statement, the starter code and the visible tables (Data Engineer) or the visible files and tests (Full Stack Engineer): no expected solution, hidden datasets or tests, or prepared questions.
+  - An AI output with the wrong number of parts or of prepared questions is discarded and requested again.
+  - Generation for AI Engineer is refused before it counts toward the BR-010 limit.
   - With the stored seed, the server reproduces the same challenge.
 
 ### BR-003: Candidate code runs only in isolation
@@ -50,10 +52,14 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-004: The server decides the execution result
 
-- **Rule:** the server decides whether the solution passes the tests, by running the code it received. Any test result sent by the browser is ignored.
-- **Why:** the certificate is evidence; a result computed in the browser can be forged.
+- **Rule:** the server decides whether the solution passes the tests, by running the code it received. Any test result sent by the browser is ignored. A Data Engineer part has visible tests, on the data the candidate sees, and hidden tests, on the same tables with other data (nulls, duplicates, empty tables). A part passes when its query gives the result of the expected solution on every dataset. The server compares the two: column names are ignored, row order counts only when the part asks for an order, NULL equals NULL, and decimals have a small tolerance. A result longer than the row limit never passes. A part whose expected solution does not run neither passes nor fails anyone.
+- **Why:** the certificate is evidence; a result computed in the browser can be forged. Hidden data catches a query written to match the visible rows. Running the expected solution, instead of trusting rows written by the AI, keeps a wrong answer key from failing a right candidate.
 - **Acceptance criteria:**
   - A submission with a field "passed: true" and a wrong query is graded as failing the tests.
+  - A query that returns the visible answer as a literal value passes the visible tests and fails the hidden ones.
+  - The same rows in another order pass a part that asks for no order and fail a part that asks for one.
+  - 10.0 and 10.000001 compare as equal; 10 and 11 do not.
+  - An error on a hidden dataset is only counted: its text, which can quote the hidden data, is shown to nobody.
 
 ### BR-005: No AI assistant; telemetry guides the interview and never fails a candidate alone
 
@@ -196,7 +202,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 |---|---|---|---|
 | 1 | Skeleton: Next.js web and layered FastAPI API with `GET /health` | - | in progress |
 | 1b | Candidate accounts: sign-up with e-mail code, login, logout, password recovery, login with Google or GitHub | BR-011, BR-012, BR-013, BR-016 | in progress |
-| 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014 | todo (needs D-11) |
+| 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014 | in progress (needs D-11) |
 | 3 | Telemetry and Socratic interview | BR-005, BR-006 | todo (needs D-09) |
 | 4 | Report, Independence Score and feedback | BR-007, BR-015 | todo (needs D-03) |
 | 5 | Certificate, QR Code and verification page | BR-008, BR-009 | todo |
@@ -247,19 +253,21 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Login with Google and GitHub: accounts linked by the provider's id, one account per e-mail, each provider off without its credentials (BR-016, ADR 0007)
 - [x] Tests for BR-016, with the providers faked
 - [ ] Logged-in password change and account deletion
-- [ ] First migration (accounts), run against a real PostgreSQL
+- [x] First migration (accounts), run against a real PostgreSQL: `0001_accounts`, checked in CI against PostgreSQL 16 (upgrade a fresh database, `alembic check`, upgrade again, downgrade and back) and applied by Railway's pre-deploy command, never by the app; not yet run on the Railway database
 
 ### Step 2: Data Engineer track
 
 - [ ] Decide D-05 (the 6th route)
 - [ ] Track picker and candidate name screen (BR-001)
-- [ ] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server (BR-002)
+- [ ] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server; one call writes every part (BR-002)
 - [ ] Starting an assessment: one in progress per account, the waiting period after not passing, abandoning; enforced by a database constraint, not only by a read before the insert (BR-014, D-11)
-- [ ] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002)
+- [x] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002). No route uses it yet
+- [x] Tests of an SQL part: the expected solution and the candidate's query run on the visible and the hidden data and are compared on the server; the generated challenge says whether row order matters (BR-004)
+- [ ] Check every generated part before it is shown: the expected solution runs and the starter code fails
 - [ ] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004)
 - [x] Monaco Editor on the challenge screen, with the statement, the tables and a confirmed submission; the web serves sample data until the API serves a challenge by assessment id
 - [ ] Challenge timer and the mobile tabs (Enunciado, Tabelas, Editor) on the challenge screen
-- [ ] Per-IP limits on public routes (BR-010): the 20 assessments per IP per hour is enforced on `POST /challenge/generate`; the 30 executions per assessment comes with the isolated executor
+- [ ] Per-IP limits on public routes (BR-010): the 20 assessments per IP per hour is enforced on `POST /challenge/generate`; the 30 executions per assessment comes with `POST /challenge/submit`, which needs the stored assessment
 
 ### Step 3: Telemetry and interview
 
@@ -270,7 +278,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Wrap the Gemini adapter with the AI guard and start the probe with it: the adapter returns text and raises unavailable only on timeout, 5xx, 429 or a network error; a rejected request (another 4xx) and an answer without text are neither retried as availability failures nor counted; schema validation and its retries sit above the guard, call it once per attempt and stop at once on an open circuit or a spent budget; challenge generation answers 503 without Redis. Tested with a fake Gemini endpoint and fakeredis, never against the real model. The per-assessment cap is not applied yet: no assessment id exists to count by (ADR 0001)
 - [x] Groq adapter behind the same guard and probe, with the fallback between providers: a provider is on only with its key and model id; with both, generation and grading ask Gemini first and Groq when Gemini gave no valid answer or its circuit is open; with one, it does everything. A refusal by the per-assessment cap no longer spends the shared per-minute budget. Tested for Gemini only, Groq only and both, with fake endpoints; Llama's structured output was never checked against the schemas with the real model (ADR 0001)
 - [ ] Apply the per-assessment AI cap: the services and the guard already take the assessment id; the routes pass none until the assessment is stored, so the cap counts nothing yet (ADR 0001)
-- [ ] Prepared questions written with the challenge, in the same validated output, and kept on the server; a challenge filled from a Blueprint takes the Blueprint's; with both providers unavailable, a new challenge is filled from a Blueprint, and until Blueprints exist generation refuses (BR-006, ADR 0001)
+- [x] Prepared questions written with the challenge, in the same validated output, and kept on the server (2 per part; nothing is stored yet: the assessment does not exist) (BR-006, ADR 0001)
+- [ ] A challenge filled from a Blueprint takes the Blueprint's prepared questions; with both providers unavailable, a new challenge is filled from a Blueprint, and until Blueprints exist generation refuses (BR-006, ADR 0001)
 - [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006)
 - [ ] Interview screen
 - [ ] The "before starting" step tells the candidate that AI assistants are not allowed and that documentation and web search are (BR-005)
@@ -286,10 +295,10 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 ### Step 5: Certificate
 
 - [ ] Decide D-04 (hosting)
-- [ ] Migration: assessments and certificates, linked to the account
+- [ ] Migration: assessments and certificates, linked to the account. Certificates done: `0002_certificates`, the table as storage declares it, checked on PostgreSQL 16 with the public verification route answering from it; assessments, and the certificate's foreign key to them, wait for the assessment lifecycle
 - [ ] `POST /certificate/generate`: salted SHA-256 hash, issued for the account that took the assessment (BR-008, ADR 0004); the QR Code is drawn by the web, not returned by the API
 - [x] Certificate hash core (ADR 0004): canonical record v1, sealing and verification of a record, tested against the reference vectors. Issuing, storing, the QR Code and the public verification are not built yet (the other Step 5 tasks), so BR-006, BR-008 and BR-009 are not done
-- [x] Certificate storage (ADR 0004): one certificate per assessment, never updated, refused unless its hash recomputes from its record and salt, read back as untrusted data; tested on SQLite and on a disposable PostgreSQL. Its foreign key to assessments and its migration wait for those (the migration task above stays open), and removal waits for the decision on what a removed certificate keeps
+- [x] Certificate storage (ADR 0004): one certificate per assessment, never updated, refused unless its hash recomputes from its record and salt, read back as untrusted data; tested on SQLite and on a disposable PostgreSQL. Its migration exists (`0002_certificates`); its foreign key to assessments waits for that table (the migration task above stays open), and removal waits for the decision on what a removed certificate keeps
 - [x] Certificate issuing core (ADR 0004, BR-008): a stored certificate is returned after its hash is recomputed, never sealed again or replaced; otherwise the record is built from the assessment's facts with the issue time in whole UTC seconds, sealed and stored once, and a concurrent winner is returned after the same check. Ownership, eligibility and the candidate's name wait for the assessment and the account name (the `POST /certificate/generate` task above stays open)
 - [x] Certificate QR Code (ADR 0004): the web draws it locally on its server, as SVG (no API call, no external QR service, nothing stored), with a plain link, both holding only the verification page's absolute URL built from a configured public origin; a malformed hash or a missing origin draws nothing. A verification link with a malformed id answers 404 before rendering (BR-009). No page shows the QR Code yet, so BR-008's QR criterion is not met end to end
 - [ ] `GET /certificate/{hash}` and the `verify/[certificateId]` page with the public summary (BR-009). The verification behind them is built: a well-formed identifier is looked up and recomputed, and answers valid with the six public fields, invalid (stored but tampered or broken, with no field shown) or not found (unknown, or not 64 lowercase hex characters, without a lookup); tested on SQLite and on a disposable PostgreSQL. The API route is built at `/api/v1/certificate/{certificate_hash}`, with no login: 200 `valid` with the six fields, 200 `invalid` with none, 404 for an unknown or malformed hash, always `Cache-Control: no-store` (its 503 and 500 too). The page, the BFF procedure, the public cache (after removal is designed) and any rate limit are not built. Recommendations for the web integration, not yet built:

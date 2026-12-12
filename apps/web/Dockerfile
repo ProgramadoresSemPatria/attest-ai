@@ -6,7 +6,7 @@ ENV NEXT_TELEMETRY_DISABLED=1 CI=1
 RUN npm install --global --no-fund --no-audit pnpm@12.16.1
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile --ignore-scripts
 COPY . .
 RUN pnpm build
 

@@ -5,7 +5,14 @@ from fakeredis import FakeServer
 from fastapi import FastAPI
 from httpx import AsyncClient
 
-from src.application.dto.challenge import GeneratedChallenge
+from src.application.dto.challenge import (
+    ChallengePart,
+    GeneratedChallenge,
+    HiddenDataset,
+    SqlPartContent,
+    TableColumn,
+    TableData,
+)
 from src.application.ports.ai import AiUnavailable
 from src.domain.policies.assessment_limits import ASSESSMENTS_PER_IP_PER_HOUR
 from src.domain.value_objects.track import Track
@@ -17,6 +24,22 @@ pytestmark = pytest.mark.anyio
 GENERATE = "/api/v1/challenge/generate"
 EMAIL = "candidate@example.com"
 SENTINEL = "provider said: key=leaked-detail"
+ORDERS = TableData(
+    name="orders", columns=(TableColumn(name="id", sql_type="INTEGER"),), rows=(("1",), ("2",))
+)
+PART = ChallengePart(
+    statement="Count the orders per day",
+    starter_code="SELECT 1",
+    expected_solution="SELECT count(*) FROM orders",
+    prepared_questions=("Why count(*)?", "What if a day has no orders?"),
+    content=SqlPartContent(
+        visible_tables=(ORDERS,),
+        hidden_datasets=(
+            HiddenDataset(edge_case="no orders", tables=(TableData("orders", ORDERS.columns, ()),)),
+        ),
+        row_order_matters=False,
+    ),
+)
 
 
 class FakeGenerator:
@@ -25,7 +48,7 @@ class FakeGenerator:
 
     async def generate_challenge(self, track: Track) -> GeneratedChallenge:
         self.tracks.append(track)
-        return GeneratedChallenge(seed=12345, scenario="Orders per day", dataset="id,value\n1,100")
+        return GeneratedChallenge(track=track, seed=12345, scenario="Orders per day", parts=(PART, PART))
 
 
 class BrokenGenerator:
