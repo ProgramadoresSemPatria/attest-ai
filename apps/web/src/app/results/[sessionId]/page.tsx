@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 
 import { AppHeader } from "@/components/header/appHeader";
-import { ResultsSkeleton } from "@/components/results/resultsSkeleton";
+import { ReportSkeleton } from "@/components/results/reportSkeleton";
 import { publicOrigin } from "@/server/utils/publicOrigin";
 
 import { ResultsPageClient } from "./resultsPageClient";
@@ -22,7 +22,7 @@ export default function ResultsPage({ params }: PageProps<"/results/[sessionId]"
       fallback={
         <>
           <AppHeader />
-          <ResultsSkeleton />
+          <ReportSkeleton />
         </>
       }
     >
