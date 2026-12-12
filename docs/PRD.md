@@ -332,7 +332,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Fill the challenge from Blueprints when the AI gives none within its time limit; check every challenge, written by the AI or filled, before it is shown; measure real generation first, to confirm the 20 seconds (BR-002, ADR 0001)
 - [ ] The interview asks the prepared questions when both providers fail, records where each question came from, and follows the number of answered parts (BR-006)
 - [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006)
-- [ ] Interview screen
+- [x] Interview screen: one question at a time with the quoted code, the answer field and the end of the interview; the web serves sample questions until the API serves the interview
 - [ ] The "before starting" step tells the candidate that AI assistants are not allowed and that documentation and web search are (BR-005)
 - [ ] Decide D-13 (control of documentation and web access, and what follows a suspicion of AI use)
 
