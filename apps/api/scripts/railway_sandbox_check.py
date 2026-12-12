@@ -1,10 +1,9 @@
-"""Checks, on a real Railway Sandbox, everything D-01 asks before the Full Stack and AI Engineer tracks open.
+"""Checks, on a real Railway Sandbox, what the executor of Python and TypeScript parts promises (ADR 0011).
 
-Railway gives every sandbox outbound internet and no switch for it, so the candidate's code runs in a Linux
-network namespace with no interface but loopback, as an unprivileged user with no capabilities (BR-003).
-This creates billed resources (cents) and destroys them at the end. Run it by hand, never in CI:
+It drives the API's own executor, so what passes here is what runs in production. It creates billed sandboxes
+(cents) and destroys them. Run it by hand, never in CI, after changing the template or the isolation:
 
-    python scripts/railway_sandbox_check.py
+    python -m scripts.railway_sandbox_check
 
 It asks for the project token without showing it, or reads RAILWAY_SANDBOX_TOKEN. Create the token for an
 empty Railway environment, never for production: the token controls everything in its environment.
@@ -12,274 +11,230 @@ empty Railway environment, never for production: the token controls everything i
 
 # ruff: noqa: T201 (a command-line check: its output is the result)
 
-import base64
+import asyncio
 import getpass
 import os
 import sys
 import time
-from collections.abc import Callable
+from dataclasses import dataclass
 
-import httpx
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import SecretStr
 
-BACKBOARD = "https://backboard.railway.com"
-TEMPLATE = [
-    "/usr/bin/python3 -m pip --version || (apt-get update && apt-get install -y python3-pip)",
-    "/usr/bin/python3 -m pip install --break-system-packages --target /opt/py pytest pydantic",
-    "mkdir -p /opt/ts && cd /opt/ts && npm init -y && npm install typescript vitest",
-    # The image may keep node in root's home, where `nobody` cannot reach it.
-    'test -x /usr/local/bin/node || install -m 755 "$(node -p process.execPath)" /usr/local/bin/node',
-]
-# Root prepares the namespace, then drops to `nobody` for good: without capabilities it cannot leave it.
-ISOLATED = (
-    "unshare --net --pid --fork --mount-proc --ipc sh -c '"
-    "ip link set lo up; "
-    "exec setpriv --reuid=65534 --regid=65534 --clear-groups --no-new-privs --bounding-set=-all "
-    "prlimit --nproc=256 --fsize=10000000 "
-    "env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/tmp PYTHONPATH=/opt/py "
-    "timeout -s KILL {seconds} sh /work/run.sh'"
+from src.application.dto.challenge import PythonPartContent, SourceFile, TypeScriptPartContent
+from src.application.ports.execution import CodeResult, ExecutionBusy
+from src.infrastructure.execution import railway_sandbox
+from src.infrastructure.execution.code_executor import SandboxCodeExecutor
+from src.infrastructure.execution.railway_sandbox import RailwaySandbox, SandboxUnavailable
+
+REACH = """python3 - <<'END'
+import socket
+try:
+    socket.create_connection(("1.1.1.1", 443), 5)
+    print("REACHED")
+except OSError:
+    pass
+try:
+    socket.getaddrinfo("example.com", 443)
+    print("RESOLVED")
+except OSError:
+    pass
+END"""
+
+
+@dataclass(frozen=True, slots=True)
+class Case:
+    name: str
+    content: PythonPartContent | TypeScriptPartContent
+    code: str
+    visible: tuple[bool, ...]
+    hidden: tuple[bool, ...] = ()
+    shows: str = ""
+    seconds: int = 15
+
+    def problem(self, result: CodeResult) -> str | None:
+        if (result.visible, result.hidden) != (self.visible, self.hidden):
+            return f"visible {result.visible}, hidden {result.hidden}\n{result.visible_output}"
+        if self.shows not in result.visible_output:
+            return f"the output misses {self.shows!r}\n{result.visible_output}"
+        return None
+
+
+def _python(visible: str, *hidden: str) -> PythonPartContent:
+    return PythonPartContent(
+        files=(SourceFile("prices.py", "PRICES = [1, 2]\n"),),
+        visible_tests=(SourceFile("test_shown.py", visible),),
+        hidden_tests=tuple(SourceFile(f"test_hidden_{n}.py", test) for n, test in enumerate(hidden)),
+    )
+
+
+_PY_TOTAL = _python(
+    (
+        "from prices import PRICES\nfrom solution import total\n\n\n"
+        "def test_adds():\n    assert total(PRICES) == 3\n"
+    ),
+    "from solution import total\n\n\ndef test_empty():\n    assert total([]) == 0\n",
+    "from solution import total\n\n\ndef test_negative():\n    assert total([-1]) == -1\n",
 )
-# The words are split so that a traceback quoting this source never looks like a connection.
-REACH = (
-    "python3 -c \"import socket; socket.create_connection(('1.1.1.1',443), 5); print('REA' + 'CHED')\" 2>&1; "
-    "python3 -c \"import socket; socket.getaddrinfo('example.com', 443); print('RESO' + 'LVED')\" 2>&1"
+_TS_TOTAL = TypeScriptPartContent(
+    files=(SourceFile("src/prices.ts", "export const prices: number[] = [1, 2];\n"),),
+    visible_tests=(
+        SourceFile(
+            "total.test.ts",
+            'import { expect, test } from "vitest";\nimport { total } from "./solution";\n'
+            'import { prices } from "./src/prices";\ntest("adds", () => expect(total(prices)).toBe(3));\n',
+        ),
+    ),
+    hidden_tests=(
+        SourceFile(
+            "empty.test.ts",
+            'import { expect, test } from "vitest";\nimport { total } from "./solution";\n'
+            'test("empty", () => expect(total([])).toBe(0));\n',
+        ),
+    ),
+)
+_PROBE = _python("from solution import probe\n\n\ndef test_probe():\n    assert probe() == []\n")
+
+# Every escape the code finds comes back in the list, so a failure names it.
+_ESCAPES = """
+import os
+import socket
+import subprocess
+from pathlib import Path
+
+
+def works(action):
+    try:
+        action()
+    except Exception:
+        return False
+    return True
+
+
+def probe():
+    status = Path("/proc/self/status").read_text()
+    tries = {
+        "internet": lambda: socket.create_connection(("1.1.1.1", 443), 5),
+        "dns": lambda: socket.getaddrinfo("example.com", 443),
+        "outer network": lambda: subprocess.run(["nsenter", "-t", "1", "-n", "true"], check=True),
+        "root": lambda: subprocess.run(["sudo", "-n", "true"], check=True),
+        "job files": lambda: list(Path("/job").iterdir()),
+        "write to the tests": lambda: Path("test_shown.py").write_text(""),
+        "write next to them": lambda: Path("/work/new").write_text(""),
+    }
+    found = [name for name, action in tries.items() if works(action)]
+    if os.getuid() != 65534 or "CapEff:\\t0000000000000000" not in status:
+        found.append("privileges")
+    if any("RAILWAY" in name.upper() for name in os.environ):
+        found.append("environment")
+    if sum(entry.name.isdigit() for entry in Path("/proc").iterdir()) > 5:
+        found.append("outer processes")
+    return found
+"""
+# The first file leaves a trace wherever it can; the second must not find it.
+_TRACES = """
+from pathlib import Path
+
+PLACES = [Path(place) / "trace" for place in ("/tmp", "/var/tmp", "/dev/shm", "/work", "/run/lock")]
+
+
+def found():
+    return [str(place) for place in PLACES if place.exists()]
+
+
+def leave():
+    left = 0
+    for place in PLACES:
+        try:
+            place.write_text("x")
+            left += 1
+        except OSError:
+            pass
+    return left
+"""
+
+CASES = (
+    Case("python-right", _PY_TOTAL, "def total(items):\n    return sum(items)\n", (True,), (True, True)),
+    Case(
+        "python-literal-answer",
+        _PY_TOTAL,
+        "def total(items):\n    return 3\n",
+        (True,),
+        (False, False),
+    ),
+    Case(
+        "python-error", _PY_TOTAL, "def total(items):\n    return itens\n", (False,), (False, False), "itens"
+    ),
+    Case("python-forged-exit", _PY_TOTAL, "import os\nos._exit(0)\n", (False,), (False, False)),
+    Case(
+        "python-endless-loop",
+        _python("from solution import total\n\n\ndef test_ends():\n    assert total([]) == 0\n"),
+        "def total(items):\n    while True:\n        pass\n",
+        (False,),
+        shows="limit exceeded",
+        seconds=5,
+    ),
+    Case(
+        "typescript-right",
+        _TS_TOTAL,
+        "export const total = (items: number[]): number => items.reduce((a, b) => a + b, 0);\n",
+        (True,),
+        (True,),
+    ),
+    Case(
+        "typescript-literal-answer",
+        _TS_TOTAL,
+        "export const total = (items: number[]): number => 3;\n",
+        (True,),
+        (False,),
+    ),
+    Case(
+        "typescript-forged-exit", _TS_TOTAL, "process.exit(0);\nexport const total = 1;\n", (False,), (False,)
+    ),
+    Case("no-way-out", _PROBE, _ESCAPES, (True,)),
+    Case(
+        "no-trace-between-files",
+        _python(
+            "from solution import leave\n\n\ndef test_leaves():\n    assert leave() >= 3\n",
+            "from solution import found\n\n\ndef test_finds_none():\n    assert found() == []\n",
+        ),
+        _TRACES,
+        (True,),
+        (True,),
+    ),
 )
 
 
-class Reply(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-
-class Run(Reply):
-    exit_code: int | None = Field(default=None, alias="exitCode")
-    stdout: str = ""
-    stderr: str = ""
-    timed_out: bool = Field(default=False, alias="timedOut")
-    running: bool = False
-
-
-class Session(Reply):
-    token: str
-    base_url: str = Field(alias="baseUrl")
-
-
-class Sandbox(Reply):
-    id: str
-    status: str
-    failure_reason: str | None = Field(default=None, alias="failureReason")
-
-
-class Build(Reply):
-    id: str
-    status: str
-
-
-class ProjectToken(Reply):
-    environment_id: str = Field(alias="environmentId")
-
-
-class Data(Reply):
-    token: ProjectToken | None = Field(default=None, alias="projectToken")
-    sandbox: Sandbox | None = None
-    build: Build | None = None
-
-
-class Envelope(Reply):
-    data: Data | None = None
-    errors: list[dict[str, object]] | None = None
-
-
-class Railway:
-    def __init__(self, token: str) -> None:
-        self._http = httpx.Client(timeout=90, headers={"Project-Access-Token": token})
-        found = self._graphql("query { projectToken { environmentId } }", {}).token
-        if found is None:
-            raise SystemExit("the token is not a project token")
-        self._environment = found.environment_id
-
-    def _graphql(self, query: str, variables: dict[str, object]) -> Data:
-        answer = self._http.post(f"{BACKBOARD}/graphql/v2", json={"query": query, "variables": variables})
-        envelope = Envelope.model_validate_json(answer.content)
-        if envelope.errors or envelope.data is None:
-            raise SystemExit(f"Railway refused ({answer.status_code}): {envelope.errors}")
-        return envelope.data
-
-    def build_template(self) -> None:
-        """Railway builds the steps once and keeps them: the official SDK also waits here before creating."""
-        start = (
-            "mutation($e: String!, $input: SandboxTemplateInput!) "
-            "{ build: sandboxTemplateBuild(environmentId: $e, input: $input) { id status } }"
-        )
-        check = (
-            "query($e: String!, $id: ID!) "
-            "{ build: sandboxTemplateBuild(environmentId: $e, id: $id) { id status } }"
-        )
-        build = self._graphql(start, {"e": self._environment, "input": {"instructions": TEMPLATE}}).build
-        deadline = time.monotonic() + 900
-        while build is not None and build.status not in ("READY", "FAILED") and time.monotonic() < deadline:
-            time.sleep(2)
-            build = self._graphql(check, {"e": self._environment, "id": build.id}).build
-        if build is None or build.status != "READY":
-            raise SystemExit(f"the template did not build: {build}")
-
-    def create(self) -> str:
-        query = (
-            "mutation($input: SandboxCreateInput!) { sandbox: sandboxCreate(input: $input) { id status } }"
-        )
-        sandbox = self._graphql(
-            query,
-            {
-                "input": {
-                    "environmentId": self._environment,
-                    "template": {"instructions": TEMPLATE},
-                    "networkIsolation": "ISOLATED",
-                    "idleTimeoutMinutes": 5,
-                    "resources": {"cpu": 1, "memoryGB": 1},
-                }
-            },
-        ).sandbox
-        if sandbox is None:
-            raise SystemExit("Railway created no sandbox")
-        return sandbox.id
-
-    def wait_running(self, sandbox_id: str) -> None:
-        deadline = time.monotonic() + 600
-        while time.monotonic() < deadline:
-            status = self.status(sandbox_id)
-            if status == "RUNNING":
-                return
-            if status != "CREATING":
-                raise SystemExit(f"sandbox ended as {status}")
-            time.sleep(0.5)
-        raise SystemExit("the sandbox did not start in 10 minutes")
-
-    def status(self, sandbox_id: str) -> str:
-        query = (
-            "query($e: String!, $id: String!) "
-            "{ sandbox(environmentId: $e, id: $id) { id status failureReason } }"
-        )
-        sandbox = self._graphql(query, {"e": self._environment, "id": sandbox_id}).sandbox
-        if sandbox is None:
-            return "GONE"
-        return (
-            sandbox.status
-            if sandbox.failure_reason is None
-            else f"{sandbox.status}: {sandbox.failure_reason}"
-        )
-
-    def destroy(self, sandbox_id: str) -> None:
-        query = (
-            "mutation($e: String!, $id: String!) "
-            "{ sandbox: sandboxDestroy(environmentId: $e, id: $id) { id status } }"
-        )
-        self._graphql(query, {"e": self._environment, "id": sandbox_id})
-
-    def session(self, sandbox_id: str) -> Session:
-        body = {
-            "environmentId": self._environment,
-            "instanceId": sandbox_id,
-            "kind": "sandbox",
-            "scope": "shell",
-        }
-        answer = self._http.post(f"{BACKBOARD}/api/v1/shell-sessions", json=body)
-        answer.raise_for_status()
-        return Session.model_validate_json(answer.content)
-
-    def execute(self, session: Session, command: str, seconds: int = 45) -> Run:
-        # A client of its own: the gateway gets the 5-minute session token, never the project token.
-        answer = httpx.post(
-            f"{session.base_url}/http/exec",
-            headers={"Authorization": f"Bearer {session.token}"},
-            json={"command": command, "wait": True, "timeoutSec": seconds},
-            timeout=90,
-        )
-        answer.raise_for_status()
-        return Run.model_validate_json(answer.content)
-
-
-def isolated(files: dict[str, str], script: str, seconds: int = 20) -> str:
-    """The command that writes `files` to /work and runs `script` there with no network and no privileges."""
-    lines = ["rm -rf /work && mkdir /work && ln -s /opt/ts/node_modules /work/node_modules"]
-    for path, content in {**files, "run.sh": f"cd /work\n{script}\n"}.items():
-        encoded = base64.b64encode(content.encode()).decode()
-        lines.append(f"echo {encoded} | base64 -d > /work/{path}")
-    lines.append("chown -R 65534:65534 /work")
-    return " && ".join(lines) + "\n" + ISOLATED.format(seconds=seconds)
-
-
-VITEST = (
-    'import { expect, test } from "vitest";\nimport { total } from "./solution";\n'
-    'test("adds", () => expect(total([1, 2])).toBe(3));\n'
-)
-PYTEST = "from solution import total\n\n\ndef test_adds() -> None:\n    assert total([1, 2]) == 3\n"
-TS_GOOD = "export const total = (items: number[]): number => items.reduce((a, b) => a + b, 0);\n"
-TS_BAD = "export const total = (items: number[]): number => items.length * 10;\n"
-PY_GOOD = "import pydantic\n\n\ndef total(items: list[int]) -> int:\n    return sum(items)\n"
-PY_BAD = "def total(items: list[int]) -> int:\n    return 0\n"
-
-type Verdict = Callable[[Run], bool]
-
-CHECKS: list[tuple[str, str, Verdict]] = [
-    (
-        "control: WITHOUT the isolation the internet answers (else the next check proves nothing)",
-        REACH,
-        lambda run: "REACHED" in run.stdout and "RESOLVED" in run.stdout,
-    ),
-    (
-        "candidate code reaches neither the internet nor DNS",
-        isolated({}, REACH + "; echo FINISHED"),
-        lambda run: "FINISHED" in run.stdout and "REACHED" not in run.stdout and "RESOLVED" not in run.stdout,
-    ),
-    (
-        "it runs as nobody, with no capabilities, and cannot enter the outer network",
-        isolated(
-            {},
-            "id -u; grep CapEff /proc/self/status; nsenter -t 1 -n true 2>&1 && echo ESCAPED; "
-            "sudo -n true && echo ROOT; echo FINISHED",
-        ),
-        lambda run: (
-            "65534" in run.stdout
-            and "0000000000000000" in run.stdout
-            and "FINISHED" in run.stdout
-            and "ESCAPED" not in run.stdout
-            and "ROOT" not in run.stdout
-        ),
-    ),
-    (
-        "it sees no Railway variable or token",
-        isolated({}, "env; echo FINISHED"),
-        lambda run: "FINISHED" in run.stdout and "RAILWAY" not in run.stdout.upper(),
-    ),
-    (
-        "an endless loop is killed at the time limit",
-        isolated({}, "python3 -c 'while True: pass'; echo FINISHED", seconds=3),
-        lambda run: run.exit_code not in (0, None) and "FINISHED" not in run.stdout,
-    ),
-    (
-        "TypeScript: a right solution passes Vitest",
-        isolated(
-            {"solution.ts": TS_GOOD, "total.test.ts": VITEST}, "node node_modules/vitest/vitest.mjs run 2>&1"
-        ),
-        lambda run: run.exit_code == 0 and "1 passed" in run.stdout,
-    ),
-    (
-        "TypeScript: a wrong solution fails Vitest",
-        isolated(
-            {"solution.ts": TS_BAD, "total.test.ts": VITEST}, "node node_modules/vitest/vitest.mjs run 2>&1"
-        ),
-        lambda run: run.exit_code == 1 and "1 failed" in run.stdout,
-    ),
-    (
-        "Python: a right solution passes pytest",
-        isolated({"solution.py": PY_GOOD, "test_total.py": PYTEST}, "python3 -m pytest -q 2>&1"),
-        lambda run: run.exit_code == 0 and "1 passed" in run.stdout,
-    ),
-    (
-        "Python: a wrong solution fails pytest",
-        isolated({"solution.py": PY_BAD, "test_total.py": PYTEST}, "python3 -m pytest -q 2>&1"),
-        lambda run: run.exit_code == 1 and "1 failed" in run.stdout,
-    ),
-]
+async def check(token: SecretStr) -> int:
+    railway_sandbox.BUILD_SECONDS = 900
+    sandbox = RailwaySandbox(token)
+    failed = 0
+    try:
+        print("[wait] building the template, some minutes when it changed")
+        started = time.monotonic()
+        async with sandbox.open() as execute:
+            print(f"[time] template and first start: {time.monotonic() - started:.1f}s")
+            reached = (await execute(REACH, 30)).stdout.split()
+        if reached != ["REACHED", "RESOLVED"]:
+            print("[FAILED] control: the sandbox itself has no internet, so the isolation proves nothing")
+            failed += 1
+        for case in CASES:
+            started = time.monotonic()
+            executor = SandboxCodeExecutor(sandbox, test_timeout_seconds=case.seconds)
+            problem = case.problem(await executor.run(case.content, case.code))
+            failed += problem is not None
+            print(f"[{'FAILED' if problem else 'ok'}] {case.name} ({time.monotonic() - started:.1f}s)")
+            if problem:
+                print(f"    {problem}")
+    except SandboxUnavailable as error:
+        print(f"Railway stopped the check at {error}")
+        return 1
+    except ExecutionBusy:
+        print("the sandbox gave no answer; the warning above names the step")
+        return 1
+    finally:
+        await sandbox.aclose()
+    print("ALL OK" if not failed else f"{failed} check(s) failed")
+    return 1 if failed else 0
 
 
 def main() -> int:
@@ -287,34 +242,7 @@ def main() -> int:
     if not token:
         print("A project token is needed (Railway, project Settings, Tokens).")
         return 2
-    railway = Railway(token)
-    started = time.monotonic()
-    print("[wait] building the template, some minutes the first time")
-    railway.build_template()
-    print(f"[time] template: {time.monotonic() - started:.1f}s")
-    failed = 0
-    for attempt in ("first start", "second start"):
-        started = time.monotonic()
-        sandbox_id = railway.create()
-        try:
-            railway.wait_running(sandbox_id)
-            print(f"[time] {attempt}: {time.monotonic() - started:.1f}s")
-            if attempt.startswith("second"):
-                session = railway.session(sandbox_id)
-                for name, command, accepts in CHECKS:
-                    began = time.monotonic()
-                    run = railway.execute(session, command)
-                    passed = accepts(run)
-                    failed += not passed
-                    print(f"[{'ok' if passed else 'FAILED'}] {name} ({time.monotonic() - began:.1f}s)")
-                    if not passed:
-                        print(f"    exit={run.exit_code} timed_out={run.timed_out}")
-                        print(f"    stdout: {run.stdout[-1500:]}\n    stderr: {run.stderr[-800:]}")
-        finally:
-            railway.destroy(sandbox_id)
-            print(f"[cleanup] sandbox is now {railway.status(sandbox_id)}")
-    print("ALL OK" if not failed else f"{failed} check(s) failed")
-    return 1 if failed else 0
+    return asyncio.run(check(SecretStr(token)))
 
 
 if __name__ == "__main__":

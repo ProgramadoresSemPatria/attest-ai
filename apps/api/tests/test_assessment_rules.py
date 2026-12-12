@@ -6,10 +6,12 @@ from uuid import uuid4
 import pytest
 
 from src.domain.exceptions.errors import AppError, ErrorCode
-from src.domain.policies.assessment_start import PastAssessment, check_start
+from src.domain.policies.assessment_start import AVAILABLE_TRACKS, CODE_TRACKS, PastAssessment, check_start
 from src.domain.policies.challenge_time import deadline_for, overdue_before
 from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.track import Track
+from src.main import open_tracks
+from tests.conftest import make_settings
 
 NOW = datetime(2026, 12, 12, 12, tzinfo=UTC)
 WAIT = timedelta(days=30)
@@ -34,6 +36,22 @@ def test_br001_a_track_whose_code_cannot_run_yet_is_refused(track: Track) -> Non
     with pytest.raises(AppError) as refused:
         check_start(track, [], now=NOW, wait=WAIT)
     assert refused.value.code is ErrorCode.CHALLENGE_TRACK_UNAVAILABLE
+
+
+@pytest.mark.parametrize("track", [Track.AI_ENGINEER, Track.FULL_STACK_ENGINEER])
+def test_br001_a_code_track_starts_once_opened(track: Track) -> None:
+    check_start(track, [], now=NOW, wait=WAIT, open_tracks=AVAILABLE_TRACKS | CODE_TRACKS)
+
+
+@pytest.mark.parametrize(
+    ("asked", "token", "opened"), [(False, "t", False), (True, "", False), (True, "t", True)]
+)
+def test_br001_code_tracks_open_only_when_asked_and_with_a_sandbox(
+    asked: bool, token: str, opened: bool
+) -> None:
+    tracks = open_tracks(make_settings(code_tracks_open=asked, railway_sandbox_token=token))
+    assert tracks.issuperset(CODE_TRACKS) is opened
+    assert tracks.issuperset(AVAILABLE_TRACKS)
 
 
 @pytest.mark.parametrize("status", OPEN)

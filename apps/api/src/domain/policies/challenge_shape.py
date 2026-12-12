@@ -20,6 +20,10 @@ PREPARED_QUESTIONS_PER_PART = 2
 # one failing test would still undo the whole part.
 MIN_HIDDEN_CHECKS_PER_PART = 4
 
+# The module the candidate edits in a code part; tests and read-only files import it by this path.
+TYPESCRIPT_SOLUTION_MODULE = "solution.ts"
+PYTHON_SOLUTION_MODULE = "solution.py"
+
 # The DuckDB types a generated table column may have; its cells arrive as text and are cast to this type.
 SQL_COLUMN_TYPES: tuple[str, ...] = (
     "INTEGER",

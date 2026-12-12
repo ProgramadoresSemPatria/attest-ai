@@ -16,6 +16,7 @@ from src.application.dto.challenge import (
     TableData,
     TypeScriptPartContent,
 )
+from src.application.services.part_tests import VisiblePartRun
 
 
 class ColumnResponse(BaseModel):
@@ -102,3 +103,28 @@ def part_response(part: ChallengePart) -> AnyPartResponse:
                 files=[_source(source) for source in files],
                 visible_tests=[_source(source) for source in visible_tests],
             )
+
+
+type CellValue = str | int | float | bool | None
+
+
+class ChallengeExecuteResponse(BaseModel):
+    visible_pass: bool
+    error: str | None = None
+    rows: list[list[CellValue]] | None = None
+    truncated: bool = False
+
+
+def challenge_execute_response(run: VisiblePartRun) -> ChallengeExecuteResponse:
+    rows: list[list[CellValue]] | None = None
+    if run.rows is not None:
+        rows = [[_cell(value) for value in row] for row in run.rows]
+    return ChallengeExecuteResponse(
+        visible_pass=run.visible_pass, error=run.error, rows=rows, truncated=run.truncated
+    )
+
+
+def _cell(value: object) -> CellValue:
+    if value is None or isinstance(value, str | int | float | bool):
+        return value
+    return str(value)

@@ -29,15 +29,13 @@ from src.domain.policies.challenge_shape import (
     MIN_HIDDEN_CHECKS_PER_PART,
     PARTS_PER_TRACK,
     PREPARED_QUESTIONS_PER_PART,
+    PYTHON_SOLUTION_MODULE,
     SQL_COLUMN_TYPES,
+    TYPESCRIPT_SOLUTION_MODULE,
 )
 from src.domain.value_objects.track import Track
 
 TEMPERATURE = 0.7
-
-# The module the candidate edits; tests and read-only files import it by this path.
-SOLUTION_MODULE = "solution.ts"
-PYTHON_SOLUTION_MODULE = "solution.py"
 
 type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
@@ -143,7 +141,7 @@ class _CodePartPayload(_Payload):
 
 
 class TsPartPayload(_CodePartPayload):
-    solution_module = SOLUTION_MODULE
+    solution_module = TYPESCRIPT_SOLUTION_MODULE
 
 
 class PyPartPayload(_CodePartPayload):
@@ -318,14 +316,17 @@ function from prompt to text, and the tests pass a fake one with fixed answers.
 - Every "path" is a file name with no folder, unique within the part and never "{module}"; a test file is
   named test_<case>.py. Every test is deterministic: no clock, no randomness."""
 
-_FULL_STACK_RULES = """Track: Full Stack Engineer. Code is TypeScript; tests are Vitest.
+_FULL_STACK_RULES = """Track: Full Stack Engineer. Code is TypeScript with no package and no DOM; tests are
+Vitest.
 - "starter_code" and "expected_solution" are each the whole content of the module "{module}", the only file
   the candidate edits. Tests and files import it with a relative path, as in import {{ x }} from "./solution".
 - "files": read-only TypeScript files beside it (types, fixtures, helpers); may be empty.
 - "visible_tests": Vitest files the candidate sees and runs.
 - "hidden_tests": Vitest files the candidate never sees, covering edge cases the visible tests leave out
   (empty input, duplicates, boundaries, invalid values).
-- Every "path" is relative to the project root, unique within the part and never "{module}"."""
+- Every "path" is relative to the project root, uses only letters, digits, dots, hyphens, underscores and
+  slashes, is unique within the part and never "{module}"; a test file is named <case>.test.ts. Every test is
+  deterministic: no clock, no randomness, no network."""
 
 _CODE_SHAPE = """{{
   "scenario": string,
@@ -361,7 +362,9 @@ SYSTEM_PROMPTS: Mapping[Track, str] = MappingProxyType(
             _DATA_ENGINEER_SHAPE,
         ),
         Track.FULL_STACK_ENGINEER: _system_prompt(
-            Track.FULL_STACK_ENGINEER, _FULL_STACK_RULES.format(module=SOLUTION_MODULE), _CODE_SHAPE
+            Track.FULL_STACK_ENGINEER,
+            _FULL_STACK_RULES.format(module=TYPESCRIPT_SOLUTION_MODULE),
+            _CODE_SHAPE,
         ),
         Track.AI_ENGINEER: _system_prompt(
             Track.AI_ENGINEER, _AI_ENGINEER_RULES.format(module=PYTHON_SOLUTION_MODULE), _CODE_SHAPE
