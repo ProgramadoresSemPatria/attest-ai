@@ -295,7 +295,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Prepared questions written with the challenge, in the same validated output, and kept on the server (2 per part; nothing is stored yet: the assessment does not exist) (BR-006, ADR 0001)
 - [ ] A challenge filled from a Blueprint takes the Blueprint's prepared questions; with both providers unavailable, a new challenge is filled from a Blueprint, and until Blueprints exist generation refuses (BR-006, ADR 0001)
 - [ ] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006)
-- [ ] Interview screen
+- [x] Interview screen: one question at a time with the quoted code, the answer field and the end of the interview; the web serves sample questions until the API serves the interview
 - [ ] The "before starting" step tells the candidate that AI assistants are not allowed and that documentation and web search are (BR-005)
 - [ ] Decide D-13 (control of documentation and web access, and what follows a suspicion of AI use)
 

@@ -44,6 +44,26 @@ export const SubmitSolutionInputSchema = z.object({
 /** What the browser learns from a submission: where the assessment went next, never a score. */
 export const SubmissionSchema = z.object({ status: AssessmentStatusSchema });
 
+/** One interview question: the snippet of the candidate's code it is about, and the question (BR-006). */
+export const InterviewQuestionSchema = z.object({
+  /** 1-based: the interview has at most 3 questions (BR-006). */
+  number: z.number().int().min(1).max(3),
+  quotedCode: z.string(),
+  text: z.string(),
+});
+
+/** Where the interview is: a question to answer, or finished, with the report next. */
+export const InterviewSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("question"), track: TrackSchema, question: InterviewQuestionSchema }),
+  z.object({ status: z.literal("finished"), track: TrackSchema }),
+]);
+
+/** The candidate's answer: only text. The server decides the next question or the end (BR-006). */
+export const AnswerQuestionInputSchema = z.object({
+  sessionId: z.uuid(),
+  answer: z.string().max(4_000).regex(/\S/),
+});
+
 
 export type Track = z.infer<typeof TrackSchema>;
 export type AssessmentStatus = z.infer<typeof AssessmentStatusSchema>;
@@ -51,3 +71,7 @@ export type ChallengeTable = z.infer<typeof ChallengeTableSchema>;
 export type ChallengeAssessment = z.infer<typeof ChallengeAssessmentSchema>;
 export type SubmitSolutionInput = z.infer<typeof SubmitSolutionInputSchema>;
 export type Submission = z.infer<typeof SubmissionSchema>;
+//interview
+export type InterviewQuestion = z.infer<typeof InterviewQuestionSchema>;
+export type Interview = z.infer<typeof InterviewSchema>;
+export type AnswerQuestionInput = z.infer<typeof AnswerQuestionInputSchema>;
