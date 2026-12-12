@@ -35,7 +35,9 @@ from src.infrastructure.database.certificate_repository import SqlCertificateRep
 from src.infrastructure.database.engine import create_engine, create_session_factory
 from src.infrastructure.email.resend import ResendMailer
 from src.infrastructure.email.senders import ConsoleMailer
+from src.infrastructure.execution.code_executor import SandboxCodeExecutor
 from src.infrastructure.execution.duckdb_executor import DuckDbExecutor
+from src.infrastructure.execution.railway_sandbox import RailwaySandbox
 from src.infrastructure.identity.github import GitHubIdentityProvider
 from src.infrastructure.identity.google import GoogleIdentityProvider
 from src.infrastructure.jobs.runner import JobRunner
@@ -264,6 +266,11 @@ def create_app(
         closers.append(engine.dispose)
     challenge_generator, submission_evaluator, runner, ai_closers = build_ai(settings)
     closers.extend(ai_closers)
+    code_executor: SandboxCodeExecutor | None = None
+    if settings.railway_sandbox_token.get_secret_value():
+        sandbox = RailwaySandbox(settings.railway_sandbox_token)
+        code_executor = SandboxCodeExecutor(sandbox)
+        closers.append(sandbox.aclose)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -299,6 +306,7 @@ def create_app(
         max_rows=settings.execution_max_rows,
         max_concurrent=settings.execution_max_concurrent,
     )
+    app.state.code_executor = code_executor  # None without a token: Python and TypeScript parts cannot run
     register_error_handlers(app)
     app.middleware("http")(origin_guard(settings.allowed_origins))
     # Added last, so it wraps every other middleware: no exception reaches the server's own logging.
