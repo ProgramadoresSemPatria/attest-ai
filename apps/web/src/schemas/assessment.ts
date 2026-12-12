@@ -52,10 +52,17 @@ export const InterviewQuestionSchema = z.object({
   text: z.string(),
 });
 
-/** Where the interview is: a question to answer, or finished, with the report next. */
+/**
+ * Where the interview is, as FastAPI stored it: a question to answer; finished (it takes no more answers,
+ * the results are next; also an assessment that ended before, such as an abandoned one); waiting (the
+ * solution is in but no question is open, after the AI failed to write one: `askQuestion` asks again); or
+ * not submitted yet (the challenge comes first).
+ */
 export const InterviewSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("question"), track: TrackSchema, question: InterviewQuestionSchema }),
   z.object({ status: z.literal("finished"), track: TrackSchema }),
+  z.object({ status: z.literal("waiting"), track: TrackSchema }),
+  z.object({ status: z.literal("not_submitted"), track: TrackSchema }),
 ]);
 
 /** The candidate's answer: only text. The server decides the next question or the end (BR-006). */

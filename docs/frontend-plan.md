@@ -265,6 +265,11 @@ Components: Resizable ➕, Tabs ➕ (one tab per table), Table ➕, ScrollArea �
 
 Components: Card, Textarea ➕, Progress ➕ or text, Alert, Button, Spinner.
 
+Its procedures read and write the real API (`docs/assessment-api.md`, "What the BFF has today"): the
+interview is `question`, `finished` (redirect to `/results/[sessionId]`, which asks for the report and the
+feedback itself), `waiting` (the 503 state above; "Tentar de novo" calls `askQuestion`) or `not_submitted`
+(back to the challenge). The page is not built yet.
+
 ### Report (`/results/[sessionId]`)
 
 ```text

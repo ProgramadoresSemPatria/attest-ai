@@ -124,13 +124,43 @@ what is stored.
 
 ## What the BFF has today
 
-`apps/web/src/server/api/routers/assessment/` still answers sample data. Its schema
-(`apps/web/src/schemas/assessment.ts`) has one `statement`, one table list with `previewRows` and a single
-`code`. The API serves parts and takes `solutions`. Moving the BFF to the API means:
+On the real API (`apps/web/src/server/api/routers/assessment/`):
 
-- `getChallenge` reads `GET /assessment/{id}` and maps parts.
-- `submitSolution` sends `solutions`.
-- New procedures cover respond, question, report, feedback and abandon.
-- The schemas parse the shapes above strictly, as the issue procedure already does.
+- `startAssessment {track}` → `POST /challenge/generate`. Answers `{status: "started", assessmentId}`, or the
+  two BR-014 refusals the candidate acts on as outcomes: `{status: "in_progress", assessmentId}` (open that
+  one) and `{status: "waiting_period", opensAt}`. Every other refusal (track unavailable, BR-010's limit, no
+  AI) stays an error with FastAPI's code (`ERROR_MESSAGES` has the pt-BR text).
+- `getInterview {sessionId}` → `GET /assessment/{id}`, as `Interview`: `question` (the open turn: `number`
+  is the turn, `quotedCode` the citation's snippet, `text` the question), `finished` (FastAPI marked the
+  interview finished, or the assessment already ended, e.g. abandoned: the results are next), `waiting` (the
+  solution is in, no question is open: the AI failed to write it) or `not_submitted` (the challenge first).
+  A read only: it never asks for a question.
+- `answerQuestion {sessionId, answer}` → reads the assessment, then `POST /interview/respond` to the turn
+  FastAPI has open. Waiting or not submitted, the answer is not sent: `POST /interview/question` instead
+  (FastAPI writes the missing question, or refuses with `not_submitted`). After the end it answers the turn
+  after the last, which FastAPI refuses with `INTERVIEW_OVER`. A 503 is an error: the answer may be stored,
+  and the next `getInterview` says `waiting`; the same answer again resumes it.
+- `askQuestion {sessionId}` → `POST /interview/question`, for `waiting`. A step still running is a 409
+  `ASSESSMENT_STEP_CONFLICT` and no AI a 503, both errors: the same call resumes.
+- `getResults`, `requestReport`, `requestFeedback`: the results page (unchanged).
+- `abandonAssessment {sessionId}` → `POST /assessment/abandon`: `{status: "abandoned"}`, or
+  `{status: "conflict", reason: "finished"}` for an assessment that already ended.
+
+The browser sees FastAPI's error code (`data.apiCode`), not its `reason`, so each state a screen acts on is
+an outcome or an `Interview` state, never only an error.
+
+Still sample data: `getChallenge` and `submitSolution`. Their schema (`apps/web/src/schemas/assessment.ts`)
+has one `statement`, one table list with `previewRows` and a single `code`, and the challenge screen shows
+one editor; the API serves `scenario` and `parts` and takes `solutions`, one per part. Moving them needs the
+screen to show the parts, so it waits for the challenge screen's owner:
+
+- `getChallenge` reads `GET /assessment/{id}` and maps `scenario` and `parts` (statement, starter code,
+  tables with `rows`).
+- `submitSolution` sends `solutions`; its 503 with the solutions stored leads to the interview's `waiting`.
+
+Not built on the screens (the interview screen is in progress elsewhere): the interview page itself, which
+routes `finished` to `/results/{id}`, `waiting` to a retry that calls `askQuestion`, and `not_submitted` to
+the challenge; a start button; an abandon action. A citation's `part` and line range are not in `Interview`
+yet: the screen shows only the snippet.
 
 `deadline` does not exist in the API: no challenge time limit has been decided.
