@@ -6,3 +6,9 @@ export const TRACK_LABELS: Record<Track, string> = {
   ai_engineer: "AI Engineer",
   full_stack_engineer: "Full Stack Engineer",
 };
+
+/**
+ * Tracks a candidate can start now. AI Engineer has no challenge yet (the API refuses it), and Full Stack
+ * waits for the sandbox that runs TypeScript (D-01). The server checks this list too: the browser may lie.
+ */
+export const OPEN_TRACKS: ReadonlySet<Track> = new Set(["data_engineer"]);

@@ -3,6 +3,12 @@ import { z } from "zod";
 // Values mirror the API's enums (domain/value_objects): a label on screen may change, a value may not.
 export const TrackSchema = z.enum(["data_engineer", "ai_engineer", "full_stack_engineer"]);
 
+/** Starting an assessment: only the track (BR-001). The server checks it is open and generates the challenge. */
+export const StartAssessmentInputSchema = z.object({ track: TrackSchema });
+
+/** What the browser learns: the new assessment's id, to open its challenge. Never the answer key (BR-002). */
+export const StartedAssessmentSchema = z.object({ sessionId: z.uuid() });
+
 export const AssessmentStatusSchema = z.enum([
   "generating",
   "in_progress",
@@ -68,6 +74,8 @@ export const AnswerQuestionInputSchema = z.object({
 
 
 export type Track = z.infer<typeof TrackSchema>;
+export type StartAssessmentInput = z.infer<typeof StartAssessmentInputSchema>;
+export type StartedAssessment = z.infer<typeof StartedAssessmentSchema>;
 export type AssessmentStatus = z.infer<typeof AssessmentStatusSchema>;
 export type ChallengeTable = z.infer<typeof ChallengeTableSchema>;
 export type ChallengeAssessment = z.infer<typeof ChallengeAssessmentSchema>;
