@@ -1,6 +1,7 @@
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 import httpx
 from fastapi import FastAPI
@@ -12,6 +13,7 @@ from src.application.ports.challenge import ChallengeGenerator
 from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
 from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
+from src.application.use_cases.assessment_lifecycle import AssessmentLifecycle
 from src.application.use_cases.auth import AuthUseCases
 from src.application.use_cases.certificate_verification import CertificateVerification
 from src.application.use_cases.provider_login import ProviderLoginUseCases
@@ -30,11 +32,12 @@ from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHa
 from src.infrastructure.cryptography.oauth_attempts import JwtOAuthAttemptSealer
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher
 from src.infrastructure.database.account_repository import SqlAccountRepository
+from src.infrastructure.database.assessment_repository import SqlAssessmentStore
 from src.infrastructure.database.certificate_repository import SqlCertificateRepository
 from src.infrastructure.database.engine import create_engine, create_session_factory
 from src.infrastructure.email.resend import ResendMailer
 from src.infrastructure.email.senders import ConsoleMailer
-from src.infrastructure.execution.sandbox import SandboxService
+from src.infrastructure.execution.sql_executor import SubprocessSqlExecutor
 from src.infrastructure.identity.github import GitHubIdentityProvider
 from src.infrastructure.identity.google import GoogleIdentityProvider
 from src.infrastructure.jobs.runner import JobRunner
@@ -234,6 +237,33 @@ def build_ai(
     return generator, evaluation, runner, [http.aclose, redis.aclose]
 
 
+def build_assessment_lifecycle(
+    settings: Settings,
+    engine: AsyncEngine | None,
+    generator: ChallengeGenerator | None,
+    evaluation: AssessmentEvaluation | None,
+    attempts: AttemptCounter | None,
+) -> AssessmentLifecycle | None:
+    """Wire the assessment flow; None (its routes answer 503) without any piece it needs.
+
+    It needs the database (the assessments), Redis (the BR-010 counts), an AI provider (generation and
+    evaluation) and, in prod, the decided D-11 wait: without it BR-014 cannot be enforced, so nothing starts.
+    """
+    if engine is None or generator is None or evaluation is None or attempts is None:
+        return None
+    wait_days = settings.assessment_retry_wait_days
+    if wait_days is None and settings.is_prod:
+        return None
+    return AssessmentLifecycle(
+        store=SqlAssessmentStore(create_session_factory(engine)),
+        generator=generator,
+        executor=SubprocessSqlExecutor(max_concurrent=settings.sql_max_concurrent_runs),
+        evaluation=evaluation,
+        executions=attempts,
+        retry_wait=timedelta(days=wait_days or 0),
+    )
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -244,9 +274,11 @@ def create_app(
 ) -> FastAPI:
     settings = settings or get_settings()
     closers: list[Closer] = []
-    # One engine, so one connection pool, for every use case wired here; created only if one needs it.
+    # One engine, so one connection pool, for every use case wired here; created only if one needs it. The
+    # assessment flow needs it only with an AI provider and Redis (`build_assessment_lifecycle`).
     engine: AsyncEngine | None = None
-    if settings.database_url and (auth is None or certificate_verification is None):
+    assessments_possible = bool(ai_providers(settings)) and bool(settings.redis_url)
+    if settings.database_url and (auth is None or certificate_verification is None or assessments_possible):
         engine = create_engine(settings.database_url)
     if auth is None:
         auth, built_provider_login, built_attempts, closers = build_auth(settings, engine)
@@ -260,6 +292,9 @@ def create_app(
         closers.append(engine.dispose)
     challenge_generator, assessment_evaluation, runner, ai_closers = build_ai(settings)
     closers.extend(ai_closers)
+    assessment_lifecycle = build_assessment_lifecycle(
+        settings, engine, challenge_generator, assessment_evaluation, attempts
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -286,9 +321,7 @@ def create_app(
     app.state.provider_login = provider_login
     app.state.certificate_verification = certificate_verification
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
-    app.state.challenge_generator = challenge_generator
-    app.state.assessment_evaluation = assessment_evaluation
-    app.state.sql_runner = SandboxService()
+    app.state.assessment_lifecycle = assessment_lifecycle
     register_error_handlers(app)
     app.middleware("http")(origin_guard(settings.allowed_origins))
     # Added last, so it wraps every other middleware: no exception reaches the server's own logging.

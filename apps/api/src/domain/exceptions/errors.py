@@ -20,6 +20,11 @@ class ErrorCode(StrEnum):
     PROVIDER_EMAIL_NOT_VERIFIED = "PROVIDER_EMAIL_NOT_VERIFIED"
     PROVIDER_ALREADY_LINKED = "PROVIDER_ALREADY_LINKED"
     PROVIDER_LOGIN_FAILED = "PROVIDER_LOGIN_FAILED"
+    ASSESSMENT_IN_PROGRESS = "ASSESSMENT_IN_PROGRESS"
+    TRACK_WAITING_PERIOD = "TRACK_WAITING_PERIOD"
+    TRACK_UNAVAILABLE = "TRACK_UNAVAILABLE"
+    INTERVIEW_OVER = "INTERVIEW_OVER"
+    ASSESSMENT_STEP_CONFLICT = "ASSESSMENT_STEP_CONFLICT"
 
 
 class ErrorInfo(NamedTuple):
@@ -62,6 +67,19 @@ ERROR_CATALOG: dict[ErrorCode, ErrorInfo] = {
     ),
     ErrorCode.PROVIDER_LOGIN_FAILED: ErrorInfo(
         HTTPStatus.BAD_REQUEST, "Login with the provider did not complete, please try again."
+    ),
+    ErrorCode.ASSESSMENT_IN_PROGRESS: ErrorInfo(
+        HTTPStatus.CONFLICT, "You already have an assessment in progress: finish or abandon it first."
+    ),
+    ErrorCode.TRACK_WAITING_PERIOD: ErrorInfo(
+        HTTPStatus.CONFLICT, "A new assessment on this track opens later; other tracks are open now."
+    ),
+    ErrorCode.TRACK_UNAVAILABLE: ErrorInfo(HTTPStatus.CONFLICT, "This track is not available yet."),
+    ErrorCode.INTERVIEW_OVER: ErrorInfo(
+        HTTPStatus.CONFLICT, "The interview is over: no more answers are taken."
+    ),
+    ErrorCode.ASSESSMENT_STEP_CONFLICT: ErrorInfo(
+        HTTPStatus.CONFLICT, "This assessment is not at that step; reload it and try again."
     ),
 }
 

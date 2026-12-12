@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     ai_calls_per_assessment: int = 30
     gemini_calls_per_minute: int = 8
     groq_calls_per_minute: int = 25
+    # BR-014: days before a new assessment on a track that did not pass (D-11, undecided). Unset: in prod the
+    # assessment routes stay off (503); outside prod no wait applies, as D-11 allows for the demo.
+    assessment_retry_wait_days: int | None = None
+    # ADR 0002: SQL executions one API instance runs at once; above it the request gets a retryable 503.
+    sql_max_concurrent_runs: int = 4
     # Login with Google and GitHub (BR-016, ADR 0007): each provider is on only with both of its keys.
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
@@ -109,6 +114,14 @@ class Settings(BaseSettings):
         ]
         if below_one:
             raise ValueError(f"AI limits must be 1 or more: {', '.join(below_one)}")
+        return self
+
+    @model_validator(mode="after")
+    def _assessment_limits_are_valid(self) -> Self:
+        if self.assessment_retry_wait_days is not None and self.assessment_retry_wait_days < 0:
+            raise ValueError("ASSESSMENT_RETRY_WAIT_DAYS must be 0 or more")
+        if self.sql_max_concurrent_runs < 1:
+            raise ValueError("SQL_MAX_CONCURRENT_RUNS must be 1 or more")
         return self
 
     @model_validator(mode="after")

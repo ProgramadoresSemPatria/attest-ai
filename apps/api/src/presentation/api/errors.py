@@ -7,6 +7,16 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import Scope
 
 from src.application.ports.ai import AiUnavailable
+from src.application.ports.challenge import ExecutorBusy
+from src.domain.exceptions.assessment import (
+    AssessmentInProgress,
+    AssessmentNotFound,
+    AssessmentRefused,
+    AssessmentStepConflict,
+    InterviewOver,
+    TrackUnavailable,
+    TrackWaitingPeriod,
+)
 from src.domain.exceptions.errors import ERROR_CATALOG, AppError, ErrorCode
 
 # Starlette/FastAPI raise HTTPException with bare statuses (404, 405, 401 from security helpers).
@@ -60,6 +70,37 @@ async def _ai_unavailable(request: Request, exc: Exception) -> JSONResponse:
     return with_request_headers(request.scope, error_response(ErrorCode.SERVICE_UNAVAILABLE))
 
 
+async def _executor_busy(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, ExecutorBusy):
+        raise exc
+    # ADR 0002: every execution slot is taken; refuse with a retryable error instead of queueing.
+    return with_request_headers(request.scope, error_response(ErrorCode.SERVICE_UNAVAILABLE))
+
+
+def assessment_refusal_response(exc: AssessmentRefused) -> JSONResponse:
+    """Each refusal with only what the candidate can act on (BR-006, BR-014): never a score or an answer."""
+    match exc:
+        case AssessmentNotFound():
+            return error_response(ErrorCode.NOT_FOUND)
+        case AssessmentInProgress(assessment_id=assessment_id):
+            return error_response(ErrorCode.ASSESSMENT_IN_PROGRESS, assessmentId=str(assessment_id))
+        case TrackWaitingPeriod(opens_at=opens_at):
+            return error_response(ErrorCode.TRACK_WAITING_PERIOD, opensAt=opens_at.isoformat())
+        case TrackUnavailable():
+            return error_response(ErrorCode.TRACK_UNAVAILABLE)
+        case InterviewOver():
+            return error_response(ErrorCode.INTERVIEW_OVER)
+        case AssessmentStepConflict(conflict=conflict):
+            return error_response(ErrorCode.ASSESSMENT_STEP_CONFLICT, reason=conflict.value)
+    return error_response(ErrorCode.INTERNAL_ERROR)
+
+
+async def _assessment_refused(request: Request, exc: Exception) -> JSONResponse:
+    if not isinstance(exc, AssessmentRefused):
+        raise exc
+    return with_request_headers(request.scope, assessment_refusal_response(exc))
+
+
 async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, RequestValidationError):
         raise exc
@@ -83,6 +124,8 @@ async def _http_error(request: Request, exc: Exception) -> JSONResponse:
 def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, _app_error)
     app.add_exception_handler(AiUnavailable, _ai_unavailable)
+    app.add_exception_handler(ExecutorBusy, _executor_busy)
+    app.add_exception_handler(AssessmentRefused, _assessment_refused)
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     # Any other exception: `presentation.middleware.unhandled_errors`, which logs it sanitized. An `Exception`

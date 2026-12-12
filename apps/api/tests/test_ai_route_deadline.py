@@ -8,9 +8,11 @@ from pathlib import Path
 
 import httpx
 import pytest
+from fakeredis import FakeServer
 from fastapi import FastAPI
 from httpx import AsyncClient
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from src.application.dto.challenge import GeneratedChallenge
 from src.application.services.ai_operation import DEFAULT_MAX_REQUESTS, AiOperation, current_ai_operation
@@ -19,8 +21,10 @@ from src.domain.value_objects.track import Track
 from src.infrastructure.ai.gemini_client import GeminiTextModel
 from src.presentation.api import ai_deadline
 from src.presentation.api.ai_deadline import BFF_REQUEST_TIMEOUT_SECONDS, SYNC_AI_ROUTE_SECONDS
+from tests.assessment_support import install_lifecycle
 from tests.conftest import Outbox
 from tests.support import AUTH, create_verified_account, creds, error_code
+from tests.test_challenge_generation import challenge
 
 pytestmark = pytest.mark.anyio
 
@@ -38,10 +42,10 @@ class RecordingGenerator:
     def __init__(self) -> None:
         self.seen: list[tuple[AiOperation | None, float]] = []
 
-    async def generate_challenge(self, track: Track) -> GeneratedChallenge:
+    async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
         operation = current_ai_operation()
         self.seen.append((operation, operation.remaining_seconds() if operation else 0.0))
-        return GeneratedChallenge(seed=1, scenario="s", dataset="d")
+        return challenge()
 
 
 class Drip(httpx.AsyncByteStream):
@@ -52,20 +56,18 @@ class Drip(httpx.AsyncByteStream):
 
 
 class Payload(BaseModel):
-    seed: int
-    scenario: str
-    dataset: str
+    statement: str
 
 
 class StalledGemini:
     """The real Gemini client and validation, against a provider that never finishes its answer."""
 
-    async def generate_challenge(self, track: Track) -> GeneratedChallenge:
+    async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
         model = GeminiTextModel(
             "g-key", "m", transport=httpx.MockTransport(lambda r: httpx.Response(200, stream=Drip()))
         )
-        payload = await validated_any([model], "s", "u", Payload)
-        return GeneratedChallenge(seed=payload.seed, scenario=payload.scenario, dataset=payload.dataset)
+        await validated_any([model], "s", "u", Payload)
+        return challenge()
 
 
 def test_the_route_budget_leaves_response_overhead_under_the_bff_limit() -> None:
@@ -79,10 +81,10 @@ def test_the_mirrored_bff_limit_matches_the_web() -> None:
 
 
 async def test_the_ai_work_runs_in_one_route_operation_closed_after_the_answer(
-    app: FastAPI, client: AsyncClient, outbox: Outbox
+    app: FastAPI, db_engine: AsyncEngine, redis_server: FakeServer, client: AsyncClient, outbox: Outbox
 ) -> None:
     generator = RecordingGenerator()
-    app.state.challenge_generator = generator
+    install_lifecycle(app, db_engine, redis_server, generator=generator)
     await login(client, outbox)
 
     response = await client.post(GENERATE, json={"track": "data_engineer"})
@@ -96,11 +98,16 @@ async def test_the_ai_work_runs_in_one_route_operation_closed_after_the_answer(
 
 
 async def test_a_stalled_provider_ends_in_503_within_the_route_budget(
-    app: FastAPI, client: AsyncClient, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+    app: FastAPI,
+    db_engine: AsyncEngine,
+    redis_server: FakeServer,
+    client: AsyncClient,
+    outbox: Outbox,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # The same mechanism at 0.5 s instead of 8, so the test does not wait 8 s.
     monkeypatch.setattr(ai_deadline, "SYNC_AI_ROUTE_SECONDS", 0.5)
-    app.state.challenge_generator = StalledGemini()
+    install_lifecycle(app, db_engine, redis_server, generator=StalledGemini())
     await login(client, outbox)
 
     started = time.monotonic()

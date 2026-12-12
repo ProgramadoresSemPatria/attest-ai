@@ -1,32 +1,20 @@
 from typing import Annotated
 
-from fastapi import Depends, Request
+from fastapi import Depends, Request, Response
 
 from src.application.ports.auth import AttemptCounter
-from src.application.ports.challenge import ChallengeGenerator, SqlRunner
-from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
+from src.application.use_cases.assessment_lifecycle import AssessmentLifecycle
 from src.domain.exceptions.errors import AppError, ErrorCode
 from src.domain.policies.assessment_limits import ASSESSMENT_WINDOW, ASSESSMENTS_PER_IP_PER_HOUR
+from src.presentation.api.errors import mark_no_store
 from src.presentation.dependencies.auth import client_ip
 
 
-def get_challenge_generator(request: Request) -> ChallengeGenerator:
-    generator: ChallengeGenerator | None = request.app.state.challenge_generator
-    if generator is None:  # no GEMINI_API_KEY: refuse instead of calling with another key
+def get_assessment_lifecycle(request: Request) -> AssessmentLifecycle:
+    lifecycle: AssessmentLifecycle | None = request.app.state.assessment_lifecycle
+    if lifecycle is None:  # no database, Redis or AI provider: refuse instead of guessing any step
         raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
-    return generator
-
-
-def get_assessment_evaluation(request: Request) -> AssessmentEvaluation:
-    evaluation: AssessmentEvaluation | None = request.app.state.assessment_evaluation
-    if evaluation is None:  # no AI provider or no Redis: refuse instead of asking, grading or inventing
-        raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
-    return evaluation
-
-
-def get_sql_runner(request: Request) -> SqlRunner:
-    runner: SqlRunner = request.app.state.sql_runner
-    return runner
+    return lifecycle
 
 
 async def admit_new_assessment(request: Request) -> None:
@@ -39,6 +27,10 @@ async def admit_new_assessment(request: Request) -> None:
         raise AppError(ErrorCode.TOO_MANY_ATTEMPTS)
 
 
-ChallengeGeneratorDep = Annotated[ChallengeGenerator, Depends(get_challenge_generator)]
-AssessmentEvaluationDep = Annotated[AssessmentEvaluation, Depends(get_assessment_evaluation)]
-SqlRunnerDep = Annotated[SqlRunner, Depends(get_sql_runner)]
+def no_store(request: Request, response: Response) -> None:
+    """Every assessment answer is the candidate's own: never stored by a browser, proxy or CDN, errors too."""
+    response.headers["Cache-Control"] = "no-store"
+    mark_no_store(request.scope)
+
+
+AssessmentLifecycleDep = Annotated[AssessmentLifecycle, Depends(get_assessment_lifecycle)]

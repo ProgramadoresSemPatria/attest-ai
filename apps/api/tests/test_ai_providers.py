@@ -24,6 +24,7 @@ from src.infrastructure.ai.groq_client import GroqTextModel
 from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
 from src.infrastructure.redis.circuit_store import RedisCircuitStore
 from src.main import ai_providers, build_ai
+from tests.assessment_fakes import CHALLENGE_OUTPUT
 from tests.conftest import make_settings
 from tests.evaluation_fakes import evidence
 
@@ -236,13 +237,14 @@ def test_adr0001_configured_providers_in_generation_and_grading_order(
 async def test_adr0001_groq_only_generates_the_challenge(
     counter: RedisAttemptCounter, circuit: RedisCircuitStore
 ) -> None:
-    provider = Provider(groq_reply({"seed": 1, "scenario": "Orders per day", "dataset": "id\n1"}))
+    provider = Provider(groq_reply(CHALLENGE_OUTPUT))
 
     generated = await GeminiChallengeService(
         in_order({"groq": groq(provider)}, counter, circuit)
     ).generate_challenge(Track.DATA_ENGINEER)
 
-    assert generated.scenario == "Orders per day"
+    assert generated.statement == CHALLENGE_OUTPUT["statement"]
+    assert generated.hidden_cases == tuple(CHALLENGE_OUTPUT["hidden_cases"])  # type: ignore[arg-type]
     assert len(provider.requests) == 1
 
 
@@ -318,7 +320,7 @@ async def test_adr0001_challenge_generation_passes_the_assessment_id_to_the_guar
 
     class Answers:
         async def complete(self, system: str, user: str) -> str:
-            return json.dumps({"seed": 1, "scenario": "s", "dataset": "d"})
+            return json.dumps(CHALLENGE_OUTPUT)
 
     def models_for(assessment_id: str | None) -> list[TextModel]:
         seen.append(assessment_id)

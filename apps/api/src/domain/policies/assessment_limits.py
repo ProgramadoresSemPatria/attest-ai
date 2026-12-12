@@ -4,5 +4,7 @@ from src.domain.policies.auth_limits import HOUR
 
 ASSESSMENT_WINDOW = HOUR
 ASSESSMENTS_PER_IP_PER_HOUR = 20
-# BR-010 also caps executions at 30 per assessment; that limit comes with the isolated executor (ADR 0002),
-# counted by assessment id, since no route runs candidate code until then.
+# BR-010: executions per assessment, counted by assessment id; a stopped run counts too (ADR 0002). Kept
+# for the assessment's whole life: the window only bounds how long the count stays in Redis.
+EXECUTIONS_PER_ASSESSMENT = 30
+EXECUTION_COUNT_WINDOW = 30 * 24 * HOUR

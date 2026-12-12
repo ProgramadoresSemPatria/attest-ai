@@ -1,11 +1,14 @@
-"""Ports for generating a challenge and running a submission (ADR 0003). Evaluation: `assessment_evaluation`.
+"""Ports for generating a challenge and running SQL in isolation (ADR 0003).
 
-The routes reach the implementations only through these interfaces; `main.py` wires them.
+Evaluation lives in `assessment_evaluation`.
+
+The use cases reach the implementations only through these interfaces; `main.py` wires them.
 """
 
+from collections.abc import Sequence
 from typing import Protocol
 
-from src.application.dto.challenge import GeneratedChallenge, SqlExecution
+from src.application.dto.challenge import GeneratedChallenge, SqlRun
 from src.domain.value_objects.track import Track
 
 
@@ -15,5 +18,17 @@ class ChallengeGenerator(Protocol):
         ...
 
 
-class SqlRunner(Protocol):
-    def execute_sql_challenge(self, dataset_payload: str, solution_code: str) -> SqlExecution: ...
+class ExecutorBusy(Exception):
+    """Every execution slot of this API instance is taken: refuse with a retryable error, never queue."""
+
+
+class SqlExecutor(Protocol):
+    async def run(
+        self, *, datasets: Sequence[str], expected: str, candidate: str, time_limit_seconds: float
+    ) -> SqlRun:
+        """Run both queries on a fresh copy of each dataset, in a child process (BR-003, ADR 0002).
+
+        Never raises for what the SQL does: a SQL error, a forbidden operation, a resource limit or the time
+        limit comes back in the result. Raises `ExecutorBusy` when no slot is free.
+        """
+        ...

@@ -242,8 +242,7 @@ async def test_adr0001_spent_budget_is_refused_without_retry(
 
 def test_without_a_model_id_the_ai_routes_stay_off() -> None:
     app = create_app(make_settings(gemini_api_key=KEY, redis_url="redis://127.0.0.1:1"))
-    assert app.state.challenge_generator is None
-    assert app.state.assessment_evaluation is None
+    assert app.state.assessment_lifecycle is None
 
 
 def test_adr0001_without_redis_the_ai_routes_stay_off() -> None:

@@ -47,19 +47,19 @@ The area assessed: Data Engineer, AI Engineer or Full Stack Engineer (BR-001). C
 _Avoid_: course, area, stack, module.
 
 **Assessment**:
-One pass of a candidate through one track, from challenge generation to certificate. Code: `assessment`; its id appears in the web route `assessment/[sessionId]`.
+One pass of a candidate through one track, from challenge generation to certificate. Code: `assessment`, table `assessments`, `AssessmentRecord`, driven by `AssessmentLifecycle`, status `AssessmentStatus`; its id appears in the web route `assessment/[sessionId]`.
 _Avoid_: session (clashes with a login session), attempt, exam, test.
 
 **Challenge**:
-The statement and dataset/schema generated for an assessment from a seed (BR-002). Code: `challenge`, id `challenge_id`.
+The statement and dataset/schema generated for an assessment from a seed, with its **Answer key** (BR-002). Stored with the assessment, not on its own. Code: `challenge`, `GeneratedChallenge`; the dataset is `dataset_sql`.
 _Avoid_: question, exercise, problem.
 
 **Seed**:
-The value that generates the challenge and lets it be reproduced for audit.
+The value given to the AI with the request for a challenge, so each challenge differs; stored with the challenge for audit. Code: `seed`.
 _Avoid_: template.
 
 **Execution**:
-Running the candidate's solution in the isolated environment and getting the test results (BR-003, BR-004). Code: `execution`.
+Running the candidate's solution in the isolated environment and getting the test results (BR-003, BR-004, ADR 0002). Code: `SqlExecutor`, `SqlRun`.
 _Avoid_: compile, run (as a noun).
 
 **Submission**:
@@ -71,7 +71,7 @@ Signals recorded by the browser during the challenge: pastes and the pasted snip
 _Avoid_: anti-cheat, monitoring, proctoring (it steers questions, it does not punish).
 
 **Interview**:
-The sequence of Socratic questions about the decisions in the submitted code (BR-006). Code: `interview`.
+The sequence of Socratic questions about the decisions in the submitted code (BR-006). Code: `interview`, table `interview_turns`.
 _Avoid_: chat, oral exam, defense.
 
 **Question** / **Answer**:
@@ -99,15 +99,19 @@ What the server stored about an assessment and hands to the AI to question, grad
 _Avoid_: context, input, transcript (the transcript is only the turns).
 
 **Answer key**:
-The challenge's expected solution and hidden tests (BR-002). Never sent to the AI for the interview or the feedback, never in a response; used only to check that AI output does not reveal it (BR-015). Code: `AnswerKey`.
+The challenge's expected solution and hidden tests (BR-002). Never sent to the AI for the interview or the feedback, never in a response; the server runs it beside the candidate's solution to decide the tests (BR-004) and checks that AI output does not reveal it (BR-015). Code: `AnswerKey`, columns `expected_solution` and `hidden_cases`.
 _Avoid_: solution (alone), gabarito, expected output.
+
+**Hidden case**:
+One more dataset for the challenge's tables, with other rows, never shown to the candidate. Each hidden case is one hidden test: it passes when the candidate's query returns on it what the expected solution returns (BR-004). Part of the **Answer key**. Code: `hidden_cases`.
+_Avoid_: test case (alone), fixture, edge case (that is what a hidden case covers, not what it is).
 
 **Abandon**:
 The candidate ending an assessment in progress on their own; it counts as not passed (BR-014). Code: `abandon`, status `abandoned`.
 _Avoid_: cancel, quit, give up.
 
 **Waiting period**:
-The N days after an assessment that did not pass before a new assessment on the same track opens (BR-014, D-11). Code: `waiting_period`.
+The N days after an assessment that did not pass before a new assessment on the same track opens (BR-014, D-11). Code: `TrackWaitingPeriod`, setting `assessment_retry_wait_days`.
 _Avoid_: cooldown, lockout, ban.
 
 **Independence Score**:
