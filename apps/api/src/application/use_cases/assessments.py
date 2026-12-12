@@ -8,10 +8,14 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from src.application.dto.assessment import StoredAssessment
+from src.application.dto.challenge import GeneratedChallenge
 from src.application.ports.assessment_repository import AssessmentRepository
 from src.application.ports.challenge import ChallengeGenerator
+from src.application.ports.execution import CodeExecutor, ExecutionBusy, SqlExecutor
+from src.application.services.part_tests import VisiblePartRun, run_visible_part_tests
+from src.application.services.sql_part_tests import ChallengeDefect
 from src.domain.exceptions.errors import AppError, ErrorCode
-from src.domain.policies.assessment_start import check_start
+from src.domain.policies.assessment_start import AVAILABLE_TRACKS, check_start
 from src.domain.policies.challenge_time import GENERATION_LIMIT, deadline_for, overdue_before
 from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.track import Track
@@ -25,9 +29,13 @@ class AssessmentUseCases:
         *,
         wait: timedelta,
         challenge_minutes: int,
+        open_tracks: frozenset[Track] = AVAILABLE_TRACKS,
+        verify: Callable[[GeneratedChallenge], Awaitable[None]] | None = None,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         self._assessments = assessments
+        self._open_tracks = open_tracks
+        self._verify = verify
         self._wait = wait
         self._challenge_minutes = challenge_minutes
         self._clock = clock
@@ -55,8 +63,13 @@ class AssessmentUseCases:
             raise AppError(ErrorCode.SERVICE_UNAVAILABLE)  # it is already gone: the candidate tries again
         try:
             challenge = await generator.generate_challenge(track, assessment_id=str(assessment_id))
+            if self._verify is not None:
+                await self._verify(challenge)
             deadline = deadline_for(self._clock(), minutes=self._challenge_minutes)
             shown = await self._assessments.show_challenge(assessment_id, challenge, deadline)
+        except ChallengeDefect, ExecutionBusy:
+            await self._assessments.discard(assessment_id)
+            raise AppError(ErrorCode.SERVICE_UNAVAILABLE) from None
         except BaseException:  # a cancelled request too: the account must not stay locked
             await self._assessments.discard(assessment_id)
             raise
@@ -77,10 +90,36 @@ class AssessmentUseCases:
             raise AppError(ErrorCode.ASSESSMENT_FINISHED)
         return assessment
 
+    async def execute(
+        self,
+        account_id: UUID,
+        assessment_id: UUID,
+        part_number: int,
+        code: str,
+        *,
+        sql: SqlExecutor,
+        sandbox: CodeExecutor | None,
+        admit: Callable[[], Awaitable[None]],
+    ) -> VisiblePartRun:
+        """Run `code` against the visible data or tests of one part while the challenge is in progress."""
+        await self._close_stale(account_id)
+        assessment = await self._owned(assessment_id, account_id)
+        if assessment.status is not AssessmentStatus.IN_PROGRESS or assessment.challenge is None:
+            raise AppError(ErrorCode.ASSESSMENT_FINISHED)
+        if not 1 <= part_number <= len(assessment.challenge.parts):
+            raise AppError(ErrorCode.VALIDATION_ERROR)
+        await admit()
+        try:
+            return await run_visible_part_tests(
+                sql, sandbox, assessment.challenge.parts[part_number - 1], code
+            )
+        except ChallengeDefect, ExecutionBusy:
+            raise AppError(ErrorCode.SERVICE_UNAVAILABLE) from None
+
     async def _check_start(self, account_id: UUID, track: Track) -> None:
         await self._close_stale(account_id)
         history = await self._assessments.history(account_id)
-        check_start(track, history, now=self._clock(), wait=self._wait)
+        check_start(track, history, now=self._clock(), wait=self._wait, open_tracks=self._open_tracks)
 
     async def _close_stale(self, account_id: UUID) -> None:
         now = self._clock()

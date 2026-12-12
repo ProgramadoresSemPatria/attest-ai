@@ -101,6 +101,13 @@ class RailwaySandbox:
         await self._http.aclose()
         await self._gateway.aclose()
 
+    async def warm(self) -> None:
+        """Build or confirm the template in the background so the first candidate does not wait."""
+        try:
+            await self._prepare()
+        except SandboxUnavailable as error:
+            logger.warning("sandbox warm-up stopped at step %s", error.step)
+
     @asynccontextmanager
     async def open(self) -> AsyncIterator[Execute]:
         """A running sandbox, destroyed on the way out. Raises `SandboxUnavailable`."""

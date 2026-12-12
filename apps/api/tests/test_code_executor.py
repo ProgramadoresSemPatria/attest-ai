@@ -6,6 +6,7 @@ The isolation itself only exists on Linux: `test_code_sandbox.py` runs the same 
 import asyncio
 import base64
 import json
+import os
 import re
 import subprocess
 import sys
@@ -124,7 +125,7 @@ def test_br004_a_python_file_passes_only_with_the_code_of_its_run() -> None:
 
 
 def test_code_that_does_not_fit_fails_without_a_sandbox() -> None:
-    noise = "".join(chr(0x4E00 + (n * n * 7919) % 20000) for n in range(200_000))
+    noise = os.urandom(100_000).hex()
     result = run(SandboxUnavailable("never opened"), code=noise)
     assert not any((*result.visible, *result.hidden))
     assert "too large" in result.visible_output
@@ -275,3 +276,27 @@ def test_the_executor_is_on_only_with_a_token() -> None:
     assert create_app(make_settings()).state.code_executor is None
     app = create_app(make_settings(railway_sandbox_token=SecretStr("t")))
     assert isinstance(app.state.code_executor, SandboxCodeExecutor)
+
+
+def test_warm_prepares_the_template_and_tolerates_an_outage() -> None:
+    async def scenario() -> None:
+        railway = FakeRailway()
+        sandbox = RailwaySandbox(SecretStr("project-token"), transport=httpx.MockTransport(railway))
+        try:
+            await sandbox.warm()
+            assert railway.calls == ["projectToken", "sandboxTemplateBuild", "sandboxTemplateBuild"]
+            async with sandbox.open() as execute:
+                await execute("echo hi", 5)
+            assert railway.calls.count("sandboxTemplateBuild") == 2
+        finally:
+            await sandbox.aclose()
+
+        down = FakeRailway()
+        down.refuse = "projectToken"
+        broken = RailwaySandbox(SecretStr("project-token"), transport=httpx.MockTransport(down))
+        try:
+            await broken.warm()
+        finally:
+            await broken.aclose()
+
+    asyncio.run(scenario())

@@ -3,10 +3,12 @@
 An SQL part runs in DuckDB (ADR 0002); a Python or TypeScript part runs in the sandbox (ADR 0011).
 """
 
-from dataclasses import replace
+import asyncio
+from dataclasses import dataclass, replace
 
 from src.application.dto.challenge import (
     ChallengePart,
+    GeneratedChallenge,
     PythonPartContent,
     SourceFile,
     SqlPartContent,
@@ -17,9 +19,26 @@ from src.application.ports.execution import (
     CodeResult,
     ExecutionBusy,
     ExecutionFailed,
+    ExecutionFailure,
+    Row,
     SqlExecutor,
 )
 from src.application.services.sql_part_tests import ChallengeDefect, PartTestResults, run_sql_part_tests
+from src.domain.entities.report import PartResult
+from src.domain.policies.result_comparator import results_match
+from src.domain.policies.score import is_solved
+
+VISIBLE_ROW_CAP = 100
+
+
+@dataclass(frozen=True, slots=True)
+class VisiblePartRun:
+    """What `POST /challenge/execute` shows back (BR-019): never a hidden dataset or test."""
+
+    visible_pass: bool
+    error: str | None = None
+    rows: tuple[Row, ...] | None = None
+    truncated: bool = False
 
 
 async def run_part_tests(
@@ -64,3 +83,66 @@ async def _run(
 
 def _failed(tests: tuple[SourceFile, ...], passed: tuple[bool, ...]) -> tuple[SourceFile, ...]:
     return tuple(test for test, ok in zip(tests, passed, strict=True) if not ok)
+
+
+async def run_visible_part_tests(
+    sql: SqlExecutor, sandbox: CodeExecutor | None, part: ChallengePart, code: str
+) -> VisiblePartRun:
+    """Run `code` against the visible data or tests only (BR-019)."""
+    if isinstance(part.content, SqlPartContent):
+        return await _run_visible_sql(sql, part, part.content, code)
+    if sandbox is None:
+        raise ExecutionBusy
+    shown = await _run(sandbox, replace(part.content, hidden_tests=()), code)
+    return VisiblePartRun(visible_pass=all(shown.visible), error=shown.visible_output or None)
+
+
+async def _run_visible_sql(
+    sql: SqlExecutor, part: ChallengePart, content: SqlPartContent, code: str
+) -> VisiblePartRun:
+    try:
+        expected = await sql.run(content.visible_tables, part.expected_solution)
+    except ExecutionFailed as error:
+        raise ChallengeDefect(f"the expected solution failed: {error.reason}") from None
+    if expected.truncated:
+        raise ChallengeDefect("the expected solution gives more rows than the cap")
+    try:
+        actual = await sql.run(content.visible_tables, code)
+    except ExecutionFailed as error:
+        if error.reason is ExecutionFailure.DATASET:
+            raise ChallengeDefect("the tables did not load") from None
+        return VisiblePartRun(visible_pass=False, error=str(error))
+    passed = not actual.truncated and results_match(
+        actual.rows, expected.rows, ordered=content.row_order_matters
+    )
+    return VisiblePartRun(
+        visible_pass=passed,
+        rows=actual.rows[:VISIBLE_ROW_CAP],
+        truncated=actual.truncated or len(actual.rows) > VISIBLE_ROW_CAP,
+    )
+
+
+async def verify_challenge(
+    sql: SqlExecutor, sandbox: CodeExecutor | None, challenge: GeneratedChallenge
+) -> None:
+    """Confirm every part's expected solution passes and no starter code already solves its part (BR-002)."""
+    await asyncio.gather(*(verify_part(sql, sandbox, part) for part in challenge.parts))
+
+
+async def verify_part(sql: SqlExecutor, sandbox: CodeExecutor | None, part: ChallengePart) -> None:
+    if isinstance(part.content, SqlPartContent):
+        sql_starter = await run_sql_part_tests(sql, part, part.starter_code)
+        passed_hidden = sql_starter.hidden_total - sql_starter.hidden_failed
+        if is_solved(PartResult(hidden_passed=passed_hidden, hidden_total=sql_starter.hidden_total)):
+            raise ChallengeDefect("the starter code already solves the part")
+        return
+    if sandbox is None:
+        raise ExecutionBusy
+    expected, starter = await asyncio.gather(
+        _run(sandbox, part.content, part.expected_solution),
+        _run(sandbox, part.content, part.starter_code),
+    )
+    if not all((*expected.visible, *expected.hidden)):
+        raise ChallengeDefect("the expected solution fails a test")
+    if is_solved(PartResult(hidden_passed=sum(starter.hidden), hidden_total=len(part.content.hidden_tests))):
+        raise ChallengeDefect("the starter code already solves the part")

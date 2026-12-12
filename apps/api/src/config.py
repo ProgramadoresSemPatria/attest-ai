@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     # Railway Sandbox (ADR 0011): a project token of an environment that holds nothing else. Empty turns off
     # Python and TypeScript executions; SQL does not need it.
     railway_sandbox_token: SecretStr = SecretStr("")
+    # Opens Full Stack and AI Engineer (BR-001) once a submission can run their code; needs the token above.
+    code_tracks_open: bool = False
     # Assessment: minutes to solve the challenge (BR-017), and days before the same track opens again
     # (BR-014; 0 opens it at once, for the demo).
     challenge_minutes: int = Field(default=60, gt=0)

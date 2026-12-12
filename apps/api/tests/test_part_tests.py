@@ -7,13 +7,21 @@ import pytest
 
 from src.application.dto.challenge import (
     ChallengePart,
+    GeneratedChallenge,
     PythonPartContent,
     SourceFile,
     TypeScriptPartContent,
 )
 from src.application.ports.execution import CodeResult, ExecutionBusy, ExecutionFailed, ExecutionFailure
-from src.application.services.part_tests import run_part_tests
+from src.application.services.part_tests import (
+    VISIBLE_ROW_CAP,
+    VisiblePartRun,
+    run_part_tests,
+    run_visible_part_tests,
+    verify_challenge,
+)
 from src.application.services.sql_part_tests import ChallengeDefect, PartTestResults
+from src.domain.value_objects.track import Track
 from src.infrastructure.execution.duckdb_executor import DuckDbExecutor
 from tests.test_sql_part_tests import PART as SQL_PART
 
@@ -29,7 +37,10 @@ PART = ChallengePart(
     prepared_questions=("Why?", "What if?"),
     content=CONTENT,
 )
-SQL = DuckDbExecutor(timeout_seconds=10, memory_mb=256, max_rows=100, max_concurrent=1)
+
+
+def make_sql() -> DuckDbExecutor:
+    return DuckDbExecutor(timeout_seconds=10, memory_mb=256, max_rows=100, max_concurrent=2)
 
 
 class FakeSandbox:
@@ -52,7 +63,7 @@ class FakeSandbox:
 
 
 def grade(sandbox: FakeSandbox, code: str = "mine", part: ChallengePart = PART) -> PartTestResults:
-    return asyncio.run(run_part_tests(SQL, sandbox, part, code))
+    return asyncio.run(run_part_tests(make_sql(), sandbox, part, code))
 
 
 def test_br004_a_right_solution_passes_in_one_run() -> None:
@@ -99,7 +110,7 @@ def test_an_sql_part_never_reaches_the_sandbox() -> None:
 
 def test_without_a_sandbox_nothing_is_decided_about_the_code() -> None:
     with pytest.raises(ExecutionBusy):
-        asyncio.run(run_part_tests(SQL, None, PART, "mine"))
+        asyncio.run(run_part_tests(make_sql(), None, PART, "mine"))
 
 
 def test_test_files_that_do_not_load_are_a_defect() -> None:
@@ -109,3 +120,60 @@ def test_test_files_that_do_not_load_are_a_defect() -> None:
 
     with pytest.raises(ChallengeDefect):
         grade(Broken({}))
+
+
+def test_br019_visible_run_sends_no_hidden_tests_to_the_sandbox() -> None:
+    sandbox = FakeSandbox({})
+    shown = asyncio.run(run_visible_part_tests(make_sql(), sandbox, PART, "mine"))
+    assert shown == VisiblePartRun(visible_pass=True)
+    assert sandbox.runs == [("mine", ["test_shown.py"])]
+
+
+def test_br019_visible_run_returns_the_visible_failure_output() -> None:
+    sandbox = FakeSandbox({"mine": {"test_shown.py"}})
+    shown = asyncio.run(run_visible_part_tests(make_sql(), sandbox, PART, "mine"))
+    assert shown == VisiblePartRun(visible_pass=False, error="assert 1 == 2")
+
+
+def test_br019_visible_sql_run_returns_capped_rows_and_errors() -> None:
+    sql = make_sql()
+    passed = asyncio.run(run_visible_part_tests(sql, None, SQL_PART, SQL_PART.expected_solution))
+    assert passed.visible_pass is True
+    assert passed.rows is not None
+    assert passed.truncated is False
+
+    many = asyncio.run(run_visible_part_tests(sql, None, SQL_PART, "SELECT range FROM range(105)"))
+    assert many.visible_pass is False
+    assert many.rows is not None
+    assert len(many.rows) == VISIBLE_ROW_CAP
+    assert many.truncated is True
+
+    broken = asyncio.run(run_visible_part_tests(sql, None, SQL_PART, "SELECT FROM"))
+    assert broken.visible_pass is False
+    assert broken.error is not None
+    assert broken.rows is None
+
+
+def test_br002_verify_challenge_accepts_starter_under_75_percent_and_refuses_solved_or_broken() -> None:
+    sql = make_sql()
+    challenge = GeneratedChallenge(track=Track.AI_ENGINEER, seed=1, scenario="s", parts=(PART, PART))
+    ok = FakeSandbox({"starter": {"test_0.py", "test_1.py"}})
+    asyncio.run(verify_challenge(sql, ok, challenge))
+
+    solved_starter = FakeSandbox({"starter": {"test_0.py"}})
+    with pytest.raises(ChallengeDefect):
+        asyncio.run(verify_challenge(sql, solved_starter, challenge))
+
+    broken_key = FakeSandbox({"starter": {"test_0.py", "test_1.py"}, "expected": {"test_3.py"}})
+    with pytest.raises(ChallengeDefect):
+        asyncio.run(verify_challenge(sql, broken_key, challenge))
+
+
+def test_br002_verify_challenge_checks_sql_parts_too() -> None:
+    valid = GeneratedChallenge(track=Track.DATA_ENGINEER, seed=1, scenario="s", parts=(SQL_PART, SQL_PART))
+    asyncio.run(verify_challenge(make_sql(), None, valid))
+
+    solved = replace(SQL_PART, starter_code=SQL_PART.expected_solution)
+    invalid = GeneratedChallenge(track=Track.DATA_ENGINEER, seed=1, scenario="s", parts=(solved, SQL_PART))
+    with pytest.raises(ChallengeDefect):
+        asyncio.run(verify_challenge(make_sql(), None, invalid))

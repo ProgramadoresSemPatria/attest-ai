@@ -1,23 +1,29 @@
+import asyncio
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from src.application.dto.challenge import GeneratedChallenge
 from src.application.ports.ai import ModelsFor, TextModel
 from src.application.ports.auth import AttemptCounter, IdentityProviderClient, Mailer
 from src.application.ports.challenge import ChallengeGenerator, SubmissionEvaluator
+from src.application.ports.execution import CodeExecutor, SqlExecutor
 from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
+from src.application.services.part_tests import verify_challenge
 from src.application.use_cases.assessments import AssessmentUseCases
 from src.application.use_cases.auth import AuthUseCases
 from src.application.use_cases.certificate_verification import CertificateVerification
 from src.application.use_cases.provider_login import ProviderLoginUseCases
 from src.config import Settings, get_settings
+from src.domain.policies.assessment_start import AVAILABLE_TRACKS, CODE_TRACKS
 from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL, OAUTH_ATTEMPT_TTL
 from src.domain.value_objects.identity_provider import IdentityProvider
+from src.domain.value_objects.track import Track
 from src.infrastructure.ai import gemini_challenge, gemini_evaluator
 from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
 from src.infrastructure.ai.gemini_client import PROVIDER as GEMINI
@@ -136,15 +142,33 @@ def build_certificate_verification(engine: AsyncEngine | None) -> CertificateVer
     return CertificateVerification(SqlCertificateRepository(create_session_factory(engine), hasher), hasher)
 
 
-def build_assessments(settings: Settings, engine: AsyncEngine | None) -> AssessmentUseCases | None:
+def build_assessments(
+    settings: Settings,
+    engine: AsyncEngine | None,
+    sql_executor: SqlExecutor,
+    code_executor: CodeExecutor | None,
+) -> AssessmentUseCases | None:
     """Wire the assessment lifecycle; None (its routes answer 503) without a database."""
     if engine is None:
         return None
+
+    async def verify(challenge: GeneratedChallenge) -> None:
+        await verify_challenge(sql_executor, code_executor, challenge)
+
     return AssessmentUseCases(
         SqlAssessmentRepository(create_session_factory(engine)),
         wait=timedelta(days=settings.assessment_wait_days),
         challenge_minutes=settings.challenge_minutes,
+        open_tracks=open_tracks(settings),
+        verify=verify,
     )
+
+
+def open_tracks(settings: Settings) -> frozenset[Track]:
+    """Full Stack and AI Engineer open only when asked to and with a sandbox to run their code (BR-001)."""
+    if settings.code_tracks_open and settings.railway_sandbox_token.get_secret_value():
+        return AVAILABLE_TRACKS | CODE_TRACKS
+    return AVAILABLE_TRACKS
 
 
 def ai_limits(settings: Settings, provider: str) -> AiLimits:
@@ -258,25 +282,38 @@ def create_app(
             provider_login = built_provider_login
         if attempts is None:
             attempts = built_attempts
-    if certificate_verification is None:
-        certificate_verification = build_certificate_verification(engine)
-    if assessments is None:
-        assessments = build_assessments(settings, engine)
-    if engine is not None:
-        closers.append(engine.dispose)
-    challenge_generator, submission_evaluator, runner, ai_closers = build_ai(settings)
-    closers.extend(ai_closers)
+    sql_executor = DuckDbExecutor(
+        timeout_seconds=settings.execution_timeout_seconds,
+        memory_mb=settings.execution_memory_mb,
+        max_rows=settings.execution_max_rows,
+        max_concurrent=settings.execution_max_concurrent,
+    )
+    sandbox: RailwaySandbox | None = None
     code_executor: SandboxCodeExecutor | None = None
     if settings.railway_sandbox_token.get_secret_value():
         sandbox = RailwaySandbox(settings.railway_sandbox_token)
         code_executor = SandboxCodeExecutor(sandbox)
+    if certificate_verification is None:
+        certificate_verification = build_certificate_verification(engine)
+    if assessments is None:
+        assessments = build_assessments(settings, engine, sql_executor, code_executor)
+    if engine is not None:
+        closers.append(engine.dispose)
+    challenge_generator, submission_evaluator, runner, ai_closers = build_ai(settings)
+    closers.extend(ai_closers)
+    if sandbox is not None:
         closers.append(sandbox.aclose)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        warm = asyncio.create_task(sandbox.warm()) if sandbox is not None else None
         if runner is not None:
             await runner.start()
         yield
+        if warm is not None and not warm.done():
+            warm.cancel()
+            with suppress(asyncio.CancelledError):
+                await warm
         if runner is not None:
             # Before the closers: a running job must not use a closed Redis client.
             await runner.stop()
@@ -300,12 +337,7 @@ def create_app(
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
     app.state.challenge_generator = challenge_generator
     app.state.submission_evaluator = submission_evaluator
-    app.state.sql_executor = DuckDbExecutor(
-        timeout_seconds=settings.execution_timeout_seconds,
-        memory_mb=settings.execution_memory_mb,
-        max_rows=settings.execution_max_rows,
-        max_concurrent=settings.execution_max_concurrent,
-    )
+    app.state.sql_executor = sql_executor
     app.state.code_executor = code_executor  # None without a token: Python and TypeScript parts cannot run
     register_error_handlers(app)
     app.middleware("http")(origin_guard(settings.allowed_origins))

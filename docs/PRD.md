@@ -27,7 +27,7 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 - **Why:** product decision: each certificate attests one competence, and scores from different tracks are not comparable.
 - **Acceptance criteria:**
   - Picking "Data Engineer" yields a SQL challenge and a certificate that says "Data Engineer".
-  - Starting a track whose code cannot run yet (AI Engineer and Full Stack Engineer, until D-01) is refused before any AI call, and no assessment is created.
+  - Starting AI Engineer or Full Stack Engineer is refused before any AI call, and no assessment is created, until the configuration opens them (`CODE_TRACKS_OPEN` with the sandbox token, ADR 0011).
   - A request with a track outside the 3 is refused with a validation error.
   - A request to change the track of a started assessment is refused; for another track the candidate starts a new assessment, under the rules of BR-014.
 
@@ -47,7 +47,7 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-003: Candidate code runs only in isolation
 
-- **Rule:** candidate code never runs in the API process with access to files, network or secrets. SQL runs in an in-memory database created for that execution only, with no file or network access and a time limit. Python and JavaScript (AI Engineer and Full Stack tracks) run only once a sandbox with no network and no secrets exists (D-01).
+- **Rule:** candidate code never runs in the API process with access to files, network or secrets. SQL runs in an in-memory database created for that execution only, with no file or network access and a time limit. Python and TypeScript (AI Engineer and Full Stack tracks) run in a Railway Sandbox created for that execution, inside a Linux namespace with no network, as an unprivileged user with no secrets and a time limit (ADR 0011).
 - **Why:** the candidate is anonymous and their code is untrusted; without isolation, a query or script reads server secrets or brings the server down.
 - **Acceptance criteria:**
   - A query that tries to read a server file or reach a URL is refused with an execution error that reveals no server detail.
@@ -230,6 +230,17 @@ New ids continue from the highest one; a removed requirement keeps its id retire
   - A pending assessment blocks starting another one, and the candidate can abandon it (BR-014).
   - No response carries the points a good answer covers.
 
+### BR-019: Executing before submitting
+
+- **Rule:** while the challenge time runs, the candidate can execute the code of one part as many times as the BR-010 limit allows (30 per assessment), without submitting (`POST /challenge/execute`). An execution runs only on the visible data or the visible test files, in the isolated environment (BR-003), and returns whether the part's visible tests pass, any visible error output and, for SQL, the rows on the visible tables (at most 100, marked truncated above it); it never loads, runs or reports the hidden tests (BR-002). Hints are not offered in the PoC (D-05).
+- **Why:** writing SQL, Python or TypeScript without ever running it is not how anyone works. Keeping executions on the visible data and tests prevents the hidden tests from being found by trial and error.
+- **Acceptance criteria:**
+  - An SQL execution returns the rows on the visible data, at most 100, and whether the visible test passes; a Python or TypeScript execution runs only the visible test files in the sandbox and returns whether they pass and their output.
+  - No execution response says anything about the hidden datasets or hidden test files.
+  - The 31st execution of the same assessment is refused with status 429 (BR-010).
+  - An execution after the challenge time ended, or after the assessment left `in_progress`, is refused with status 409.
+  - An execution for another account's assessment answers 404.
+
 ## Release plan
 
 Steps in order. A step starts only when the steps it depends on are `done`.
@@ -238,11 +249,11 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 |---|---|---|---|
 | 1 | Skeleton: Next.js web and layered FastAPI API with `GET /health` | - | in progress |
 | 1b | Candidate accounts: sign-up with e-mail code, login, logout, password recovery, login with Google or GitHub | BR-011, BR-012, BR-013, BR-016 | in progress |
-| 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014, BR-017 | in progress |
+| 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014, BR-017, BR-019 | in progress |
 | 3 | Telemetry and Socratic interview | BR-005, BR-006 | todo (needs D-09) |
 | 4 | Report, Independence Score and feedback | BR-007, BR-015, BR-018 | in progress |
 | 5 | Certificate, QR Code and verification page | BR-008, BR-009 | todo |
-| 6 | AI Engineer and Full Stack tracks | BR-003 | todo (needs D-01) |
+| 6 | AI Engineer and Full Stack tracks | BR-003 | in progress (sandbox ready, ADR 0011) |
 
 ## Tasks
 
@@ -293,17 +304,18 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 
 ### Step 2: Data Engineer track
 
-- [ ] Decide D-05 (the 6th route)
+- [x] Decide D-05 (the 6th route): run without submitting, as `POST /challenge/execute` on the visible data or tests only (BR-019)
+- [x] `POST /challenge/execute`: run one part on the visible data or visible test files, capped at 100 rows for SQL and 30 runs per assessment (BR-010, BR-019). No screen calls it yet
 - [ ] Track picker and candidate name screen (BR-001)
 - [x] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server; one call writes every part; the whole challenge is stored in the assessment (BR-002). Never run against the real model
 - [x] Assessment lifecycle in the API: start, open and abandon; one in progress per account enforced by a database constraint, not only by a read before the insert; the wait before repeating a track (BR-014); the challenge time, ended on the next read (BR-017). No screen uses it yet
 - [x] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002). No route uses it yet
 - [x] Tests of an SQL part: the expected solution and the candidate's query run on the visible and the hidden data and are compared on the server; the generated challenge says whether row order matters (BR-004)
-- [ ] Check every generated part before it is shown: the expected solution runs and the starter code fails
+- [x] Check every generated part before it is shown: the expected solution passes and the starter code does not already solve the part (BR-002, BR-007)
 - [ ] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004)
 - [x] Monaco Editor on the challenge screen, with the statement, the tables and a confirmed submission; the web serves sample data until the API serves a challenge by assessment id
 - [ ] Challenge timer and the mobile tabs (Enunciado, Tabelas, Editor) on the challenge screen
-- [ ] Per-IP limits on public routes (BR-010): the 20 assessments per IP per hour is enforced on `POST /challenge/generate`; the 30 executions per assessment comes with `POST /challenge/submit`, which counts by the stored assessment
+- [x] Per-IP and per-assessment limits (BR-010): 20 assessments per IP per hour on `POST /challenge/generate` and 30 executions per assessment on `POST /challenge/execute`
 
 ### Step 3: Telemetry and interview
 
@@ -353,10 +365,11 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 
 ### Step 6: AI Engineer and Full Stack tracks
 
-- [ ] Accept D-01 (Railway Sandbox): run the check against a real sandbox
-- [ ] Sandbox with no network, no secrets and CPU, memory and time limits (BR-003)
+- [x] Accept D-01 (Railway Sandbox): run the check against a real sandbox (ADR 0011)
+- [x] Sandbox with no network, no secrets and CPU, memory and time limits (BR-003)
 - [x] Full Stack and AI Engineer challenges generated by the AI in one validated call, stored with the assessment, their hidden tests kept on the server (BR-002)
-- [ ] Run the visible and hidden tests of a TypeScript or Python part in the sandbox, then open both tracks (BR-001, BR-003, BR-004)
+- [x] Run the visible and hidden tests of a TypeScript or Python part in the sandbox (BR-003, BR-004)
+- [ ] Submit and run a TypeScript or Python part through the API, then open both tracks with `CODE_TRACKS_OPEN` (BR-001)
 - [ ] A Blueprint for each part of AI Engineer and Full Stack (BR-002)
 
 ## Out of scope
@@ -388,7 +401,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - **D-01: Sandbox for Python and JavaScript (AI Engineer and Full Stack tracks).** Decided together with D-04: each hosting option there names where the sandbox runs. The Data Engineer track does not need it (SQL runs in DuckDB, ADR 0002). Owner: product owner, before step 6.
   - **Must hold (BR-003, BR-004):** isolated from the server, no secrets, no database access, CPU, memory and time limits, destroyed after each execution, no internet.
   - **Ruled out:** in-browser execution (Pyodide, DuckDB-WASM) as evidence: cheap but forgeable (BR-004); it may run the visible tests for faster feedback, never the hidden ones. Containers that share the host kernel are not enough for untrusted code (Kubernetes needs gVisor or Kata). Regular Railway services cannot host it: no privileged containers, no host mounts, no Docker-in-Docker, and Judge0 fails there on cgroups.
-  - **Direction chosen 2026-12-12 by the product owner: Railway only, accepted once the check below passes.** One Railway Sandbox per execution, driven over HTTP from the API with a project token of an empty environment, `sandbox`, kept apart from production: whoever holds that token reaches no service or variable of the product. Railway gives every sandbox outbound internet and no switch to turn it off, so the candidate's code runs inside it in a Linux network namespace with no interface but loopback, as an unprivileged user with no capabilities, under a time limit; packages come from a template built beforehand. `apps/api/scripts/railway_sandbox_check.py` proves it on a real sandbox (internet, DNS, privileges, environment, endless loop, Vitest and pytest) and times the start; it has not run yet. Not chosen: E2B, which has that switch and a Python SDK, because it is a second vendor and its free plan runs 10 sandboxes at once; it is the way out if the check fails.
+  - **Direction chosen 2026-12-12 by the product owner: Railway only, accepted once the check below passes.** One Railway Sandbox per execution, driven over HTTP from the API with a project token of an empty environment, `sandbox`, kept apart from production: whoever holds that token reaches no service or variable of the product. Railway gives every sandbox outbound internet and no switch to turn it off, so the candidate's code runs inside it in a Linux network namespace with no interface but loopback, as an unprivileged user with no capabilities, under a time limit; packages come from a template built beforehand. `apps/api/scripts/railway_sandbox_check.py` proves it on a real sandbox (internet, DNS, privileges, environment, endless loop, Vitest and pytest) and times the start; on 2026-12-12 it gave `ALL OK` on a real sandbox (template 38 s, start 2.6 s, Vitest 6.2 s, pytest 1.7 s), so D-01 is accepted as ADR 0011. Not chosen: E2B, which has that switch and a Python SDK, because it is a second vendor and its free plan runs 10 sandboxes at once; it is the way out if the check fails.
   - **Settled 2026-12-12:** the AI Engineer challenge calls no real model (BR-002), so BR-003 needs no internet exception.
   - **Conflict to settle:** grading in the background while the interview runs conflicts with BR-006, which gives the AI the test results before the first question.
   - **Risks:** internet egress leaking hidden tests or fetching answers (check blocking with iptables and an unprivileged user; copy hidden tests in only for grading; seeded data and bugs lower the value of a leaked test). A forgotten sandbox keeps billing (destroy in `try/finally`, 2 to 3 minute idle timeout, 1 vCPU and 1 GB, periodic cleanup, spending limit). The concurrency cap (queue in Redis, e.g. 20 executions at once). The provider token (project-scoped, never inside the sandbox). Undocumented start-up time (measure; use a template). New features with incomplete docs (Railway Sandboxes, Cloudflare Sandbox).
@@ -405,7 +418,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
   - **Validate before deciding:** create, run and destroy one sandbox and time it; from inside, try to reach the internet and the private network; confirm every value marked "to confirm".
   - **Not in scope now:** voice or video interviews (audio and video storage, transcription with Whisper on Groq, face detection). They collect personal data beyond name and e-mail, which breaks the LGPD constraint above, and need a new BR before they can weigh on hosting. The voice interview is deferred, not rejected (Out of scope); if it comes back, hosting must keep a WebSocket open per candidate.
   - **Sources:** docs.railway.com/sandboxes, railway.com/changelog/2026-06-12-docker-in-sandboxes.md, docs.railway.com/reference/pricing, station.railway.com threads on container runtime security and the Judge0 cgroup failure, developers.cloudflare.com (2026-04-13 containers and sandbox GA, containers pricing, workers pricing, Python FastAPI packages, 2026-06-18 PlanetScale billing), docs.digitalocean.com/products/kubernetes/details/pricing, docs.cloud.google.com/kubernetes-engine/docs/concepts/sandbox-pods, northflank.com/blog/how-to-run-untrusted-code-on-kubernetes.
-- **D-05: The 6th API route.** The original description mentions 6 essential routes and lists 5. Candidates: request a hint (the Independence Score uses the hint history, but no route serves hints) and run without submitting (the candidate tests before the final submission). `GET /health` does not count: it is infrastructure. Owner: product owner, before step 2.
+- **D-05: The 6th API route.** The original description mentions 6 essential routes and lists 5. Candidates: request a hint (the Independence Score uses the hint history, but no route serves hints) and run without submitting (the candidate tests before the final submission). `GET /health` does not count: it is infrastructure. Owner: product owner, before step 2. **Decided 2026-12-08:** run without submitting, as `POST /challenge/execute` on the visible data or visible tests only (BR-019); hints stay out of the PoC.
 - **D-06: How the web calls FastAPI.** Decided 2026-12-08: a Next BFF. The browser calls tRPC at `/api/trpc` and, for what tRPC does not cover, a same-origin proxy at `/api/v1`; only the web server calls FastAPI, forwarding the session cookies; FastAPI stays the only owner of auth; public reads are cached in Redis. The Next rewrite with OpenAPI types was rejected: no typed procedures and no place to renew an expired session before a call fails. See ADR 0005.
 - **D-07: Transactional e-mail provider.** Sign-up and password recovery need e-mail codes. Provisional choice: Resend over its HTTP API, because Railway's Hobby plan blocks outbound SMTP (only the Pro plan allows it), which rules out any SMTP provider there. The swap stays cheap: the API talks to the provider only behind its mailer port. Resend still needs a verified sender domain. The API sends each e-mail in the background with a timeout and at most 2 retries, and never logs the code or the address. Without `RESEND_API_KEY` and `EMAIL_FROM` the API keeps auth off in prod (every auth route answers 503) and, outside prod, prints e-mails to the log. Closes when the sender domain is verified and D-04 (hosting) is decided. Owner: product owner, before publishing the demo.
 - **D-08: Certificate translation.** The recruiter may not read the language the assessment ran in. Owner: product owner, before step 5. **Decided 2026-12-08:** option 1 (DeepL) for free text, with option 3 for fixed labels; built only after the MVP flow works end to end. Languages and the sample comparison below are still to do before building it.

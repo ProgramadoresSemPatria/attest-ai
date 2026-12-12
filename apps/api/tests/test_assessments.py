@@ -20,9 +20,10 @@ from src.application.dto.challenge import (
     SourceFile,
     TypeScriptPartContent,
 )
+from src.application.services.sql_part_tests import ChallengeDefect
 from src.application.use_cases.assessments import AssessmentUseCases
-from src.domain.policies.assessment_limits import ASSESSMENTS_PER_IP_PER_HOUR
-from src.domain.policies.assessment_start import PastAssessment
+from src.domain.policies.assessment_limits import ASSESSMENTS_PER_IP_PER_HOUR, EXECUTIONS_PER_ASSESSMENT
+from src.domain.policies.assessment_start import AVAILABLE_TRACKS, CODE_TRACKS, PastAssessment
 from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.track import Track
 from src.infrastructure.database.assessment_repository import SqlAssessmentRepository
@@ -36,10 +37,13 @@ from tests.test_challenge_generation import (
     FakeGenerator,
     UnavailableGenerator,
 )
+from tests.test_part_tests import PART as CODE_PART
+from tests.test_part_tests import FakeSandbox
 
 pytestmark = pytest.mark.anyio
 
 ASSESSMENT = "/api/v1/assessment"
+EXECUTE = "/api/v1/challenge/execute"
 DATA = {"track": "data_engineer"}
 UNKNOWN = "00000000-0000-4000-8000-000000000000"
 
@@ -498,3 +502,119 @@ async def test_a_redis_outage_refuses_the_start_and_stores_nothing(
     redis_server.connected = False
     assert (await client.post(GENERATE, json=DATA)).status_code == 503
     assert await repository.history(owner) == []
+
+
+async def test_br002_a_defective_generated_challenge_is_discarded_without_locking_the_account(
+    app: FastAPI, client: AsyncClient, clock: Clock, repository: SqlAssessmentRepository
+) -> None:
+    defective = True
+
+    async def verify(_: GeneratedChallenge) -> None:
+        if defective:
+            raise ChallengeDefect("starter already passes")
+
+    app.state.assessments = AssessmentUseCases(
+        repository, wait=timedelta(days=30), challenge_minutes=60, verify=verify, clock=clock
+    )
+    owner = await account_id(client, app)
+    failed = await client.post(GENERATE, json=DATA)
+    assert failed.status_code == 503
+    assert error_code(failed) == "SERVICE_UNAVAILABLE"
+    assert await repository.history(owner) == []
+
+    defective = False
+    await start(client)
+
+
+# --- Execute before submitting (BR-019) --------------------------------------------------------------------
+
+
+async def test_br019_execute_runs_sql_on_visible_data_only(client: AsyncClient) -> None:
+    current = await start(client)
+    right = await client.post(
+        EXECUTE, json={"assessment_id": current, "part": 1, "code": PART.expected_solution}
+    )
+    assert right.status_code == 200
+    assert right.json() == {"visible_pass": True, "error": None, "rows": [[2]], "truncated": False}
+
+    wrong = await client.post(EXECUTE, json={"assessment_id": current, "part": 1, "code": "SELECT 99"})
+    assert wrong.status_code == 200
+    assert wrong.json() == {"visible_pass": False, "error": None, "rows": [[99]], "truncated": False}
+
+
+async def test_br019_execute_runs_code_part_visible_tests_in_the_sandbox(
+    app: FastAPI, client: AsyncClient, clock: Clock, repository: SqlAssessmentRepository
+) -> None:
+    class CodeGenerator:
+        async def generate_challenge(
+            self, track: Track, assessment_id: str | None = None
+        ) -> GeneratedChallenge:
+            return GeneratedChallenge(track=track, seed=7, scenario="AI", parts=(CODE_PART, CODE_PART))
+
+    sandbox = FakeSandbox({"bad": {"test_shown.py"}})
+    app.state.challenge_generator = CodeGenerator()
+    app.state.code_executor = sandbox
+    app.state.assessments = AssessmentUseCases(
+        repository,
+        wait=timedelta(days=30),
+        challenge_minutes=60,
+        open_tracks=AVAILABLE_TRACKS | CODE_TRACKS,
+        clock=clock,
+    )
+    started = await client.post(GENERATE, json={"track": "ai_engineer"})
+    assert started.status_code == 201
+    current = started.json()["id"]
+
+    passed = await client.post(EXECUTE, json={"assessment_id": current, "part": 1, "code": "good"})
+    assert passed.status_code == 200
+    assert passed.json() == {"visible_pass": True, "error": None, "rows": None, "truncated": False}
+    assert sandbox.runs == [("good", ["test_shown.py"])]
+
+    failed = await client.post(EXECUTE, json={"assessment_id": current, "part": 2, "code": "bad"})
+    assert failed.status_code == 200
+    assert failed.json() == {
+        "visible_pass": False,
+        "error": "assert 1 == 2",
+        "rows": None,
+        "truncated": False,
+    }
+
+    app.state.code_executor = None
+    busy = await client.post(EXECUTE, json={"assessment_id": current, "part": 1, "code": "good"})
+    assert busy.status_code == 503
+    assert error_code(busy) == "SERVICE_UNAVAILABLE"
+
+
+async def test_br019_execute_checks_owner_time_part_and_per_assessment_limit(
+    app: FastAPI, client: AsyncClient, outbox: Outbox, clock: Clock
+) -> None:
+    current = await start(client)
+    assert (
+        await client.post(EXECUTE, json={"assessment_id": UNKNOWN, "part": 1, "code": "SELECT 1"})
+    ).status_code == 404
+
+    transport = ASGITransport(app=app, client=("203.0.113.9", 50000))
+    async with AsyncClient(transport=transport, base_url="http://testserver") as other:
+        await login(other, outbox, "intruder@example.com")
+        stolen = await other.post(EXECUTE, json={"assessment_id": current, "part": 1, "code": "SELECT 1"})
+        assert stolen.status_code == 404
+
+    bad_part = await client.post(EXECUTE, json={"assessment_id": current, "part": 3, "code": "SELECT 1"})
+    assert bad_part.status_code == 422
+
+    for _ in range(EXECUTIONS_PER_ASSESSMENT):
+        ok = await client.post(
+            EXECUTE, json={"assessment_id": current, "part": 1, "code": PART.expected_solution}
+        )
+        assert ok.status_code == 200
+
+    over = await client.post(
+        EXECUTE, json={"assessment_id": current, "part": 1, "code": PART.expected_solution}
+    )
+    assert over.status_code == 429
+    assert error_code(over) == "TOO_MANY_ATTEMPTS"
+
+    clock.now += timedelta(minutes=61)
+    expired = await client.post(EXECUTE, json={"assessment_id": current, "part": 1, "code": "SELECT 1"})
+    assert expired.status_code == 409
+    assert error_code(expired) == "ASSESSMENT_FINISHED"
