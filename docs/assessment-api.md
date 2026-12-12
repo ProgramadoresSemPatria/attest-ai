@@ -142,6 +142,17 @@ On the real API (`apps/web/src/server/api/routers/assessment/`):
   and the next `getInterview` says `waiting`; the same answer again resumes it.
 - `askQuestion {sessionId}` → `POST /interview/question`, for `waiting`. A step still running is a 409
   `ASSESSMENT_STEP_CONFLICT` and no AI a 503, both errors: the same call resumes.
+- `getChallenge {sessionId}` → `GET /assessment/{id}`, as `Challenge`: `open` with the scenario and each part
+  (numbered in submission order: statement, starter code, visible tables with their rows), `submitted` (a
+  solution is stored: the interview is next) or `ended` (the assessment is no longer in progress: the results
+  are next). Parsed strictly: a part with any other field (an expected solution, a hidden dataset) or a
+  TypeScript part is a 502, never forwarded.
+- `submitSolution {sessionId, solutions}` → `POST /challenge/submit`, the solutions in part order and nothing
+  else. Answers `submitted`, or the conflicts as outcomes: `already_submitted` (other solutions were stored
+  first: the interview goes on with those), `finished`, and `running` (`step_running`: the screen's hook sends
+  the same solutions again after 1.5 s, up to five times). A 503 is read again from the stored assessment:
+  `submitted` when the solutions are stored (the interview then waits for its first question), otherwise the
+  503 stays an error. No telemetry is sent yet (BR-005).
 - `getResults`, `requestReport`, `requestFeedback`: the results page (unchanged).
 - `abandonAssessment {sessionId}` → `POST /assessment/abandon`: `{status: "abandoned"}`, or
   `{status: "conflict", reason: "finished"}` for an assessment that already ended.
@@ -149,18 +160,9 @@ On the real API (`apps/web/src/server/api/routers/assessment/`):
 The browser sees FastAPI's error code (`data.apiCode`), not its `reason`, so each state a screen acts on is
 an outcome or an `Interview` state, never only an error.
 
-Still sample data: `getChallenge` and `submitSolution`. Their schema (`apps/web/src/schemas/assessment.ts`)
-has one `statement`, one table list with `previewRows` and a single `code`, and the challenge screen shows
-one editor; the API serves `scenario` and `parts` and takes `solutions`, one per part. Moving them needs the
-screen to show the parts, so it waits for the challenge screen's owner:
-
-- `getChallenge` reads `GET /assessment/{id}` and maps `scenario` and `parts` (statement, starter code,
-  tables with `rows`).
-- `submitSolution` sends `solutions`; its 503 with the solutions stored leads to the interview's `waiting`.
-
-Not built on the screens (the interview screen is in progress elsewhere): the interview page itself, which
-routes `finished` to `/results/{id}`, `waiting` to a retry that calls `askQuestion`, and `not_submitted` to
-the challenge; a start button; an abandon action. A citation's `part` and line range are not in `Interview`
+The challenge screen shows one tab per part, each with the part's statement and tables beside its own editor,
+and sends every part in one submission; then it opens the interview. Not built on the screens: a start
+button; an abandon action; the submission's per-part results and counts. A citation's `part` and line range are not in `Interview`
 yet: the screen shows only the snippet.
 
 `deadline` does not exist in the API: no challenge time limit has been decided.

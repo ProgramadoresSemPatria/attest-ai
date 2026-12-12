@@ -4,8 +4,8 @@ import { TrackSchema } from "@/schemas/assessment";
 import { ResultsStatusSchema } from "@/schemas/assessmentResults";
 
 // FastAPI's answers for the steps between the start and the results (`docs/assessment-api.md`), parsed only
-// as far as the BFF reads them; the rest (the challenge, the submission's rows) is stripped and never
-// forwarded. The browser-facing shapes are the interview's (`InterviewSchema`) and the outcomes below.
+// as far as the BFF reads them; the rest (the submission's rows, the turns' citations beyond the snippet) is
+// stripped and never forwarded. The browser-facing shapes are the interview's (`InterviewSchema`) and the outcomes below.
 
 /** One interview turn: the open one is the last, with no answer yet. */
 export const TurnAnswerSchema = z.object({
@@ -31,6 +31,54 @@ export const InterviewStepAnswerSchema = z.object({
   question: TurnAnswerSchema.nullable(),
   interviewFinished: z.boolean(),
 });
+
+const ColumnAnswerSchema = z.strictObject({ name: z.string().min(1), sqlType: z.string().min(1) });
+
+/** A visible table; every row has one cell per column, text or null (SQL NULL). */
+const TableAnswerSchema = z
+  .strictObject({
+    name: z.string().min(1),
+    columns: z.array(ColumnAnswerSchema).min(1),
+    rows: z.array(z.array(z.string().nullable())),
+  })
+  .refine((table) => table.rows.every((row) => row.length === table.columns.length), "a row does not fit its columns");
+
+/**
+ * A Data Engineer part, field by field. Strict: anything else on a part (an expected solution, a hidden
+ * dataset or test) is outside the contract and refused, never forwarded (BR-002). A TypeScript part is
+ * refused too: Full Stack is off until the D-01 sandbox, and this screen has no editor for it.
+ */
+const SqlPartAnswerSchema = z.strictObject({
+  kind: z.literal("sql"),
+  statement: z.string(),
+  starterCode: z.string(),
+  tables: z.array(TableAnswerSchema).min(1),
+});
+
+/** `ChallengeOut`: the scenario and the visible parts. `seed` is read and dropped. */
+export const ChallengeAnswerSchema = z.strictObject({
+  seed: z.int(),
+  scenario: z.string(),
+  parts: z.array(SqlPartAnswerSchema).min(1),
+});
+
+/** `AssessmentOut`, as far as the challenge screen needs it: the challenge, and whether it is still open. */
+export const ChallengeViewAnswerSchema = z.object({
+  assessmentId: z.uuid(),
+  track: TrackSchema,
+  status: ResultsStatusSchema,
+  challenge: ChallengeAnswerSchema,
+  submission: z.object({}).nullable(),
+});
+
+/**
+ * `ASSESSMENT_STEP_CONFLICT` reasons a submission can meet: other solutions stored before, the assessment
+ * already ended, or another request running these solutions now.
+ */
+export const SubmitConflictSchema = z.enum(["already_submitted", "finished", "step_running"]);
+
+export type ChallengeAnswer = z.infer<typeof ChallengeAnswerSchema>;
+export type ChallengeViewAnswer = z.infer<typeof ChallengeViewAnswerSchema>;
 
 export const StartAssessmentInputSchema = z.object({ track: TrackSchema });
 

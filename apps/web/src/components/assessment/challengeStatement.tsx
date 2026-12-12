@@ -1,16 +1,30 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ChallengeAssessment } from "@/schemas/assessment";
+import type { ChallengePart } from "@/schemas/assessment";
 
-type ChallengeStatementProps = Pick<ChallengeAssessment, "statement" | "tables">;
+type ChallengeStatementProps = {
+  /** The situation every part shares. */
+  scenario: string;
+  part: ChallengePart;
+  /** How many parts the challenge has: with one, the part is not numbered. */
+  partCount: number;
+};
 
-/** The statement and, per table, its columns and a preview of the visible data. */
-export function ChallengeStatement({ statement, tables }: ChallengeStatementProps) {
+/** The scenario, the part's statement and, per table, its columns and a preview of the visible data. */
+export function ChallengeStatement({ scenario, part, partCount }: ChallengeStatementProps) {
+  const { statement, tables } = part;
   return (
     <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-2">
-        <h2 className="text-sm font-semibold">Enunciado</h2>
-        <p className="text-base leading-relaxed">{statement}</p>
+        <h2 className="text-sm font-semibold">Cenário</h2>
+        <p className="text-base leading-relaxed whitespace-pre-line">{scenario}</p>
+      </section>
+
+      <section className="flex flex-col gap-2">
+        <h2 className="text-sm font-semibold">
+          {partCount > 1 ? `Enunciado · Parte ${part.number} de ${partCount}` : "Enunciado"}
+        </h2>
+        <p className="text-base leading-relaxed whitespace-pre-line">{statement}</p>
       </section>
 
       <section className="flex flex-col gap-3">
