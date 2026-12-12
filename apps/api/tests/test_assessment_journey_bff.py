@@ -8,9 +8,10 @@ The API runs under uvicorn as `tests.scripted_api:app`, the production wiring wi
 the run is deterministic and calls no model. This test logs two synthetic accounts in and runs
 `apps/web/tests/assessmentJourneyApi.integration.test.ts`, which calls the real tRPC procedures with
 `API_URL` pointed at the running API: start, a second start answered with the open assessment, the challenge
-read and submitted through its procedures, the interview waiting for a question the AI failed to write and
-resumed, the same and different solutions sent again, every answer, the end, an answer after it, the report,
-the feedback, issue refused, abandon, a new start, and another account answered not found.
+read, one part run, every part submitted, a prepared first question while the AI fails, the same and
+different codes sent again, every answer, the end and the stored grade, an answer after it, abandon refused
+and the waiting period; another account abandoning its own assessment; a third sending every part blank and
+ending not passed with no interview; and the other accounts answered not found.
 """
 
 import os
@@ -33,7 +34,6 @@ from src.infrastructure.database.models import AccountRow
 from tests.assessment_fakes import (
     ANSWERS,
     CHALLENGE_OUTPUT,
-    FIRST_QUESTION,
     SECOND_QUESTION,
     SOLUTIONS,
     THIRD_QUESTION,
@@ -46,11 +46,15 @@ from tests.live_stack import API_DIR, NODE, WEB_DEPENDENCIES, as_json, run_node_
 from tests.scripted_api import script_json
 
 WEB_TEST = "tests/assessmentJourneyApi.integration.test.ts"
-NODE_TESTS = 15
+NODE_TESTS = 14
 POSTGRES_URL = os.environ.get("ATTEST_TEST_POSTGRES_URL", "")
 REDIS_URL = os.environ.get("ATTEST_TEST_REDIS_URL", "")
 ORIGIN = "http://127.0.0.1:3999"
-ACCOUNTS = {"owner": "journey-owner@example.com", "other": "journey-other@example.com"}
+ACCOUNTS = {
+    "owner": "journey-owner@example.com",
+    "other": "journey-other@example.com",
+    "blank": "journey-blank@example.com",
+}
 
 pytestmark = [
     pytest.mark.anyio,
@@ -70,17 +74,12 @@ def _script() -> str:
     def reply(output: dict[str, object]) -> dict[str, object]:
         return {"reply": as_text(output)}
 
-    # In the order the run asks: two starts that generate (the first, and the one after abandoning), the
-    # first question down once, the third down once, then the report and the feedback.
+    # In the order the run asks: three starts that generate (the owner's, the other account's, the blank
+    # one's); the first question down on every attempt, so a prepared one is asked; the second and third from
+    # the AI; then the grade and the feedback.
     return script_json(
-        challenge=[reply(CHALLENGE_OUTPUT), reply(CHALLENGE_OUTPUT)],
-        questions=[
-            *PROVIDER_DOWN,
-            reply(FIRST_QUESTION),
-            reply(SECOND_QUESTION),
-            *PROVIDER_DOWN,
-            reply(THIRD_QUESTION),
-        ],
+        challenge=[reply(CHALLENGE_OUTPUT), reply(CHALLENGE_OUTPUT), reply(CHALLENGE_OUTPUT)],
+        questions=[*PROVIDER_DOWN, reply(SECOND_QUESTION), reply(THIRD_QUESTION)],
         grading=[reply(grading())],
         feedback=[reply(feedback())],
     )
@@ -146,6 +145,7 @@ async def test_journey_procedures_against_the_running_api(
                 "origin": ORIGIN,
                 "ownerCookie": await _session_cookie(api_url, ACCOUNTS["owner"], password),
                 "otherCookie": await _session_cookie(api_url, ACCOUNTS["other"], password),
+                "blankCookie": await _session_cookie(api_url, ACCOUNTS["blank"], password),
                 "solutions": list(SOLUTIONS),
                 "answers": list(ANSWERS),
             }

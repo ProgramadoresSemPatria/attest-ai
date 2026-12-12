@@ -165,9 +165,9 @@ Every assessment procedure reads the contract in [assessment-api.md](assessment-
 shows each part by its kind, runs it on the visible data or tests and sends every part, blank ones included; the
 interview sends each answer with its turn and shows prepared questions; start and abandon use the consolidated
 routes; the results page shows the final score, a pending grade and a passed assessment with no certificate yet.
-They are checked against a scripted FastAPI only. The web still needs:
+They are checked against a scripted FastAPI, and with scripted AI against the real API over HTTP (journey and
+results suites) and in a browser (challenge and results screens), green on 2026-12-12 against PostgreSQL 16 and
+Redis 7 in local containers. The web still needs:
 
-1. **The live suites on the consolidated API.** The journey, challenge and results suites (`ATTEST_TEST_BFF=1`,
-   `ATTEST_TEST_E2E=1`) were written for the API before the merge and must run again on it.
-2. **Telemetry** (BR-005): the submission sends none yet.
-3. **The mobile tabs** on the challenge screen (Enunciado, Tabelas, Editor).
+1. **Telemetry** (BR-005): the submission sends none yet.
+2. **The mobile tabs** on the challenge screen (Enunciado, Tabelas, Editor).

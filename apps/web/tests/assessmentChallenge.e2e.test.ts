@@ -96,13 +96,39 @@ describe("challenge screen, browser to database", { skip: fixture ? false : "ATT
     assert.ok(await page.evaluate<boolean>(has(f.statements[1] ?? "")));
   });
 
-  it("keeps the send button off and names the blank part while one is empty", async () => {
+  it("shows the time left from the stored deadline", async () => {
+    await page.waitUntil(`!!document.querySelector("[role=timer]")`, "the timer");
+    const shown = await page.evaluate<string>(`document.querySelector("[role=timer]").innerText`);
+    assert.match(shown, /^\d{1,2}:\d{2}(:\d{2})?$/);
+  });
+
+  it("runs a part on its visible data without submitting, and shows what it returned", async () => {
+    await clickTab(1);
+    await setCode(1, f.solutions[0] ?? "");
+    await page.evaluate(
+      `[...document.querySelectorAll("button")].find((b) => b.innerText.includes("Executar") && b.offsetParent !== null).click()`,
+    );
+    await page.waitUntil(has("Passou nas verificações visíveis."), "the run's result");
+    assert.ok(await page.evaluate<boolean>(`/\\d+ linhas?\\./.test(document.body.innerText)`), "the rows it returned");
+    assert.equal(submits, 0, "a run submitted the challenge");
+  });
+
+  it("marks a blank part on its tab and warns about it in the confirmation, without blocking the send", async () => {
     await setCode(2, "   ");
-    await page.waitUntil(has("Escreva a consulta da parte 2 antes de enviar."), "the blank part named");
-    assert.equal(await page.evaluate<boolean>(`${submitButton}.disabled`), true);
     // The tab is a flex row: its label and the mark are separate items, joined by whatever whitespace.
-    const tab = await page.evaluate<string>(`[...document.querySelectorAll("[role=tab]")].find((t) => t.innerText.startsWith("Parte 2")).innerText`);
-    assert.match(tab, /^Parte 2\s*·\s*vazia$/);
+    await page.waitUntil(
+      `/^Parte 2\\s*·\\s*vazia$/.test([...document.querySelectorAll("[role=tab]")].find((t) => t.innerText.startsWith("Parte 2")).innerText)`,
+      "the blank part marked",
+    );
+    assert.equal(await page.evaluate<boolean>(`${submitButton}.disabled`), false);
+    await page.evaluate(`${submitButton}.click()`);
+    await page.waitUntil(`!!document.querySelector("[role=alertdialog]")`, "the confirmation");
+    await page.waitUntil(has("A parte 2 está sem resposta e conta como não respondida"), "the unanswered part named");
+    await page.evaluate(
+      `[...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.innerText.includes("Continuar editando")).click()`,
+    );
+    await page.waitUntil(`!document.querySelector("[role=alertdialog]")`, "the confirmation closed");
+    assert.equal(submits, 0);
   });
 
   it("sends every part's query once, after the confirmation, and opens the interview on its first question", async () => {

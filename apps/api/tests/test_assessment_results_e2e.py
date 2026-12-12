@@ -8,16 +8,17 @@ refresh tokens and counters there), `node`, `apps/web/node_modules`, the product
 Two FastAPI processes share the database, Redis and signing key:
 - `tests.scripted_api:app`, the production wiring with scripted AI (no model is called), behind a relay the
   browser test can cut, served to the browser by one `next start`;
-- `src.main:app` with no AI provider configured, so its assessment routes answer 503 as an unwired
-  deployment does, served by a second `next start`.
+- `src.main:app` with no AI provider configured, which still reads stored assessments, served by a second
+  `next start`.
 
 Over HTTP it takes one account's assessment through the whole interview and another account's up to the
 first question, then runs `apps/web/tests/assessmentResults.e2e.test.ts` in headless Chrome against the real
-`/results/[sessionId]` page: logging in through the form, the report and feedback each pending while the
-provider is down and stored on retry, the stored values read back while the status stays in progress with
-no verdict and no certificate block, issue refused by eligibility, another account's assessment not found,
-an unfinished interview, a cut API and an unwired one, and no session. The password is generated per run
-and never printed; the logs and the node output are checked for e-mails, the password and cookies.
+`/results/[sessionId]` page: logging in through the form, the grade pending while no AI answers (at the
+interview's end, on the page's read and on its request) with no verdict, stored on retry with the final score
+and FastAPI's pass, the feedback pending and stored on retry, both read back, the certificate offered for the
+passed assessment and issued on request, another account's assessment not found, an unfinished interview, a
+cut API, a stored result read through an API with no AI provider, and no session. The password is generated
+per run and never printed; the logs and the node output are checked for e-mails, the password and cookies.
 """
 
 import os
@@ -98,15 +99,16 @@ def _script() -> str:
         return {"reply": as_text(output)}
 
     # In the order the run asks: the owner's whole interview, then the other account's first question. The
-    # report and the feedback are each down once (the browser shows them pending), then answer on retry.
-    # Nothing more: a step the page asked for again would find the script exhausted and answer 503.
+    # grade is down three times: when the interview ends, when the page reads the pending assessment and when
+    # it asks for the grade (the browser shows it pending), then answers on retry. The feedback is down once,
+    # then answers on retry. Nothing more: a step asked for again would find the script exhausted (503).
     return script_json(
         challenge=[reply(CHALLENGE_OUTPUT), reply(CHALLENGE_OUTPUT)],
         questions=[
             *(reply(q) for q in (FIRST_QUESTION, SECOND_QUESTION, THIRD_QUESTION)),
             reply(FIRST_QUESTION),
         ],
-        grading=[*PROVIDER_DOWN, reply(grading())],
+        grading=[*PROVIDER_DOWN, *PROVIDER_DOWN, *PROVIDER_DOWN, reply(grading())],
         feedback=[*PROVIDER_DOWN, reply(feedback())],
     )
 
@@ -151,19 +153,20 @@ async def _start(api_url: str, origin: str, email: str, password: str, *, finish
         assert login.status_code == 200, login.text
         started = await client.post("/api/v1/challenge/generate", json={"track": "data_engineer"})
         assert started.status_code == 201, started.text
-        assessment_id: str = started.json()["assessmentId"]
+        assessment_id: str = started.json()["id"]
         submitted = await client.post(
-            "/api/v1/challenge/submit", json={"assessmentId": assessment_id, "solutions": SOLUTIONS}
+            "/api/v1/challenge/submit", json={"assessment_id": assessment_id, "parts": list(SOLUTIONS)}
         )
         assert submitted.status_code == 200, submitted.text
         if finish:
             for turn, answer in enumerate(ANSWERS, start=1):
                 step = await client.post(
                     "/api/v1/interview/respond",
-                    json={"assessmentId": assessment_id, "turn": turn, "answer": answer},
+                    json={"assessment_id": assessment_id, "turn": turn, "answer": answer},
                 )
                 assert step.status_code == 200, step.text
-            assert step.json()["interviewFinished"] is True
+            assert step.json()["interview_finished"] is True
+            assert step.json()["assessment"]["status"] == "pending"  # no AI answered the grade
         return assessment_id
 
 
@@ -189,7 +192,7 @@ async def test_results_page_from_browser_to_database(tmp_path: Path, monkeypatch
         await _seed(database_url, password)
         shared = {"REDIS_URL": REDIS_URL, "SECRET_KEY": secret_key}
         scripted_env = {**shared, "FRONTEND_ORIGINS": web_origin, "ATTEST_SCRIPTED_AI": _script()}
-        unwired_env = {**shared, "FRONTEND_ORIGINS": unwired_origin}  # no AI provider: assessment routes off
+        unwired_env = {**shared, "FRONTEND_ORIGINS": unwired_origin}  # no AI provider: reads only
         scripted = "tests.scripted_api:app"
         with (
             running_api(tmp_path, database_url, scripted_env, target=scripted) as (api_url, log),
@@ -233,7 +236,7 @@ async def test_results_page_from_browser_to_database(tmp_path: Path, monkeypatch
                 }
             stored = await _stored(api_url, web_origin, password, owner_id)
 
-    assert stored["status"] == "in_progress"  # no pass decided anywhere (D-03)
+    assert stored["status"] == "passed"  # FastAPI's grade, stored on the page's retry
     assert stored["report"] is not None
     assert stored["feedback"] is not None
     for label, text in (("node output", output), *logs.items()):

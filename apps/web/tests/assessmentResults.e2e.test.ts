@@ -14,14 +14,14 @@ import { Chrome, type Page } from "./support/chrome";
 
 interface Fixture {
   web: string;
-  /** A second `next start` whose FastAPI has no AI provider: its assessment routes answer 503. */
+  /** A second `next start` whose FastAPI has no AI provider: it reads stored assessments but grades none. */
   unwiredWeb: string;
   chrome: string;
   /** `POST <control>/api/<down|up>` cuts or restores the scripted FastAPI behind the first web. */
   control: string;
   password: string;
   accounts: { owner: string; other: string };
-  /** Interview finished; report and feedback not requested yet. */
+  /** Interview finished; its grade pending (no AI answered yet), the feedback not requested yet. */
   ownerAssessment: string;
   /** The other account's own assessment, its interview still open. */
   otherAssessment: string;
@@ -42,8 +42,9 @@ async function until(condition: () => boolean, what: string) {
 const raw = process.env.ATTEST_E2E_RESULTS;
 const fixture: Fixture | null = raw ? (JSON.parse(raw) as Fixture) : null;
 
-// The scripted grading and feedback (`apps/api/tests/assessment_fakes.py`).
-const SCORE = "70";
+// The scripted grade and feedback (`apps/api/tests/assessment_fakes.py`): technical competence from the hidden
+// tests, which the scripted solutions pass in full; reasoning and Independence as the scripted AI scored them.
+const SCORES = [100, 80, 80];
 const STRENGTH = "The filter on paid orders is placed before the aggregation.";
 const RECOMMENDATION = "Read about how aggregate functions treat NULL.";
 
@@ -112,7 +113,7 @@ describe("results page, browser to database", { skip: fixture ? false : "ATTEST_
   }
 
   /**
-   * No verdict and no certificate block: FastAPI stored no pass (D-03), so the page invents none. After the
+   * No verdict and no certificate block: FastAPI stored no grade yet, so the page invents none. After the
    * interview it says the result is still open; before, it says nothing about a result.
    */
   async function assertNoVerdict(page: Page, interviewFinished = true) {
@@ -123,6 +124,12 @@ describe("results page, browser to database", { skip: fixture ? false : "ATTEST_
     assert.ok(!body.includes(COPY.issue), "the issue button was shown");
     assert.equal(await page.evaluate<boolean>(`!!document.querySelector("#results-certificate-title")`), false);
   }
+
+  /** The three scores as the progress bars carry them. */
+  const scores = (page: Page) =>
+    page.evaluate<number[]>(
+      `[...document.querySelectorAll("[aria-labelledby=results-scores-title] [role=progressbar]")].map((bar) => Number(bar.getAttribute("aria-valuenow")))`,
+    );
 
   before(async () => {
     owner = await browser((url) => {
@@ -181,21 +188,21 @@ describe("results page, browser to database", { skip: fixture ? false : "ATTEST_
     await login(other, f.accounts.other);
   });
 
-  it("asks for the report once and shows it pending while the provider is down, with no verdict", async () => {
+  it("shows the grade pending while no AI answers, asking for it once, with no verdict yet (BR-018)", async () => {
     await owner.visit(results(f.web, f.ownerAssessment));
-    await waitFor(owner, COPY.reportPending, "the report pending");
+    await waitFor(owner, COPY.reportPending, "the grade pending");
     assert.equal(calls.report, 1);
-    assert.equal(calls.feedback, 0, "the feedback was asked for before the report existed");
+    assert.equal(calls.feedback, 0, "the feedback was asked for before the grade existed");
     await assertNoVerdict(owner);
   });
 
-  it("stores the report on retry, shows the three scores, then shows the feedback pending", async () => {
+  it("stores the grade on retry: the final score, the three scores and FastAPI's verdict, then the feedback pending", async () => {
     await retry(owner, COPY.reportPending);
-    await waitFor(owner, COPY.feedbackPending, "the feedback pending after the report");
-    const scores = await owner.evaluate<string[]>(
-      `[...document.querySelectorAll("[aria-labelledby=results-scores-title] dd > span:first-child")].map((span) => span.firstChild.textContent)`,
-    );
-    assert.deepEqual(scores, [SCORE, SCORE, SCORE]);
+    await waitFor(owner, COPY.feedbackPending, "the feedback pending after the grade");
+    assert.deepEqual(await scores(owner), SCORES);
+    const body = await text(owner);
+    assert.ok(body.includes(COPY.finalScore), "the final score");
+    assert.ok(body.includes(COPY.verdict.passed), "FastAPI's verdict");
     assert.equal(calls.report, 2);
     assert.equal(calls.feedback, 1);
   });
@@ -208,26 +215,24 @@ describe("results page, browser to database", { skip: fixture ? false : "ATTEST_
     assert.ok(body.includes(RECOMMENDATION));
     assert.ok(body.includes(COPY.feedbackFooter));
     assert.equal(calls.feedback, 2);
-    await assertNoVerdict(owner);
   });
 
-  it("reads both back after a reload without asking for either step again, the status still open", async () => {
+  it("reads both back after a reload without asking for either step again", async () => {
     calls.report = 0;
     calls.feedback = 0;
     await owner.visit(results(f.web, f.ownerAssessment));
     await waitFor(owner, STRENGTH, "the stored feedback after a reload");
     assert.deepEqual(calls, { report: 0, feedback: 0 });
-    await assertNoVerdict(owner);
+    assert.ok((await text(owner)).includes(COPY.verdict.passed));
   });
 
-  it("issues nothing for an assessment still in progress: FastAPI refuses by eligibility", async () => {
-    const answer = await owner.evaluate<{ status: number; body: unknown }>(
-      `fetch("/api/trpc/certificate.issueCertificate", { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ assessmentId: ${JSON.stringify(f.ownerAssessment)} }) })
-        .then(async (r) => ({ status: r.status, body: await r.json() }))`,
+  it("offers the certificate for a passed assessment with none issued yet, and issues it on request", async () => {
+    await waitFor(owner, COPY.certificateIntro, "the certificate offer");
+    assert.ok(!(await text(owner)).includes(COPY.certificateIssued));
+    await owner.evaluate(
+      `[...document.querySelectorAll("button")].find((b) => b.innerText.includes(${JSON.stringify(COPY.issue)})).click()`,
     );
-    assert.equal(answer.status, 200);
-    assert.deepEqual(answer.body, { result: { data: { status: "not_eligible", reason: "not_finished" } } });
+    await waitFor(owner, COPY.certificateIssued, "the issued certificate");
   });
 
   it("fits a 390 px screen without horizontal scrolling", async () => {
@@ -275,11 +280,13 @@ describe("results page, browser to database", { skip: fixture ? false : "ATTEST_
     await waitFor(owner, STRENGTH, "the stored feedback after the retry");
   });
 
-  it("says the report is unavailable when the deployment has no assessment wiring (503), and sends no session to login", async () => {
-    // Same browser, same cookies (they are per host, not per port): logged in, but this FastAPI has no AI.
+  it("reads a stored result from a deployment with no AI provider (reading needs none), and sends no session to login", async () => {
+    // Same browser, same cookies (they are per host, not per port): logged in, and this FastAPI has no AI.
+    calls.report = 0;
+    calls.feedback = 0;
     await owner.visit(results(f.unwiredWeb, f.ownerAssessment));
-    await waitFor(owner, COPY.unavailable, "the unavailable message from an unwired API");
-    assert.ok(!(await text(owner)).includes(STRENGTH));
+    await waitFor(owner, STRENGTH, "the stored feedback from an API with no AI provider");
+    assert.deepEqual(calls, { report: 0, feedback: 0 });
 
     const anonymous = await browser();
     await anonymous.visit(results(f.web, f.ownerAssessment));

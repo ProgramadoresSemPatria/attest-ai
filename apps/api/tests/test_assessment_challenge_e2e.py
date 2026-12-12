@@ -7,8 +7,9 @@ and network access to Monaco's CDN, from which the page loads the editor.
 
 FastAPI runs as `tests.scripted_api:app` (scripted AI). One synthetic account logs in through the login form;
 its assessment is generated over HTTP with the two-part challenge in `tests/assessment_fakes.py`. The browser
-then sees both parts, each in its own editor seeded with the starter query, the send button off while a part
-is blank, one submission after the confirmation, and the interview on its first question; a reopened
+then sees both parts, each in its own editor seeded with the starter query, the time left, a part run on its
+visible data without submitting, a blank part marked and named in the confirmation without blocking the send,
+one submission after the confirmation, and the interview on its first question; a reopened
 challenge goes to the interview, and an assessment that is not the account's is not found. The stored
 submission holds exactly the queries the editors held.
 """
@@ -54,7 +55,7 @@ BROWSERS = ("chromium", "chromium-browser", "google-chrome-stable", "google-chro
 CHROME = os.environ.get("ATTEST_TEST_CHROME") or next(filter(None, map(shutil.which, BROWSERS)), None)
 BUILT = (WEB_DIR / ".next" / "BUILD_ID").is_file()
 WEB_TEST = "tests/assessmentChallenge.e2e.test.ts"
-NODE_TESTS = 6
+NODE_TESTS = 8
 # Synthetic: example.com is reserved for documentation (the API refuses special-use domains such as .test).
 EMAIL = "challenge-e2e@example.com"
 
@@ -128,7 +129,7 @@ async def _generate(api_url: str, origin: str, password: str) -> str:
         assert login.status_code == 200, login.text
         started = await client.post("/api/v1/challenge/generate", json={"track": "data_engineer"})
         assert started.status_code == 201, started.text
-        assessment_id: str = started.json()["assessmentId"]
+        assessment_id: str = started.json()["id"]
         return assessment_id
 
 
@@ -137,7 +138,7 @@ async def _stored_submission(database_url: str, assessment_id: str) -> str:
     try:
         async with engine.connect() as conn:
             stored = await conn.scalar(
-                text("SELECT submission_parts FROM assessments WHERE id = :id"),
+                text("SELECT CAST(submission AS TEXT) FROM assessments WHERE id = :id"),
                 {"id": uuid.UUID(assessment_id)},
             )
     finally:

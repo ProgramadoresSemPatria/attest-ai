@@ -1,13 +1,14 @@
-// The candidate's journey through the BFF against a real FastAPI over HTTP: start, the interview, the results,
-// issue and abandon, run in order through the real tRPC procedures. Driven by
+// The candidate's journey through the BFF against a real FastAPI over HTTP, run in order through the real tRPC
+// procedures on the consolidated contract (`docs/assessment-api.md`). Driven by
 // `apps/api/tests/test_assessment_journey_bff.py`, which starts the API with scripted AI providers and passes
-// two logged-in sessions as JSON in `ATTEST_JOURNEY_INTEGRATION`; skipped when that variable is unset, as in a
-// plain `pnpm test`.
+// three logged-in sessions as JSON in `ATTEST_JOURNEY_INTEGRATION`; skipped when that variable is unset, as in
+// a plain `pnpm test`.
 //
-// The challenge is read and the solutions sent through the challenge screen's own procedures. The script the
-// API runs: the first question fails on every attempt (submit answers 503 with the solutions stored, which
-// the BFF reads as submitted), then answers; the third question fails once the same way
-// (the second answer is stored, its question is not). Grading and feedback answer at once.
+// The owner: start, the challenge read and one part run on its visible data, every part submitted, the first
+// question prepared (the AI fails on every attempt, so no code is quoted), the next two from the AI, the end
+// and the grade the server stores. Another account: start, abandon, and the waiting period on that track. A
+// third: every part sent blank, so the assessment ends not passed with no interview. The results page's own
+// steps (pending, retry, feedback, issue) are `assessmentResultsApi.integration.test.ts`'s.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
@@ -21,6 +22,7 @@ interface Fixture {
   origin: string;
   ownerCookie: string;
   otherCookie: string;
+  blankCookie: string;
   solutions: string[];
   answers: string[];
 }
@@ -48,6 +50,7 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
   const f = fixture as Fixture;
   const owner = () => caller(f.ownerCookie);
   const other = () => caller(f.otherCookie);
+  const blank = () => caller(f.blankCookie);
   const answer = (index: number) => {
     const text = f.answers[index];
     assert.ok(text);
@@ -57,17 +60,16 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
 
   it("starts an assessment and finds the interview not submitted yet", async () => {
     const started = await owner().assessment.startAssessment({ track: "data_engineer" });
-    assert.equal(started.status, "started");
     assert.ok(started.status === "started");
     sessionId = started.assessmentId;
     assert.deepEqual(await owner().assessment.getInterview({ sessionId }), { status: "not_submitted", track: "data_engineer" });
   });
 
-  it("reads the challenge: the scenario and every part with its starter query and visible tables, no answer key", async () => {
+  it("reads the challenge: the deadline, the scenario and every SQL part with its starter query and visible tables, no answer key", async () => {
     const challenge = await owner().assessment.getChallenge({ sessionId });
-    assert.equal(challenge.status, "open");
     assert.ok(challenge.status === "open");
     assert.ok(challenge.scenario.length > 0);
+    assert.ok(challenge.deadline !== null && Date.parse(challenge.deadline) > Date.now());
     assert.equal(challenge.parts.length, f.solutions.length);
     challenge.parts.forEach((part, index) => {
       assert.equal(part.number, index + 1);
@@ -82,6 +84,19 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     assert.deepEqual(await rejection(other().assessment.getChallenge({ sessionId })), { code: "NOT_FOUND", apiCode: "NOT_FOUND" });
   });
 
+  it("runs one part on its visible data without submitting, and keeps another account out", async () => {
+    const run = await owner().assessment.runPart({ sessionId, part: 1, code: f.solutions[0] ?? "" });
+    assert.equal(run.visiblePass, true);
+    assert.equal(run.error, null);
+    assert.ok(run.rows !== null && run.rows.length > 0);
+    assert.deepEqual(Object.keys(run).sort(), ["error", "rows", "truncated", "visiblePass"]);
+    assert.deepEqual(await rejection(other().assessment.runPart({ sessionId, part: 1, code: "SELECT 1;" })), {
+      code: "NOT_FOUND",
+      apiCode: "NOT_FOUND",
+    });
+    assert.ok((await owner().assessment.getChallenge({ sessionId })).status === "open", "a run submitted the part");
+  });
+
   it("answers a second start with the assessment already open (BR-014), creating nothing", async () => {
     assert.deepEqual(await owner().assessment.startAssessment({ track: "data_engineer" }), {
       status: "in_progress",
@@ -89,22 +104,18 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     });
   });
 
-  it("submits every part through the procedure: stored with its first question missing, so submitted and waiting", async () => {
+  it("submits every part, and with no AI answering the first question is a prepared one, quoting no code", async () => {
     assert.deepEqual(await owner().assessment.submitSolution({ sessionId, solutions: f.solutions }), { status: "submitted" });
-    assert.deepEqual(await owner().assessment.getInterview({ sessionId }), { status: "waiting", track: "data_engineer" });
+    const interview = await owner().assessment.getInterview({ sessionId });
+    assert.ok(interview.status === "question");
+    assert.equal(interview.question.number, 1);
+    assert.equal(interview.question.total, 3);
+    assert.equal(interview.question.quotedCode, null);
+    assert.ok(interview.question.text.length > 0);
     assert.deepEqual(await owner().assessment.getChallenge({ sessionId }), { status: "submitted", id: sessionId, track: "data_engineer" });
   });
 
-  it("asks for the missing question and shows it with its turn and the cited snippet", async () => {
-    const interview = await owner().assessment.askQuestion({ sessionId });
-    assert.equal(interview.status, "question");
-    assert.ok(interview.status === "question");
-    assert.equal(interview.question.number, 1);
-    assert.ok(interview.question.text.length > 0 && (interview.question.quotedCode ?? "").length > 0);
-    assert.deepEqual(await owner().assessment.getInterview({ sessionId }), interview);
-  });
-
-  it("answers the same solutions again as submitted and different ones as already submitted, running nothing new", async () => {
+  it("answers the same codes again as submitted and different ones as already submitted, running nothing new", async () => {
     assert.deepEqual(await owner().assessment.submitSolution({ sessionId, solutions: f.solutions }), { status: "submitted" });
     const different = f.solutions.map((solution) => `${solution}\n-- outra versão`);
     assert.deepEqual(await owner().assessment.submitSolution({ sessionId, solutions: different }), { status: "already_submitted" });
@@ -119,70 +130,78 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     assert.deepEqual(await rejection(other().assessment.askQuestion({ sessionId })), { code: "NOT_FOUND", apiCode: "NOT_FOUND" });
   });
 
-  it("answers the first question and gets the second", async () => {
+  it("answers the first question and gets the second, then refuses another answer to the first", async () => {
     const interview = await owner().assessment.answerQuestion({ sessionId, number: 1, answer: answer(0) });
     assert.ok(interview.status === "question");
     assert.equal(interview.question.number, 2);
-  });
-
-  it("keeps a missing third question an error (503), then resumes it with the same answer, sent once", async () => {
-    assert.deepEqual(await rejection(owner().assessment.answerQuestion({ sessionId, number: 2, answer: answer(1) })), {
-      code: "SERVICE_UNAVAILABLE",
-      apiCode: "SERVICE_UNAVAILABLE",
-    });
-    assert.deepEqual(await owner().assessment.getInterview({ sessionId }), { status: "waiting", track: "data_engineer" });
-    const interview = await owner().assessment.answerQuestion({ sessionId, number: 2, answer: answer(1) });
-    assert.ok(interview.status === "question");
-    assert.equal(interview.question.number, 3);
-  });
-
-  it("finishes the interview with the third answer, the status still in progress (no pass decided, D-03)", async () => {
-    assert.deepEqual(await owner().assessment.answerQuestion({ sessionId, number: 3, answer: answer(2) }), {
-      status: "finished",
-      track: "data_engineer",
-    });
-    const results = await owner().assessment.getResults({ sessionId });
-    assert.equal(results.status, "in_progress");
-    assert.equal(results.interviewFinished, true);
-  });
-
-  it("refuses another answer to the last question after the end (a conflict the screen reloads on)", async () => {
-    assert.deepEqual(await rejection(owner().assessment.answerQuestion({ sessionId, number: 3, answer: "Mais uma." })), {
+    assert.deepEqual(await rejection(owner().assessment.answerQuestion({ sessionId, number: 1, answer: "Outra." })), {
       code: "CONFLICT",
       apiCode: "ASSESSMENT_STEP_CONFLICT",
     });
   });
 
-  it("then grades the report and writes the feedback through the results procedures, and issue stays refused", async () => {
-    const report = await owner().assessment.requestReport({ sessionId });
-    assert.equal(report.status, "ready");
-    const feedback = await owner().assessment.requestFeedback({ sessionId });
-    assert.equal(feedback.status, "ready");
-    const results = await owner().assessment.getResults({ sessionId });
-    assert.ok(results.report && results.feedback);
-    assert.equal(results.status, "in_progress");
-    assert.deepEqual(await owner().certificate.issueCertificate({ assessmentId: sessionId }), {
-      status: "not_eligible",
-      reason: "not_finished",
+  it("answers the second and gets the third, which the AI wrote about the submitted code", async () => {
+    const interview = await owner().assessment.answerQuestion({ sessionId, number: 2, answer: answer(1) });
+    assert.ok(interview.status === "question");
+    assert.equal(interview.question.number, 3);
+    assert.ok((interview.question.quotedCode ?? "").length > 0);
+  });
+
+  it("finishes the interview with the third answer; the grade ends the assessment as the server decided", async () => {
+    assert.deepEqual(await owner().assessment.answerQuestion({ sessionId, number: 3, answer: answer(2) }), {
+      status: "finished",
+      track: "data_engineer",
     });
-  });
-
-  it("keeps another account from abandoning it (404)", async () => {
-    assert.deepEqual(await rejection(other().assessment.abandonAssessment({ sessionId })), { code: "NOT_FOUND", apiCode: "NOT_FOUND" });
-  });
-
-  it("abandons it: the results read abandoned and the interview takes no answer", async () => {
-    assert.deepEqual(await owner().assessment.abandonAssessment({ sessionId }), { status: "abandoned" });
-    assert.equal((await owner().assessment.getResults({ sessionId })).status, "abandoned");
+    const results = await owner().assessment.getResults({ sessionId });
+    assert.equal(results.interviewFinished, true);
+    assert.equal(results.status, "passed");
+    assert.ok(results.report);
+    assert.equal(results.report.passed, true);
+    assert.deepEqual(await owner().assessment.getChallenge({ sessionId }), { status: "ended", id: sessionId, track: "data_engineer" });
     assert.deepEqual(await owner().assessment.getInterview({ sessionId }), { status: "finished", track: "data_engineer" });
   });
 
-  it("starts a new assessment once the old one ended", async () => {
-    const started = await owner().assessment.startAssessment({ track: "data_engineer" });
+  it("refuses another answer after the end (a conflict the screen reloads on)", async () => {
+    const refused = await rejection(owner().assessment.answerQuestion({ sessionId, number: 3, answer: "Mais uma." }));
+    assert.equal(refused.code, "CONFLICT");
+  });
+
+  it("keeps a finished assessment's result: abandoning it is a conflict, and the track waits before a new start", async () => {
+    assert.deepEqual(await owner().assessment.abandonAssessment({ sessionId }), { status: "conflict", reason: "finished" });
+    assert.equal((await owner().assessment.getResults({ sessionId })).status, "passed");
+    const again = await owner().assessment.startAssessment({ track: "data_engineer" });
+    assert.ok(again.status === "waiting_period");
+    assert.ok(Date.parse(again.opensAt) > Date.now());
+  });
+
+  it("lets another account abandon its own assessment, which then waits on that track", async () => {
+    const started = await other().assessment.startAssessment({ track: "data_engineer" });
     assert.ok(started.status === "started");
-    assert.notEqual(started.assessmentId, sessionId);
-    assert.deepEqual(await owner().assessment.getInterview({ sessionId: started.assessmentId }), {
-      status: "not_submitted",
+    assert.deepEqual(await rejection(owner().assessment.abandonAssessment({ sessionId: started.assessmentId })), {
+      code: "NOT_FOUND",
+      apiCode: "NOT_FOUND",
+    });
+    assert.deepEqual(await other().assessment.abandonAssessment({ sessionId: started.assessmentId }), { status: "abandoned" });
+    assert.equal((await other().assessment.getResults({ sessionId: started.assessmentId })).status, "abandoned");
+    assert.deepEqual(await other().assessment.getInterview({ sessionId: started.assessmentId }), {
+      status: "finished",
+      track: "data_engineer",
+    });
+    assert.ok((await other().assessment.startAssessment({ track: "data_engineer" })).status === "waiting_period");
+  });
+
+  it("sends every part blank: nothing answered ends the assessment not passed, with no interview", async () => {
+    const started = await blank().assessment.startAssessment({ track: "data_engineer" });
+    assert.ok(started.status === "started");
+    const blanks = f.solutions.map(() => "");
+    assert.deepEqual(await blank().assessment.submitSolution({ sessionId: started.assessmentId, solutions: blanks }), {
+      status: "finished",
+    });
+    const results = await blank().assessment.getResults({ sessionId: started.assessmentId });
+    assert.equal(results.status, "not_passed");
+    assert.equal(results.interviewFinished, true);
+    assert.deepEqual(await blank().assessment.getInterview({ sessionId: started.assessmentId }), {
+      status: "finished",
       track: "data_engineer",
     });
   });
