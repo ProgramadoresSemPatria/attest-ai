@@ -283,8 +283,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 
 - [ ] Decide D-03 (weights, Independence Score formula and minimum score)
 - [ ] Structured AI grading, validated before it becomes a score (BR-007)
-- [ ] Results screen with the 3 scores
-- [ ] Feedback after the assessment ends, without the answer key, validated before it is shown (BR-015)
+- [ ] Results screen with the 3 scores. The web side is built on the provisional assessment contract (the report and feedback asked for once each, pending while no AI provider answers, the certificate block only for an assessment the API stored as passed); it waits for the assessment routes to reach main and for D-03, which no stored assessment can pass without
+- [ ] Feedback after the assessment ends, without the answer key, validated before it is shown (BR-015). The results page shows its four parts as text, parsed strictly by the web; it waits for the API side to reach main
 
 ### Step 5: Certificate
 
