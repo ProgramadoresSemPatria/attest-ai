@@ -203,13 +203,14 @@ describe("ResultsView", () => {
     }
   });
 
-  it("names each score as a progress bar out of 100, and never shows a final score (D-03)", () => {
+  it("names each score as a progress bar out of 100, and shows FastAPI's stored final score once", () => {
     const markup = render(results({ report: REPORT, feedback: FEEDBACK }));
     assert.equal(markup.match(/role="progressbar"/g)?.length, 3);
     for (const value of ["81 de 100", "74 de 100", "90 de 100"]) {
       assert.ok(markup.includes(`aria-valuetext="${value}"`), value);
     }
-    assert.ok(!/nota final/i.test(markup));
+    assert.equal(markup.match(/Nota final/g)?.length, 1);
+    assert.ok(text(markup).includes(`${COPY.finalScore} ${REPORT.finalScore} de 100`));
   });
 
   it("renders the AI's feedback as escaped text, never markup", () => {

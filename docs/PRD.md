@@ -305,7 +305,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 ### Step 2: Data Engineer track
 
 - [x] Decide D-05 (the 6th route): run without submitting, as `POST /challenge/execute` on the visible data or tests only (BR-019)
-- [x] `POST /challenge/execute`: run one part on the visible data or visible test files, capped at 100 rows for SQL and 30 runs per assessment (BR-010, BR-019). No screen calls it yet
+- [x] `POST /challenge/execute`: run one part on the visible data or visible test files, capped at 100 rows for SQL and 30 runs per assessment (BR-010, BR-019). The challenge screen runs each part through it
 - [ ] Track picker and candidate name screen (BR-001). The API side is built: `GET /assessment` answers each track's availability (open, unavailable, in progress, waiting until a date), and the name is stored on the account, saved and read only by its own account, refused when it breaks a certificate name rule, and copied into a certificate once at issue. The web has a reusable name form, but no screen places it yet
 - [x] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server; one call writes every part; the whole challenge is stored in the assessment (BR-002). Never run against the real model
 - [x] Assessment lifecycle in the API: start, open and abandon; one in progress per account enforced by a database constraint, not only by a read before the insert; the wait before repeating a track (BR-014); the challenge time, ended on the next read (BR-017). No screen uses it yet
@@ -313,9 +313,9 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Tests of an SQL part: the expected solution and the candidate's query run on the visible and the hidden data and are compared on the server; the generated challenge says whether row order matters (BR-004)
 - [x] Check every generated part before it is shown: the expected solution passes and the starter code does not already solve the part (BR-002, BR-007)
 - [x] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004, BR-017). One code per part, blank allowed; a blank part or the starter code is unanswered (0 hidden tests, no question); the parts run in parallel through `run_part_tests`, outside the AI deadline; accepted until 30 s after the deadline; `ExecutionBusy` and `ChallengeDefect` answer 503 and store nothing; no part answered ends the assessment as not passed with no interview; the 30 executions block `/challenge/execute`, never the submission; a result sent by the browser is ignored
-- [x] Monaco Editor on the challenge screen, with the statement, the tables and a confirmed submission; the web serves sample data until the API serves a challenge by assessment id
-- [ ] Challenge timer and the mobile tabs (Enunciado, Tabelas, Editor) on the challenge screen
-- [ ] The web's assessment BFF on the real API: `getChallenge`, `submitSolution`, `getInterview` and `answerQuestion` still answer sample data (contract in `docs/assessment-api.md`); the results procedures already read the real API
+- [x] Monaco Editor on the challenge screen, with the statement, the tables and a confirmed submission, on the real API: the scenario, then one tab per part by its kind (SQL with its visible tables; TypeScript or Python with the read-only files and visible tests), each with its own editor seeded with the starter code and a run on the visible data or tests; a blank or unchanged part can be sent, and the confirmation says it counts unanswered (and that none answered ends the assessment as not passed); every part goes in one submission, then the interview or the results open
+- [ ] Challenge timer and the mobile tabs (Enunciado, Tabelas, Editor) on the challenge screen. The timer is built: the time left from the deadline FastAPI stored, a display only (BR-017); the mobile tabs are not
+- [ ] The web's assessment BFF on the real API: every procedure (start, challenge, run, submit, interview, results, abandon) reads the contract in `docs/assessment-api.md`, checked against a scripted FastAPI; the live suites against the consolidated API are still to run, and the browser's telemetry is not sent yet (BR-005)
 - [x] Per-IP and per-assessment limits (BR-010): 20 assessments per IP per hour on `POST /challenge/generate` and 30 executions per assessment on `POST /challenge/execute`
 
 ### Step 3: Telemetry and interview
@@ -333,7 +333,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Fill the challenge from Blueprints when the AI gives none within its time limit; check every challenge, written by the AI or filled, before it is shown; measure real generation first, to confirm the 20 seconds (BR-002, ADR 0001)
 - [x] The interview asks the prepared questions when both providers fail, records where each question came from, and follows the number of answered parts (BR-006): 1 answered part gives 2 questions, 2 or 3 give 3, and the AI never ends it early; a prepared question is asked one per answered part before a second for any, and stored with no citation
 - [x] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006). Each AI question is checked (cites lines of the submitted code, reveals no answer key) and stored once at its position under the step lease; a repeated answer returns what is stored
-- [x] Interview screen: one question at a time with the quoted code, the answer field and the end of the interview; the web serves sample questions until the API serves the interview
+- [x] Interview screen: one question at a time with the quoted code, the answer field and the end of the interview, on the real API: each answer sent with its question's number as the turn, a prepared question shown with its part and no quoted code, a missing question asked for again
 - [ ] The "before starting" step tells the candidate that AI assistants are not allowed and that documentation and web search are (BR-005)
 - [ ] Decide D-13 (control of documentation and web access, and what follows a suspicion of AI use)
 
@@ -343,7 +343,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Score policy: technical competence from the hidden tests and the part weights, the final score and the pass rule (BR-007). Called when the grade is stored: the assessment ends then as passed or not passed
 - [x] Grading tried again when the candidate opens a pending result (BR-018): the interview's end leaves the assessment pending, and each read of it, or a report request, grades it when an AI answers
 - [x] Structured AI grading, validated before it becomes a score (BR-007): the AI scores reasoning and Independence only, each citing the candidate's code or answers, requested again when invalid or ungrounded; a technical score from the AI is refused
-- [ ] Results screen with the 3 scores. The web side reads the real API (the eight statuses, the final score, the report and feedback asked for once each, pending while no AI answers, the certificate block for a passed assessment); not yet run in a browser against FastAPI
+- [ ] Results screen with the 3 scores. The web side reads the real API (the eight statuses, the final score, the report and feedback asked for once each, pending while no AI answers, the certificate block for a passed assessment, which offers to issue one when none is issued yet), in the components proposed in PR #30 (score bars, the final score, feedback cards, the certificate link); not yet run in a browser against the consolidated API
 - [x] Feedback after the assessment ends, without the answer key, validated before it is shown (BR-015): four parts, each entry tied to the candidate's code or answers, refused with a code block, a written query or a piece of the answer key; written once after the grade, owner-only
 
 ### Step 5: Certificate

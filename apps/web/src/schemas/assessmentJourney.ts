@@ -1,38 +1,31 @@
 import { z } from "zod";
 
-import { TrackSchema } from "@/schemas/assessment";
-import { ResultsStatusSchema } from "@/schemas/assessmentResults";
+import { AssessmentStatusSchema, TrackSchema } from "@/schemas/assessment";
 
-// FastAPI's answers for the steps between the start and the results (`docs/assessment-api.md`), parsed only
-// as far as the BFF reads them; the rest (the submission's rows, the turns' citations beyond the snippet) is
-// stripped and never forwarded. The browser-facing shapes are the interview's (`InterviewSchema`) and the outcomes below.
+// FastAPI's snake_case answers for the steps between the start and the results (`docs/assessment-api.md`),
+// parsed only as far as the BFF reads them. What a step shows is strict (a part, a turn, a run), so a field
+// outside the contract is refused, never forwarded; the rest of the assessment (the submission's codes and
+// test counts, the report, the feedback) is stripped here. The browser-facing shapes are in `assessment.ts`.
 
-/** One interview turn: the open one is the last, with no answer yet. */
-export const TurnAnswerSchema = z.object({
-  turn: z.number().int().min(1).max(3),
+const Timestamp = z.iso.datetime({ offset: true });
+
+const CitationAnswerSchema = z.strictObject({
+  line_start: z.int().min(1),
+  line_end: z.int().min(1),
+  snippet: z.string(),
+});
+
+/** One interview turn: the open one is the last, with no answer yet. A prepared question cites no code. */
+export const TurnAnswerSchema = z.strictObject({
+  turn: z.int().min(1).max(3),
+  part: z.int().min(1),
   question: z.string().min(1),
-  citation: z.object({ snippet: z.string() }),
+  source: z.enum(["ai", "prepared"]),
+  citation: CitationAnswerSchema.nullable(),
   answer: z.string().nullable(),
 });
 
-/** `AssessmentOut`, as far as the interview needs it: whether a solution is in, the turns, the end. */
-export const InterviewViewAnswerSchema = z.object({
-  assessmentId: z.uuid(),
-  track: TrackSchema,
-  status: ResultsStatusSchema,
-  submission: z.object({}).nullable(),
-  turns: z.array(TurnAnswerSchema).max(3),
-  interviewFinished: z.boolean(),
-});
-
-/** `InterviewStepOut`: the assessment after the step, and the question now open, or none. */
-export const InterviewStepAnswerSchema = z.object({
-  assessment: InterviewViewAnswerSchema,
-  question: TurnAnswerSchema.nullable(),
-  interviewFinished: z.boolean(),
-});
-
-const ColumnAnswerSchema = z.strictObject({ name: z.string().min(1), sqlType: z.string().min(1) });
+const ColumnAnswerSchema = z.strictObject({ name: z.string().min(1), sql_type: z.string().min(1) });
 
 /** A visible table; every row has one cell per column, text or null (SQL NULL). */
 const TableAnswerSchema = z
@@ -43,42 +36,68 @@ const TableAnswerSchema = z
   })
   .refine((table) => table.rows.every((row) => row.length === table.columns.length), "a row does not fit its columns");
 
+const SourceAnswerSchema = z.strictObject({ path: z.string().min(1), content: z.string() });
+
 /**
- * A Data Engineer part, field by field. Strict: anything else on a part (an expected solution, a hidden
- * dataset or test) is outside the contract and refused, never forwarded (BR-002). A TypeScript part is
- * refused too: Full Stack is off until the D-01 sandbox, and this screen has no editor for it.
+ * A part, field by field, by its kind. Strict: anything else on a part (an expected solution, a hidden dataset
+ * or test, a prepared question) is outside the contract and refused, never forwarded (BR-002).
  */
-const SqlPartAnswerSchema = z.strictObject({
-  kind: z.literal("sql"),
-  statement: z.string(),
-  starterCode: z.string(),
-  tables: z.array(TableAnswerSchema).min(1),
-});
+const PartAnswerSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("sql"),
+    statement: z.string(),
+    starter_code: z.string(),
+    tables: z.array(TableAnswerSchema).min(1),
+  }),
+  z.strictObject({
+    kind: z.enum(["typescript", "python"]),
+    statement: z.string(),
+    starter_code: z.string(),
+    files: z.array(SourceAnswerSchema),
+    visible_tests: z.array(SourceAnswerSchema),
+  }),
+]);
 
-/** `ChallengeOut`: the scenario and the visible parts. `seed` is read and dropped. */
-export const ChallengeAnswerSchema = z.strictObject({
-  seed: z.int(),
-  scenario: z.string(),
-  parts: z.array(SqlPartAnswerSchema).min(1),
-});
-
-/** `AssessmentOut`, as far as the challenge screen needs it: the challenge, and whether it is still open. */
-export const ChallengeViewAnswerSchema = z.object({
-  assessmentId: z.uuid(),
+/** `AssessmentOut`, as far as the challenge and interview screens need it. */
+export const AssessmentAnswerSchema = z.object({
+  id: z.uuid(),
   track: TrackSchema,
-  status: ResultsStatusSchema,
-  challenge: ChallengeAnswerSchema,
+  status: AssessmentStatusSchema,
+  started_at: Timestamp,
+  deadline: Timestamp.nullable(),
+  ended_at: Timestamp.nullable(),
+  scenario: z.string().nullable(),
+  parts: z.array(PartAnswerSchema).max(3),
+  /** Read only for whether it exists: its codes and test counts never reach these screens. */
   submission: z.object({}).nullable(),
+  turns: z.array(TurnAnswerSchema).max(3),
+  questions_total: z.int().min(0).max(3),
+  interview_finished: z.boolean(),
+});
+
+/** `InterviewStepOut`: the assessment after the step, and the question now open, or none. */
+export const InterviewStepAnswerSchema = z.object({
+  assessment: AssessmentAnswerSchema,
+  question: TurnAnswerSchema.nullable(),
+  interview_finished: z.boolean(),
+});
+
+/** `ExecuteOut`: one part run on its visible data or tests. */
+export const ExecuteAnswerSchema = z.strictObject({
+  visible_pass: z.boolean(),
+  error: z.string().nullable(),
+  rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))).max(100).nullable(),
+  truncated: z.boolean(),
 });
 
 /**
- * `ASSESSMENT_STEP_CONFLICT` reasons a submission can meet: other solutions stored before, the assessment
- * already ended, or another request running these solutions now.
+ * `ASSESSMENT_STEP_CONFLICT` reasons a submission can meet: other codes stored before, or another request
+ * running these codes now. An assessment that ended answers `ASSESSMENT_FINISHED` instead.
  */
-export const SubmitConflictSchema = z.enum(["already_submitted", "finished", "step_running"]);
+export const SubmitConflictSchema = z.enum(["already_submitted", "step_running"]);
 
-export type ChallengeAnswer = z.infer<typeof ChallengeAnswerSchema>;
-export type ChallengeViewAnswer = z.infer<typeof ChallengeViewAnswerSchema>;
+export type AssessmentAnswer = z.infer<typeof AssessmentAnswerSchema>;
+export type TurnAnswer = z.infer<typeof TurnAnswerSchema>;
 
 export const StartAssessmentInputSchema = z.object({ track: TrackSchema });
 
@@ -105,6 +124,3 @@ export const AbandonedAnswerSchema = z.object({ status: z.literal("abandoned") }
  * passed or abandoned before) and keeps its result.
  */
 export type AbandonOutcome = { status: "abandoned" } | { status: "conflict"; reason: "finished" };
-
-export type TurnAnswer = z.infer<typeof TurnAnswerSchema>;
-export type InterviewViewAnswer = z.infer<typeof InterviewViewAnswerSchema>;

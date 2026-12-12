@@ -18,42 +18,38 @@ const OTHER_ID = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
 const SESSION = "attest_access=access-1; attest_refresh=refresh-1";
 const ANSWER = "Filtrei antes de agrupar para não somar reembolsos.";
 
-function turn(number: number, answer: string | null) {
+function turn(number: number, answer: string | null, source: "ai" | "prepared" = "ai") {
   return {
     turn: number,
+    part: 1,
     question: `Pergunta ${number}?`,
-    citation: {
-      part: 1,
-      lineStart: number,
-      lineEnd: number,
-      documentLineStart: number + 1,
-      documentLineEnd: number + 1,
-      snippet: `trecho ${number}`,
-    },
+    source,
+    citation: source === "ai" ? { line_start: number, line_end: number, snippet: `trecho ${number}` } : null,
     answer,
   };
 }
 
 // What the view carries that the interview never needs: it must not reach the browser.
 const SUBMISSION = {
-  testsPassed: 3,
-  testsTotal: 5,
+  parts: [{ part: 1, code: "SENTINEL-CODE", answered: true, visible_pass: true, visible_error: null, hidden_passed: 3, hidden_total: 5 }],
   executions: 1,
-  parts: [{ part: 1, testsPassed: 3, testsTotal: 5, stopped: null, result: { outcome: "rows", columns: ["SENTINEL-COLUMN"], rows: [], truncated: false, failure: null, message: null } }],
-  submittedAt: "2026-12-11T10:05:00Z",
+  submitted_at: "2026-12-11T10:05:00Z",
 };
 
 function view(overrides: Record<string, unknown> = {}) {
   return {
-    assessmentId: ID,
+    id: ID,
     track: "data_engineer",
-    status: "in_progress",
-    createdAt: "2026-12-11T10:00:00Z",
-    endedAt: null,
-    challenge: { seed: 7, scenario: "SENTINEL-SCENARIO", parts: [] },
+    status: "interviewing",
+    started_at: "2026-12-11T10:00:00Z",
+    deadline: "2026-12-11T11:00:00Z",
+    ended_at: null,
+    scenario: "SENTINEL-SCENARIO",
+    parts: [],
     submission: SUBMISSION,
     turns: [turn(1, "Primeira resposta."), turn(2, null)],
-    interviewFinished: false,
+    questions_total: 3,
+    interview_finished: false,
     report: null,
     feedback: null,
     ...overrides,
@@ -63,7 +59,7 @@ function view(overrides: Record<string, unknown> = {}) {
 function step(assessment: Record<string, unknown>) {
   const turns = assessment.turns as Array<{ answer: string | null }>;
   const open = turns.at(-1)?.answer === null ? turns.at(-1) : null;
-  return { assessment, question: open ?? null, interviewFinished: assessment.interviewFinished };
+  return { assessment, question: open ?? null, interview_finished: assessment.interview_finished };
 }
 
 type Recorded = { url: string; method: string; headers: Headers; body: string | null };
@@ -133,7 +129,7 @@ describe("assessment.getInterview", () => {
     assert.deepEqual(interview, {
       status: "question",
       track: "data_engineer",
-      question: { number: 2, quotedCode: "trecho 2", text: "Pergunta 2?" },
+      question: { number: 2, total: 3, part: 1, quotedCode: "trecho 2", text: "Pergunta 2?" },
     });
     const call = at(calls, 0);
     assert.equal(call.method, "GET");
@@ -143,12 +139,12 @@ describe("assessment.getInterview", () => {
   });
 
   it("says finished once FastAPI marks the interview finished, whatever the status (no pass decided here)", async () => {
-    script = [{ status: 200, body: view({ turns: [turn(1, "a"), turn(2, "b"), turn(3, "c")], interviewFinished: true }) }];
+    script = [{ status: 200, body: view({ turns: [turn(1, "a"), turn(2, "b"), turn(3, "c")], interview_finished: true }) }];
     assert.deepEqual(await api().assessment.getInterview({ sessionId: ID }), { status: "finished", track: "data_engineer" });
   });
 
   it("says finished for an assessment that ended before its interview did (abandoned)", async () => {
-    script = [{ status: 200, body: view({ status: "abandoned", endedAt: "2026-12-11T10:20:00Z" }) }];
+    script = [{ status: 200, body: view({ status: "abandoned", ended_at: "2026-12-11T10:20:00Z" }) }];
     assert.deepEqual(await api().assessment.getInterview({ sessionId: ID }), { status: "finished", track: "data_engineer" });
   });
 
@@ -159,8 +155,29 @@ describe("assessment.getInterview", () => {
     assert.deepEqual(await api().assessment.getInterview({ sessionId: ID }), { status: "waiting", track: "data_engineer" });
   });
 
+  it("returns a prepared question (no AI answered) with no quoted code, and the part it is about", async () => {
+    script = [{ status: 200, body: view({ turns: [{ ...turn(1, null, "prepared"), part: 2 }], questions_total: 2 }) }];
+    assert.deepEqual(await api().assessment.getInterview({ sessionId: ID }), {
+      status: "question",
+      track: "data_engineer",
+      question: { number: 1, total: 2, part: 2, quotedCode: null, text: "Pergunta 1?" },
+    });
+  });
+
+  for (const status of ["pending", "passed", "not_passed"]) {
+    it(`says finished for a ${status} assessment: the results are next`, async () => {
+      script = [{ status: 200, body: view({ status, turns: [turn(1, "a"), turn(2, "b")] }) }];
+      assert.deepEqual(await api().assessment.getInterview({ sessionId: ID }), { status: "finished", track: "data_engineer" });
+    });
+  }
+
+  it("refuses an AI turn with a citation outside the contract as a bad gateway", async () => {
+    script = [{ status: 200, body: view({ turns: [{ ...turn(1, null), citation: { snippet: "x" } }] }) }];
+    await rejectsWith(api().assessment.getInterview({ sessionId: ID }), "BAD_GATEWAY", "BAD_UPSTREAM_RESPONSE");
+  });
+
   it("says not submitted before any solution", async () => {
-    script = [{ status: 200, body: view({ submission: null, turns: [] }) }];
+    script = [{ status: 200, body: view({ status: "in_progress", submission: null, turns: [], questions_total: 0 }) }];
     assert.deepEqual(await api().assessment.getInterview({ sessionId: ID }), { status: "not_submitted", track: "data_engineer" });
   });
 
@@ -189,18 +206,18 @@ describe("assessment.answerQuestion", () => {
     assert.deepEqual(interview, {
       status: "question",
       track: "data_engineer",
-      question: { number: 3, quotedCode: "trecho 3", text: "Pergunta 3?" },
+      question: { number: 3, total: 3, part: 1, quotedCode: "trecho 3", text: "Pergunta 3?" },
     });
     assert.equal(calls.length, 1);
     const respond = at(calls, 0);
     assert.equal(respond.method, "POST");
     assert.equal(respond.url, `${API}/api/v1/interview/respond`);
-    assert.deepEqual(body(respond), { assessmentId: ID, turn: 2, answer: ANSWER });
+    assert.deepEqual(body(respond), { assessment_id: ID, turn: 2, answer: ANSWER });
     assert.equal(respond.headers.get("cookie"), SESSION);
   });
 
   it("returns finished after the last answer", async () => {
-    const after = view({ turns: [turn(1, "a"), turn(2, ANSWER)], interviewFinished: true });
+    const after = view({ turns: [turn(1, "a"), turn(2, ANSWER)], interview_finished: true });
     script = [{ status: 200, body: step(after) }];
     assert.deepEqual(await api().assessment.answerQuestion({ sessionId: ID, number: 2, answer: ANSWER }), {
       status: "finished",
@@ -220,7 +237,7 @@ describe("assessment.answerQuestion", () => {
   it("keeps an answer after the end FastAPI's INTERVIEW_OVER", async () => {
     script = [{ status: 409, body: errorBody("INTERVIEW_OVER") }];
     await rejectsWith(api().assessment.answerQuestion({ sessionId: ID, number: 3, answer: ANSWER }), "CONFLICT", "INTERVIEW_OVER");
-    assert.deepEqual(body(at(calls, 0)), { assessmentId: ID, turn: 3, answer: ANSWER });
+    assert.deepEqual(body(at(calls, 0)), { assessment_id: ID, turn: 3, answer: ANSWER });
   });
 
   it("keeps a 503 an error: the answer may be stored, and the next read says waiting", async () => {
@@ -246,9 +263,10 @@ describe("assessment.askQuestion", () => {
     assert.deepEqual(interview, {
       status: "question",
       track: "data_engineer",
-      question: { number: 2, quotedCode: "trecho 2", text: "Pergunta 2?" },
+      question: { number: 2, total: 3, part: 1, quotedCode: "trecho 2", text: "Pergunta 2?" },
     });
     assert.equal(at(calls, 0).url, `${API}/api/v1/interview/question`);
+    assert.deepEqual(body(at(calls, 0)), { assessment_id: ID });
   });
 
   it("keeps a step still running and a missing solution as FastAPI's conflict", async () => {

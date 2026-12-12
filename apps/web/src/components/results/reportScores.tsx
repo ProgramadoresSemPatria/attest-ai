@@ -8,9 +8,9 @@ export const SCORES_TITLE_ID = "results-scores-title";
 type ReportScoresProps = { scores: Scores };
 
 /**
- * The report's three scores, each 0 to 100, exactly as FastAPI stored them (BR-007). No final score: its
- * weights are D-03, still open, so nothing here weighs or combines them. Every bar uses the same data blue
- * as the certificate sheet and the verification page (BR-005: the Independence Score is not singled out).
+ * The final score and the three scores, each 0 to 100, exactly as FastAPI stored them (BR-007): nothing here
+ * weighs or combines them. Every bar uses the same data blue as the certificate sheet and the verification
+ * page (BR-005: the Independence Score is not singled out).
  */
 export function ReportScores({ scores }: ReportScoresProps) {
   return (
@@ -18,6 +18,13 @@ export function ReportScores({ scores }: ReportScoresProps) {
       <h2 id={SCORES_TITLE_ID} className="sr-only">
         {COPY.scores} {COPY.scoresRange}
       </h2>
+      <p className="flex items-baseline gap-3">
+        <span className="text-sm text-muted-foreground">{COPY.finalScore}</span>
+        <span className="text-4xl font-semibold tabular-nums">
+          {scores.finalScore}
+          <span className="sr-only"> de {SCORE_MAX}</span>
+        </span>
+      </p>
       <div className="flex flex-col gap-4">
         {SCORE_LABELS.map(({ key, label }) => (
           <Progress

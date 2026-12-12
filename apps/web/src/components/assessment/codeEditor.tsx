@@ -47,7 +47,17 @@ function applyMonoFont(editor: Parameters<OnMount>[0], monaco: MonacoApi) {
   void document.fonts.ready.then(() => monaco.editor.remeasureFonts());
 }
 
-type SqlEditorProps = {
+/** Monaco's language id and the empty editor's hint, per part kind. */
+const LANGUAGES = {
+  sql: { id: "sql", placeholder: "-- Escreva sua consulta SQL aqui" },
+  typescript: { id: "typescript", placeholder: "// Escreva seu código TypeScript aqui" },
+  python: { id: "python", placeholder: "# Escreva seu código Python aqui" },
+} as const;
+
+export type CodeLanguage = keyof typeof LANGUAGES;
+
+type CodeEditorProps = {
+  language: CodeLanguage;
   value: string;
   onChange: (value: string) => void;
   /** While the solution is being sent: nothing may change what is on its way. */
@@ -56,12 +66,12 @@ type SqlEditorProps = {
   ariaLabel?: string;
 };
 
-/** The candidate's SQL. Monaco loads in the browser; until then its space is held by a skeleton. */
-export function SqlEditor({ value, onChange, readOnly = false, ariaLabel = "Editor SQL" }: SqlEditorProps) {
+/** The candidate's code for one part. Monaco loads in the browser; until then its space is held by a skeleton. */
+export function CodeEditor({ language, value, onChange, readOnly = false, ariaLabel = "Editor de código" }: CodeEditorProps) {
   return (
     <Editor
       height="100%"
-      language="sql"
+      language={LANGUAGES[language].id}
       theme={THEME}
       value={value}
       onChange={(next) => onChange(next ?? "")}
@@ -70,7 +80,7 @@ export function SqlEditor({ value, onChange, readOnly = false, ariaLabel = "Edit
       loading={<Skeleton className="size-full rounded-none" />}
       options={{
         ariaLabel,
-        placeholder: "-- Escreva sua consulta SQL aqui",
+        placeholder: LANGUAGES[language].placeholder,
         readOnly,
         fontSize: 14,
         minimap: { enabled: false },

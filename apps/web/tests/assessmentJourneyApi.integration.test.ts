@@ -72,12 +72,13 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     challenge.parts.forEach((part, index) => {
       assert.equal(part.number, index + 1);
       assert.ok(part.statement.length > 0 && part.starterCode.length > 0);
+      assert.ok(part.kind === "sql");
       assert.ok(part.tables.length > 0);
       for (const table of part.tables) {
         for (const row of table.previewRows) assert.equal(row.length, table.columns.length);
       }
     });
-    assert.deepEqual(Object.keys(challenge).sort(), ["id", "parts", "scenario", "status", "track"]);
+    assert.deepEqual(Object.keys(challenge).sort(), ["deadline", "id", "parts", "scenario", "status", "track"]);
     assert.deepEqual(await rejection(other().assessment.getChallenge({ sessionId })), { code: "NOT_FOUND", apiCode: "NOT_FOUND" });
   });
 
@@ -99,7 +100,7 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     assert.equal(interview.status, "question");
     assert.ok(interview.status === "question");
     assert.equal(interview.question.number, 1);
-    assert.ok(interview.question.text.length > 0 && interview.question.quotedCode.length > 0);
+    assert.ok(interview.question.text.length > 0 && (interview.question.quotedCode ?? "").length > 0);
     assert.deepEqual(await owner().assessment.getInterview({ sessionId }), interview);
   });
 

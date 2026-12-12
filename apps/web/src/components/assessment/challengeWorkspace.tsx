@@ -5,13 +5,14 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { ChallengeStatement } from "@/components/assessment/challengeStatement";
-import { SqlEditor } from "@/components/assessment/sqlEditor";
+import { CodeEditor } from "@/components/assessment/codeEditor";
+import { PartRunner } from "@/components/assessment/partRunner";
 import { SubmitSolutionDialog } from "@/components/assessment/submitSolutionDialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ROUTES } from "@/constants/routes";
 import { useSubmitSolution } from "@/hooks/useSubmitSolution";
-import type { OpenChallenge } from "@/schemas/assessment";
+import type { ChallengePart, OpenChallenge } from "@/schemas/assessment";
 import { getErrorMessage } from "@/utils/errorMessage";
 
 type ChallengeWorkspaceProps = { challenge: OpenChallenge };
@@ -19,8 +20,17 @@ type ChallengeWorkspaceProps = { challenge: OpenChallenge };
 const isBlank = (code: string) => code.trim() === "";
 
 /**
- * The challenge: one tab per part, each with its statement and tables beside its own editor, seeded with the
- * part's starter query. Every part's query goes in one submission, in part order (`docs/assessment-api.md`).
+ * A part FastAPI will count unanswered: blank, or still its starter code (`docs/assessment-api.md`). Only a
+ * hint for the candidate: FastAPI decides.
+ */
+const isUnanswered = (code: string, part: ChallengePart) => isBlank(code) || code.trim() === part.starterCode.trim();
+
+const LANGUAGE_LABELS = { sql: "SQL", typescript: "TypeScript", python: "Python" } as const;
+
+/**
+ * The challenge: one tab per part, each with its statement and what it gives to work on beside its own editor,
+ * seeded with the part's starter code, and a run on the visible data or tests. Every part's code goes in one
+ * submission, in part order, blank ones included (`docs/assessment-api.md`).
  */
 export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
   const { id: sessionId, scenario, parts } = challenge;
@@ -31,7 +41,7 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
   const outcome = submission.data?.status;
   // After a send that moved the assessment on, the page is on its way: keep everything locked.
   const sending = submission.isPending || (outcome !== undefined && outcome !== "running");
-  const blankParts = parts.filter((_, index) => isBlank(codes[index] ?? ""));
+  const unanswered = parts.filter((part, index) => isUnanswered(codes[index] ?? "", part)).map((part) => part.number);
   const multiple = parts.length > 1;
 
   function setCode(index: number, code: string) {
@@ -78,13 +88,21 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
             <div className="overflow-y-auto border-b border-border p-4 lg:border-r lg:border-b-0 lg:p-6">
               <ChallengeStatement scenario={scenario} part={part} partCount={parts.length} />
             </div>
-            <div className="h-96 lg:h-auto">
-              <SqlEditor
-                value={codes[index] ?? ""}
-                onChange={(code) => setCode(index, code)}
-                readOnly={sending}
-                ariaLabel={multiple ? `Editor SQL da parte ${part.number}` : "Editor SQL"}
-              />
+            <div className="flex flex-col lg:min-h-0">
+              <div className="h-96 lg:h-auto lg:min-h-0 lg:flex-1">
+                <CodeEditor
+                  language={part.kind}
+                  value={codes[index] ?? ""}
+                  onChange={(code) => setCode(index, code)}
+                  readOnly={sending}
+                  ariaLabel={
+                    multiple
+                      ? `Editor ${LANGUAGE_LABELS[part.kind]} da parte ${part.number}`
+                      : `Editor ${LANGUAGE_LABELS[part.kind]}`
+                  }
+                />
+              </div>
+              <PartRunner sessionId={sessionId} part={part.number} code={codes[index] ?? ""} disabled={sending} />
             </div>
           </TabsContent>
         ))}
@@ -102,13 +120,12 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
             <AlertDescription>Envie de novo em alguns instantes: ela não é executada duas vezes.</AlertDescription>
           </Alert>
         )}
-        {multiple && blankParts.length > 0 && !submission.isError && outcome !== "running" && (
-          <p className="text-sm text-muted-foreground sm:mr-auto">
-            Escreva a consulta {blankParts.length === 1 ? "da parte" : "das partes"}{" "}
-            {blankParts.map((part) => part.number).join(" e ")} antes de enviar.
-          </p>
-        )}
-        <SubmitSolutionDialog disabled={blankParts.length > 0} pending={sending} onConfirm={handleSubmit} />
+        <SubmitSolutionDialog
+          pending={sending}
+          unansweredParts={unanswered}
+          partCount={parts.length}
+          onConfirm={handleSubmit}
+        />
       </footer>
     </>
   );

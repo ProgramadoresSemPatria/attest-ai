@@ -7,6 +7,7 @@ import { getInterview } from "./getInterview";
 import { getResults } from "./getResults";
 import { requestFeedback } from "./requestFeedback";
 import { requestReport } from "./requestReport";
+import { runPart } from "./runPart";
 import { startAssessment } from "./startAssessment";
 import { submitSolution } from "./submitSolution";
 
@@ -15,6 +16,7 @@ export const assessmentRouter = router({
   startAssessment,
   getChallenge,
   submitSolution,
+  runPart,
   getInterview,
   answerQuestion,
   askQuestion,

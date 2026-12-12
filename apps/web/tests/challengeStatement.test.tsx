@@ -8,6 +8,7 @@ import { ChallengeStatement } from "@/components/assessment/challengeStatement";
 import type { ChallengePart } from "@/schemas/assessment";
 
 const PART: ChallengePart = {
+  kind: "sql",
   number: 2,
   statement: "Liste os clientes <b>sem</b> pedidos.",
   starterCode: "SELECT 1;",
@@ -47,5 +48,23 @@ describe("ChallengeStatement", () => {
     const markup = renderToStaticMarkup(<ChallengeStatement scenario="S." part={PART} partCount={2} />);
     assert.ok(markup.includes("&lt;b&gt;sem&lt;/b&gt;"));
     assert.ok(!markup.includes("<b>sem</b>"));
+  });
+
+  it("shows a code part's read-only files and visible tests as escaped text, and no tables", () => {
+    const part: ChallengePart = {
+      kind: "typescript",
+      number: 1,
+      statement: "Implemente total().",
+      starterCode: "export function total() {}",
+      files: [{ path: "src/orders.ts", content: "export const tag = '<b>x</b>';" }],
+      visibleTests: [{ path: "tests/total.test.ts", content: "test('total', () => {});" }],
+    };
+    const markup = renderToStaticMarkup(<ChallengeStatement scenario="Uma loja." part={part} partCount={1} />);
+    for (const piece of ["Arquivos", "src/orders.ts", "Testes visíveis", "tests/total.test.ts"]) {
+      assert.ok(text(markup).includes(piece), piece);
+    }
+    assert.ok(markup.includes("&lt;b&gt;x&lt;/b&gt;"));
+    assert.ok(!markup.includes("<b>x</b>"));
+    assert.ok(!text(markup).includes("Tabelas"));
   });
 });

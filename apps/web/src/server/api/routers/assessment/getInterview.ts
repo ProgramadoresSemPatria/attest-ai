@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { InterviewSchema } from "@/schemas/assessment";
-import { InterviewViewAnswerSchema } from "@/schemas/assessmentJourney";
+import { AssessmentAnswerSchema } from "@/schemas/assessmentJourney";
 import { toInterview } from "@/server/utils/assessmentInterview";
 import { callApi } from "@/server/utils/fastapi/client";
 import { API_PREFIX } from "@/server/utils/fastapi/config";
@@ -20,7 +20,7 @@ export const getInterview = protectedProcedure
     const view = await callApi(ctx, {
       method: "GET",
       path: `${API_PREFIX}/assessment/${input.sessionId}`,
-      schema: InterviewViewAnswerSchema,
+      schema: AssessmentAnswerSchema,
     });
     return toInterview(view);
   });

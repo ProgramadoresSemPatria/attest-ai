@@ -3,6 +3,7 @@
 import { redirect } from "next/navigation";
 
 import { ChallengeSkeleton } from "@/components/assessment/challengeSkeleton";
+import { ChallengeTimer } from "@/components/assessment/challengeTimer";
 import { ChallengeWorkspace } from "@/components/assessment/challengeWorkspace";
 import { AppHeader } from "@/components/header/appHeader";
 import { Button } from "@/components/ui/button";
@@ -55,10 +56,28 @@ export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
   if (data.status === "submitted") redirect(`${ROUTES.ASSESSMENT}/${sessionId}/interview`);
   if (data.status === "ended") redirect(`${ROUTES.RESULTS}/${sessionId}`);
 
+  // FastAPI is still writing the challenge: nothing to solve yet, and nothing the screen can speed up.
+  if (data.status === "generating") {
+    return (
+      <>
+        <AppHeader />
+        <main className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-center">
+          <p className="text-sm">O desafio ainda está sendo preparado.</p>
+          <Button variant="outline" onClick={() => challenge.refetch()} className="h-11 sm:h-9">
+            Verificar de novo
+          </Button>
+        </main>
+      </>
+    );
+  }
+
   return (
     <div className="flex flex-1 flex-col lg:h-dvh lg:max-h-dvh">
       <AppHeader>
-        <p className="text-sm text-muted-foreground">{TRACK_LABELS[data.track]} · Desafio</p>
+        <div className="flex items-center gap-4">
+          <p className="text-sm text-muted-foreground">{TRACK_LABELS[data.track]} · Desafio</p>
+          <ChallengeTimer deadline={data.deadline} />
+        </div>
       </AppHeader>
       <main className="flex flex-1 flex-col lg:min-h-0">
         <ChallengeWorkspace challenge={data} />

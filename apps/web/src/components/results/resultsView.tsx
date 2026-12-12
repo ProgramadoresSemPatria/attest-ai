@@ -26,10 +26,11 @@ type ResultsViewProps = {
 };
 
 /**
- * The candidate's own results (BR-007, BR-015): the report's three scores, the private feedback in four
- * parts and, for an assessment FastAPI stored as passed, the certificate block. Shows only what FastAPI
- * stored: no final score, weight, pass threshold or eligibility is computed here (BR-007, BR-008). Status is
- * never colour alone, and every score uses the same blue (BR-005).
+ * The candidate's own results (BR-007, BR-015, BR-018): the final score and the three scores, the private
+ * feedback in four parts and, for an assessment FastAPI stored as passed, the certificate block, which offers
+ * to issue it when none is issued yet. A pending grade says so and asks again. Shows only what FastAPI stored:
+ * no score, weight, pass or eligibility is computed here (BR-007, BR-008). Status is never colour alone, and
+ * every score uses the same blue (BR-005).
  *
  * Printing: when a certificate sheet is on the page, everything here but the sheet is left off the paper
  * (`data-results-report`, `globals.css`).
@@ -101,7 +102,7 @@ const OPEN_STATUSES: ReadonlySet<AssessmentResults["status"]> = new Set(["genera
 const LINK =
   "font-medium text-link underline underline-offset-4 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-/** FastAPI's stored verdict as a badge, with an icon and words; none decided yet says so in words (D-03). */
+/** FastAPI's stored verdict as a badge, with an icon and words; a pending grade says so in words (BR-018). */
 function Verdict({ results }: { results: AssessmentResults }) {
   if (results.status === "passed") {
     return (

@@ -140,8 +140,9 @@ what is stored.
 
 ## What the BFF has today
 
-The results procedures (`getResults`, `requestReport`, `requestFeedback`) read this contract. `getChallenge`,
-`submitSolution`, `getInterview` and `answerQuestion` in `apps/web/src/server/api/routers/assessment/` still
-answer sample data: moving them means reading `GET /assessment/{id}` and mapping `parts` by `kind`, sending
-`parts` and snake_case telemetry to submit, the interview's `turn` (the screen's `number`) to respond, and
-parsing every shape above strictly.
+Every assessment procedure in `apps/web/src/server/api/routers/assessment/` reads this contract: `startAssessment`
+(generate), `getChallenge` (the assessment's `parts` mapped by `kind`), `runPart` (execute), `submitSolution`
+(every part's code, blank included; no telemetry sent yet, BR-005), `getInterview`, `answerQuestion` (the
+screen's `number` sent as `turn`), `askQuestion`, `getResults`, `requestReport`, `requestFeedback` and
+`abandonAssessment`. Each parses its answer strictly (`apps/web/src/schemas/assessmentJourney.ts` and
+`assessmentResults.ts`) and hands the browser camelCase.

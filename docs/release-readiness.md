@@ -161,21 +161,13 @@ lands:
 
 ## The web's remaining work
 
-The API side of the assessment is done and tested over HTTP (contract in [assessment-api.md](assessment-api.md)).
-The web still needs:
+Every assessment procedure reads the contract in [assessment-api.md](assessment-api.md): the challenge screen
+shows each part by its kind, runs it on the visible data or tests and sends every part, blank ones included; the
+interview sends each answer with its turn and shows prepared questions; start and abandon use the consolidated
+routes; the results page shows the final score, a pending grade and a passed assessment with no certificate yet.
+They are checked against a scripted FastAPI only. The web still needs:
 
-1. **The challenge screen.** It shows the parts: each part's statement, tables and editor, and sends one
-   solution per part (`solutions`). `getChallenge` and `submitSolution` still answer sample data.
-2. **Interview procedures.** `respond` (one answer per turn) and `question` (to ask again after a 503), with the
-   question's citation shown as a line range of the candidate's part (`citation.part`, `lineStart`, `lineEnd`).
-3. **Start and abandon** through `POST /challenge/generate` and `POST /assessment/abandon`. The web turns the
-   BR-014 refusal (waiting period, one in progress) into a pt-BR message from `errorCodes.ts`.
-4. **Pending states for every AI step.** These follow the results page:
-   - a 503 or 504 is pending, and the same call resumes it;
-   - `ASSESSMENT_STEP_CONFLICT` with `step_running` is pending;
-   - any other conflict reloads the assessment.
-5. **Tests.** A live BFF test per procedure, like `tests/assessmentResultsApi.integration.test.ts`, with the
-   scripted API (`apps/api/tests/scripted_api.py`).
-
-The results page is done for every status. Once D-03 stores `passed`, it shows the certificate block without a
-change.
+1. **The live suites on the consolidated API.** The journey, challenge and results suites (`ATTEST_TEST_BFF=1`,
+   `ATTEST_TEST_E2E=1`) were written for the API before the merge and must run again on it.
+2. **Telemetry** (BR-005): the submission sends none yet.
+3. **The mobile tabs** on the challenge screen (Enunciado, Tabelas, Editor).

@@ -1,5 +1,7 @@
+import { ERROR_CODES } from "@/constants/errorCodes";
 import { type SubmitOutcome, SubmitSolutionInputSchema } from "@/schemas/assessment";
-import { ChallengeViewAnswerSchema, InterviewStepAnswerSchema, SubmitConflictSchema } from "@/schemas/assessmentJourney";
+import { AssessmentAnswerSchema, InterviewStepAnswerSchema, SubmitConflictSchema } from "@/schemas/assessmentJourney";
+import { toChallenge } from "@/server/utils/assessmentChallenge";
 import { stepConflict } from "@/server/utils/assessmentStepConflict";
 import { callApi } from "@/server/utils/fastapi/client";
 import { API_PREFIX } from "@/server/utils/fastapi/config";
@@ -8,48 +10,56 @@ import { ApiError } from "@/server/utils/fastapi/errors";
 import { protectedProcedure } from "../../trpc";
 
 /**
- * Sends the candidate's solutions, one query per part in part order: `POST /challenge/submit`. FastAPI runs
- * them in the isolated executor and keeps every result and test count (BR-003, BR-004); the browser learns
- * only where the assessment went, never a score. Sending the same solutions again is safe: FastAPI returns
- * what it stored without running them again.
+ * Sends the candidate's codes, one per part in part order, blank ones included: `POST /challenge/submit`.
+ * FastAPI runs them in isolation and keeps every result and test count (BR-003, BR-004); a blank part, or one
+ * left as its starter code, is unanswered. The browser learns only where the assessment went, never a score:
+ * the interview, or the results when the submission ended it (no part answered). Sending the same codes again
+ * is safe: FastAPI returns what it stored without running them again.
  *
- * A 503 is ambiguous: the solutions may be stored with the first question missing (the AI failed), or not
- * run at all (every execution slot taken). The stored assessment decides: submitted when a submission is
- * stored (the interview then waits for its question), otherwise the 503 stays an error, to retry. Every other
- * refusal (422, 429 after 30 executions, 401, 404) stays an error with FastAPI's code.
+ * A 503 is ambiguous: the codes may be stored with the first question missing (no AI answered), or not run at
+ * all (every execution slot taken, nothing stored). The stored assessment decides; when nothing is stored, or
+ * it cannot be read, the 503 stays an error, to send again. Every other refusal (422, 401, 404) stays an error
+ * with FastAPI's code.
  */
 export const submitSolution = protectedProcedure
   .input(SubmitSolutionInputSchema)
   .mutation(async ({ ctx, input }): Promise<SubmitOutcome> => {
     try {
-      await callApi(ctx, {
+      const step = await callApi(ctx, {
         method: "POST",
         path: `${API_PREFIX}/challenge/submit`,
-        body: { assessmentId: input.sessionId, solutions: input.solutions },
+        body: { assessment_id: input.sessionId, parts: input.solutions },
         schema: InterviewStepAnswerSchema,
       });
-      return { status: "submitted" };
+      return { status: step.interview_finished ? "finished" : "submitted" };
     } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && error.code === ERROR_CODES.ASSESSMENT_FINISHED) {
+        return { status: "finished" };
+      }
       const reason = stepConflict(error, SubmitConflictSchema);
       if (reason === "step_running") return { status: "running" };
       if (reason) return { status: reason };
-      if (error instanceof ApiError && error.status === 503 && (await submissionStored(ctx, input.sessionId))) {
-        return { status: "submitted" };
+      if (error instanceof ApiError && error.status === 503) {
+        const stored = await storedOutcome(ctx, input.sessionId);
+        if (stored) return stored;
       }
       throw error;
     }
   });
 
-async function submissionStored(ctx: Parameters<typeof callApi>[0], sessionId: string): Promise<boolean> {
+async function storedOutcome(ctx: Parameters<typeof callApi>[0], sessionId: string): Promise<SubmitOutcome | null> {
   try {
     const view = await callApi(ctx, {
       method: "GET",
-      path: `${API_PREFIX}/assessment/${sessionId}`,
-      schema: ChallengeViewAnswerSchema,
+      path: `${API_PREFIX}/assessment/${encodeURIComponent(sessionId)}`,
+      schema: AssessmentAnswerSchema,
     });
-    return view.submission !== null;
+    const next = toChallenge(view).status;
+    if (next === "submitted") return { status: "submitted" };
+    if (next === "ended") return { status: "finished" };
+    return null;
   } catch {
     // The read failed too: the original 503 is the answer, and the candidate sends again.
-    return false;
+    return null;
   }
 }

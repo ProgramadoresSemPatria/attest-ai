@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { type Challenge, ChallengeSchema } from "@/schemas/assessment";
-import { ChallengeViewAnswerSchema } from "@/schemas/assessmentJourney";
+import { AssessmentAnswerSchema } from "@/schemas/assessmentJourney";
 import { toChallenge } from "@/server/utils/assessmentChallenge";
 import { callApi } from "@/server/utils/fastapi/client";
 import { API_PREFIX } from "@/server/utils/fastapi/config";
@@ -20,7 +20,7 @@ export const getChallenge = protectedProcedure
     const view = await callApi(ctx, {
       method: "GET",
       path: `${API_PREFIX}/assessment/${input.sessionId}`,
-      schema: ChallengeViewAnswerSchema,
+      schema: AssessmentAnswerSchema,
     });
     return toChallenge(view);
   });

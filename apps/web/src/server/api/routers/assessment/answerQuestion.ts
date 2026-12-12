@@ -20,7 +20,7 @@ export const answerQuestion = protectedProcedure
     const step = await callApi(ctx, {
       method: "POST",
       path: `${API_PREFIX}/interview/respond`,
-      body: { assessmentId: input.sessionId, turn: input.number, answer: input.answer },
+      body: { assessment_id: input.sessionId, turn: input.number, answer: input.answer },
       schema: InterviewStepAnswerSchema,
     });
     return toInterview(step.assessment);
