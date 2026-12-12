@@ -15,6 +15,7 @@ API, from `apps/api` with the virtualenv active:
 - Types (mypy strict) → `mypy src`
 - Layers (ADR 0003) → `lint-imports`
 - Tests → `pytest -q`
+- Migrations, after a model or migration changes → `alembic check` and `ATTEST_TEST_POSTGRES_URL=... pytest -q tests/test_migrations.py` ("Migrations" in AGENTS.md)
 - Known vulnerabilities → `pip-audit -r requirements.txt --require-hashes --disable-pip`
 - After editing dependencies in `pyproject.toml` → regenerate both `requirements*.txt` with the `uv pip compile`
   lines in AGENTS.md, then reinstall and rerun the gate.

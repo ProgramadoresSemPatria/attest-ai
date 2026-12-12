@@ -14,7 +14,7 @@ The obvious login for an API is a JWT access token plus a refresh token. It fail
 
 ## Decision
 
-- Accounts live in PostgreSQL (`accounts` table, model in `apps/api/src/infrastructure/database/models.py`; no migration generated yet), reached through SQLAlchemy async with asyncpg. The schema changes only through Alembic migrations.
+- Accounts live in PostgreSQL (`accounts` table, model in `apps/api/src/infrastructure/database/models.py`; migration `0001_accounts`), reached through SQLAlchemy async with asyncpg. The schema changes only through Alembic migrations.
 - The session is an opaque random token (32 bytes) in an HttpOnly, SameSite=Lax cookie (`__Host-attest_session` in prod). Redis keeps only its SHA-256, with a 7-day expiry, plus a per-account index so a password reset ends every session. Superseded by the amendment below.
 - E-mail codes are stored in Redis as an HMAC keyed by `SECRET_KEY`, single-use (`GETDEL`), with an attempt counter. Rate limits are Redis counters.
 - Every Redis error refuses the request with 503 (fail closed). Login and every logged-in route depend on Redis.
