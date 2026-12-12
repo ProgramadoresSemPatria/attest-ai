@@ -50,7 +50,7 @@ def error_response(code: ErrorCode, **extra: object) -> JSONResponse:
 async def _app_error(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, AppError):
         raise exc
-    return with_request_headers(request.scope, error_response(exc.code))
+    return with_request_headers(request.scope, error_response(exc.code, **exc.details))
 
 
 async def _ai_unavailable(request: Request, exc: Exception) -> JSONResponse:

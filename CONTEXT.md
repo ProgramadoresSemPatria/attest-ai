@@ -51,7 +51,7 @@ One pass of a candidate through one track, from challenge generation to certific
 _Avoid_: session (clashes with a login session), attempt, exam, test.
 
 **Challenge**:
-The scenario generated for an assessment from a seed, split into **Parts**, each with its statement (BR-002). Code: `challenge`, `GeneratedChallenge`, id `challenge_id`.
+The scenario generated for an assessment from a seed, split into **Parts**, each with its statement (BR-002). Code: `challenge`, `GeneratedChallenge`, stored in `AssessmentRow.challenge`.
 _Avoid_: question, exercise, problem.
 
 **Part**:
@@ -103,8 +103,12 @@ The candidate ending an assessment in progress on their own; it counts as not pa
 _Avoid_: cancel, quit, give up.
 
 **Waiting period**:
-The N days after an assessment that did not pass before a new assessment on the same track opens (BR-014, D-11). Code: `waiting_period`.
+The days after a finished assessment, passed or not, before a new assessment on the same track opens (BR-014, D-11). Code: `ASSESSMENT_WAIT_DAYS`, error `ASSESSMENT_WAITING_PERIOD`.
 _Avoid_: cooldown, lockout, ban.
+
+**Challenge time**:
+The time the candidate has to work on the challenge, counted by the server from when the challenge is shown (BR-017). The countdown on the screen only displays it. Code: `deadline`, `challenge_time`.
+_Avoid_: timer (that is the one on the screen), timeout, session time.
 
 **Independence Score**:
 The candidate's autonomy score, computed by the server (BR-007, formula in D-03). Code: `independence_score`.
@@ -149,6 +153,6 @@ _Avoid_: breaker (alone), health check, fuse.
 
 ## Flagged ambiguities
 
-- `sessionId` (web route `assessment/[sessionId]`) and `challenge_id` (API) look like the same assessment id under two names. Recommendation: one id, `assessmentId` on the web and `assessment_id` in the API, with the challenge inside the assessment.
+- `sessionId` (web route `assessment/[sessionId]`) is the assessment's id. The API calls it `assessment_id`, with the challenge inside the assessment and no id of its own; the web still has to rename it to `assessmentId`.
 - `certificateId` (web route `verify/[certificateId]`) and `{hash}` (API `GET /certificate/{hash}`) are the same value. Recommendation: call it `certificateHash` on both sides.
 - The original description uses "attempt" as a synonym for **Assessment**; use **Assessment**.

@@ -1,27 +1,20 @@
-"""What `POST /challenge/generate` answers: only what the candidate sees while solving the challenge.
+"""The parts of a challenge as the candidate sees them while solving it.
 
 Never in here (BR-002): a part's expected solution, its hidden datasets or tests, or its prepared questions.
 Every field is built explicitly from the generated challenge, never by copying the whole record.
 """
 
-from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
 from src.application.dto.challenge import (
     ChallengePart,
-    GeneratedChallenge,
     SourceFile,
     SqlPartContent,
     TableData,
     TypeScriptPartContent,
 )
-from src.domain.value_objects.track import Track
-
-
-class ChallengeBase(BaseModel):
-    track: Track = Field(..., description="Challenge track (BR-001)")
 
 
 class ColumnResponse(BaseModel):
@@ -62,16 +55,6 @@ class TypeScriptPartResponse(BaseModel):
 type PartResponse = Annotated[SqlPartResponse | TypeScriptPartResponse, Field(discriminator="kind")]
 
 
-class ChallengeResponse(ChallengeBase):
-    """The challenge as the candidate sees it; the answer key stays on the server (BR-002)."""
-
-    id: str
-    seed: int
-    scenario: str
-    parts: list[PartResponse]
-    created_at: datetime | None
-
-
 def _table(table: TableData) -> TableResponse:
     return TableResponse(
         name=table.name,
@@ -100,16 +83,3 @@ def part_response(part: ChallengePart) -> SqlPartResponse | TypeScriptPartRespon
                 files=[_source(source) for source in files],
                 visible_tests=[_source(source) for source in visible_tests],
             )
-
-
-def challenge_response(
-    generated: GeneratedChallenge, *, challenge_id: str, created_at: datetime | None
-) -> ChallengeResponse:
-    return ChallengeResponse(
-        id=challenge_id,
-        track=generated.track,
-        seed=generated.seed,
-        scenario=generated.scenario,
-        parts=[part_response(part) for part in generated.parts],
-        created_at=created_at,
-    )

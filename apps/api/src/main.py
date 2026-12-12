@@ -1,6 +1,7 @@
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -10,6 +11,7 @@ from src.application.ports.auth import AttemptCounter, IdentityProviderClient, M
 from src.application.ports.challenge import ChallengeGenerator, SubmissionEvaluator
 from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
+from src.application.use_cases.assessments import AssessmentUseCases
 from src.application.use_cases.auth import AuthUseCases
 from src.application.use_cases.certificate_verification import CertificateVerification
 from src.application.use_cases.provider_login import ProviderLoginUseCases
@@ -28,6 +30,7 @@ from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHa
 from src.infrastructure.cryptography.oauth_attempts import JwtOAuthAttemptSealer
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher
 from src.infrastructure.database.account_repository import SqlAccountRepository
+from src.infrastructure.database.assessment_repository import SqlAssessmentRepository
 from src.infrastructure.database.certificate_repository import SqlCertificateRepository
 from src.infrastructure.database.engine import create_engine, create_session_factory
 from src.infrastructure.email.resend import ResendMailer
@@ -131,6 +134,17 @@ def build_certificate_verification(engine: AsyncEngine | None) -> CertificateVer
     return CertificateVerification(SqlCertificateRepository(create_session_factory(engine), hasher), hasher)
 
 
+def build_assessments(settings: Settings, engine: AsyncEngine | None) -> AssessmentUseCases | None:
+    """Wire the assessment lifecycle; None (its routes answer 503) without a database."""
+    if engine is None:
+        return None
+    return AssessmentUseCases(
+        SqlAssessmentRepository(create_session_factory(engine)),
+        wait=timedelta(days=settings.assessment_wait_days),
+        challenge_minutes=settings.challenge_minutes,
+    )
+
+
 def ai_limits(settings: Settings, provider: str) -> AiLimits:
     """The ADR 0001 limits of one provider: the circuit numbers are shared, the per-minute budget is not."""
     calls_per_minute = {
@@ -228,12 +242,13 @@ def create_app(
     provider_login: ProviderLoginUseCases | None = None,
     attempts: AttemptCounter | None = None,
     certificate_verification: CertificateVerification | None = None,
+    assessments: AssessmentUseCases | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     closers: list[Closer] = []
     # One engine, so one connection pool, for every use case wired here; created only if one needs it.
     engine: AsyncEngine | None = None
-    if settings.database_url and (auth is None or certificate_verification is None):
+    if settings.database_url and None in (auth, certificate_verification, assessments):
         engine = create_engine(settings.database_url)
     if auth is None:
         auth, built_provider_login, built_attempts, closers = build_auth(settings, engine)
@@ -243,6 +258,8 @@ def create_app(
             attempts = built_attempts
     if certificate_verification is None:
         certificate_verification = build_certificate_verification(engine)
+    if assessments is None:
+        assessments = build_assessments(settings, engine)
     if engine is not None:
         closers.append(engine.dispose)
     challenge_generator, submission_evaluator, runner, ai_closers = build_ai(settings)
@@ -272,6 +289,7 @@ def create_app(
     app.state.auth = auth
     app.state.provider_login = provider_login
     app.state.certificate_verification = certificate_verification
+    app.state.assessments = assessments
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
     app.state.challenge_generator = challenge_generator
     app.state.submission_evaluator = submission_evaluator
