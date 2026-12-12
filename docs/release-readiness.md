@@ -32,8 +32,9 @@ open decision in [PRD.md](PRD.md), never given a value.
   - a suite skipped for a missing variable fails the report.
 
   They have not run on GitHub: nothing was pushed.
-- **Not verified.** The workflow was not linted (actionlint). The images were not run on Railway. No real AI
-  provider was called.
+- **Workflow lint.** actionlint 1.7.12, with shellcheck 0.11.0 and pyflakes on the `run:` scripts, finds nothing
+  in the three workflows (2026-12-11, at ab3ad3e).
+- **Not verified.** The images were not run on Railway. No real AI provider was called.
 
 ## Production configuration
 
@@ -67,11 +68,13 @@ are:
 The certificate contract does not change unless D-03 also wants a final score printed on the certificate. That
 would change the record format of ADR 0004, and so its hash, so it needs an amendment to that ADR first.
 
-**A decision D-03 does not make: when the assessment ends.** Every write needs the assessment in progress, the
-feedback included, so the point where the status is stored decides whether feedback can still be written. Two
-ways, to settle with D-03:
+**When the assessment ends: option A, proposed.** Every write needs the assessment in progress, the feedback
+included, so the point where the status is stored decides whether feedback can still be written. Option A was
+adopted on 2026-12-11 as the proposed completion policy: the assessment ends atomically when its accepted
+feedback is stored. It is not implemented, and it takes effect only with D-03's formal approval; until then
+nothing stores `passed` or `not_passed`. Option B is kept below as the alternative that was considered.
 
-- **A, with the feedback (recommended).** The outcome is stored in the same conditional UPDATE that stores the
+- **A, with the feedback (proposed).** The outcome is stored in the same conditional UPDATE that stores the
   feedback.
   - What stays the same: the rule that a finished assessment never changes (BR-008) and the web; the results
     page reads the status again after each step and shows the certificate block once it is `passed`.
@@ -81,14 +84,14 @@ ways, to settle with D-03:
   then accept a finished assessment, and the web's `needsFeedback` must stop requiring `in_progress`. This
   loosens the write rule for one column, so BR-008's wording needs to say so.
 
-The changes, for either way:
+The changes, written for option A (B's differences in brackets):
 
 1. A pure policy in `apps/api/src/domain/policies/` that maps the stored facts (the three scores, each part's
    tests passed and total, the executions) to `passed` or `not_passed`, with D-03's values and their tests.
 2. If D-03's Independence Score formula combines the AI's proposal with executions or telemetry,
    `application/services/grading.py` computes it after validation; the AI still only proposes (BR-007).
-3. `AssessmentStore.record_feedback` (A) or `record_report` (B) takes the outcome and sets `status` and
-   `ended_at` in the same statement, under its current conditions. `AssessmentLifecycle.feedback` or `report`
+3. `AssessmentStore.record_feedback` [B: `record_report`] takes the outcome and sets `status` and
+   `ended_at` in the same statement, under its current conditions. `AssessmentLifecycle.feedback` [B: `report`]
    computes the outcome before writing.
 4. Tests:
    - the BR-008 issue test in `tests/test_assessment_lifecycle_api.py` stops writing the pass by hand and reaches
