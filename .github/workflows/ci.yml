@@ -216,6 +216,7 @@ jobs:
         run: >-
           pytest -q -ra -p no:cacheprovider -p ci_pytest_completion --junitxml="$RUNNER_TEMP/pytest.xml"
           tests/test_certificate_verification_e2e.py tests/test_candidate_name_e2e.py tests/test_assessment_results_e2e.py
+          tests/test_assessment_challenge_e2e.py
 
       - name: Test report (completion, counts, no skip for a missing service or build)
         if: ${{ !cancelled() }}

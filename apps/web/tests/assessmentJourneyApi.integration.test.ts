@@ -4,9 +4,9 @@
 // two logged-in sessions as JSON in `ATTEST_JOURNEY_INTEGRATION`; skipped when that variable is unset, as in a
 // plain `pnpm test`.
 //
-// The web's challenge screen still sends sample data, so the solutions go to FastAPI's submit route directly,
-// as the screen will once it reads parts. The script the API runs: the first question fails on every attempt
-// (submit answers 503 with the solutions stored), then answers; the third question fails once the same way
+// The challenge is read and the solutions sent through the challenge screen's own procedures. The script the
+// API runs: the first question fails on every attempt (submit answers 503 with the solutions stored, which
+// the BFF reads as submitted), then answers; the third question fails once the same way
 // (the second answer is stored, its question is not). Grading and feedback answer at once.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -63,6 +63,24 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     assert.deepEqual(await owner().assessment.getInterview({ sessionId }), { status: "not_submitted", track: "data_engineer" });
   });
 
+  it("reads the challenge: the scenario and every part with its starter query and visible tables, no answer key", async () => {
+    const challenge = await owner().assessment.getChallenge({ sessionId });
+    assert.equal(challenge.status, "open");
+    assert.ok(challenge.status === "open");
+    assert.ok(challenge.scenario.length > 0);
+    assert.equal(challenge.parts.length, f.solutions.length);
+    challenge.parts.forEach((part, index) => {
+      assert.equal(part.number, index + 1);
+      assert.ok(part.statement.length > 0 && part.starterCode.length > 0);
+      assert.ok(part.tables.length > 0);
+      for (const table of part.tables) {
+        for (const row of table.previewRows) assert.equal(row.length, table.columns.length);
+      }
+    });
+    assert.deepEqual(Object.keys(challenge).sort(), ["id", "parts", "scenario", "status", "track"]);
+    assert.deepEqual(await rejection(other().assessment.getChallenge({ sessionId })), { code: "NOT_FOUND", apiCode: "NOT_FOUND" });
+  });
+
   it("answers a second start with the assessment already open (BR-014), creating nothing", async () => {
     assert.deepEqual(await owner().assessment.startAssessment({ track: "data_engineer" }), {
       status: "in_progress",
@@ -70,14 +88,10 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     });
   });
 
-  it("shows the interview waiting when the submission is stored but its first question is not", async () => {
-    const response = await fetch(`${f.api}/api/v1/challenge/submit`, {
-      method: "POST",
-      headers: { "content-type": "application/json", origin: f.origin, cookie: f.ownerCookie },
-      body: JSON.stringify({ assessmentId: sessionId, solutions: f.solutions }),
-    });
-    assert.equal(response.status, 503);
+  it("submits every part through the procedure: stored with its first question missing, so submitted and waiting", async () => {
+    assert.deepEqual(await owner().assessment.submitSolution({ sessionId, solutions: f.solutions }), { status: "submitted" });
     assert.deepEqual(await owner().assessment.getInterview({ sessionId }), { status: "waiting", track: "data_engineer" });
+    assert.deepEqual(await owner().assessment.getChallenge({ sessionId }), { status: "submitted", id: sessionId, track: "data_engineer" });
   });
 
   it("asks for the missing question and shows it with its turn and the cited snippet", async () => {
@@ -87,6 +101,12 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     assert.equal(interview.question.number, 1);
     assert.ok(interview.question.text.length > 0 && interview.question.quotedCode.length > 0);
     assert.deepEqual(await owner().assessment.getInterview({ sessionId }), interview);
+  });
+
+  it("answers the same solutions again as submitted and different ones as already submitted, running nothing new", async () => {
+    assert.deepEqual(await owner().assessment.submitSolution({ sessionId, solutions: f.solutions }), { status: "submitted" });
+    const different = f.solutions.map((solution) => `${solution}\n-- outra versão`);
+    assert.deepEqual(await owner().assessment.submitSolution({ sessionId, solutions: different }), { status: "already_submitted" });
   });
 
   it("keeps another account out of every interview step (404)", async () => {

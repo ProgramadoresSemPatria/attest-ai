@@ -7,9 +7,10 @@ refresh tokens and counters there). Needs `node` and `apps/web/node_modules`.
 The API runs under uvicorn as `tests.scripted_api:app`, the production wiring with scripted AI providers, so
 the run is deterministic and calls no model. This test logs two synthetic accounts in and runs
 `apps/web/tests/assessmentJourneyApi.integration.test.ts`, which calls the real tRPC procedures with
-`API_URL` pointed at the running API: start, a second start answered with the open assessment, the interview
-waiting for a question the AI failed to write and resumed, every answer, the end, an answer after it, the
-report, the feedback, issue refused, abandon, a new start, and another account answered not found.
+`API_URL` pointed at the running API: start, a second start answered with the open assessment, the challenge
+read and submitted through its procedures, the interview waiting for a question the AI failed to write and
+resumed, the same and different solutions sent again, every answer, the end, an answer after it, the report,
+the feedback, issue refused, abandon, a new start, and another account answered not found.
 """
 
 import os
@@ -45,7 +46,7 @@ from tests.live_stack import API_DIR, NODE, WEB_DEPENDENCIES, as_json, run_node_
 from tests.scripted_api import script_json
 
 WEB_TEST = "tests/assessmentJourneyApi.integration.test.ts"
-NODE_TESTS = 13
+NODE_TESTS = 15
 POSTGRES_URL = os.environ.get("ATTEST_TEST_POSTGRES_URL", "")
 REDIS_URL = os.environ.get("ATTEST_TEST_REDIS_URL", "")
 ORIGIN = "http://127.0.0.1:3999"
