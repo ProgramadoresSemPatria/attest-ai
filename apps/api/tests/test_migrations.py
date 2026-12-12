@@ -15,22 +15,29 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from src.application.ports.certificate_repository import CertificateStored
 from src.domain.entities.account import Account
+from src.domain.entities.certificate import StoredCertificate
 from src.domain.value_objects.identity_provider import IdentityProvider
+from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHasher
 from src.infrastructure.database.account_repository import SqlAccountRepository
+from src.infrastructure.database.certificate_repository import SqlCertificateRepository
 from src.infrastructure.database.engine import create_engine, create_session_factory
-from src.infrastructure.database.migration_scope import PENDING_TABLES
 from src.infrastructure.database.models import Base
+from src.main import create_app
+from tests.conftest import make_settings
 from tests.disposable_postgres import disposable_database
+from tests.test_certificate_hash import V1_DIGEST, V1_RECORD, V1_SALT
 
 API_DIR = Path(__file__).resolve().parents[1]
 POSTGRES_URL = os.environ.get("ATTEST_TEST_POSTGRES_URL", "")
 REQUIRED = os.environ.get("ATTEST_TEST_MIGRATIONS_REQUIRED") == "1"
-HEAD = "0001"
-MIGRATED_TABLES = {"accounts"}
+HEAD = "0002"
+MIGRATED_TABLES = {"accounts", "certificates"}
 
 if REQUIRED and not POSTGRES_URL:
     raise RuntimeError("ATTEST_TEST_MIGRATIONS_REQUIRED=1 but ATTEST_TEST_POSTGRES_URL is not set")
@@ -88,11 +95,10 @@ async def current_revision(database_url: str) -> str | None:
     return version if isinstance(version, str) else None
 
 
-def test_pending_tables_are_model_tables_no_migration_creates() -> None:
-    # Runs without a database: the list names real tables only, and none the migrations already create.
-    assert set(Base.metadata.tables) >= PENDING_TABLES
-    assert not PENDING_TABLES & MIGRATED_TABLES
-    assert set(Base.metadata.tables) == MIGRATED_TABLES | PENDING_TABLES
+def test_every_model_table_has_a_migration() -> None:
+    # Runs without a database. `alembic check` compares the whole metadata, with no table left out: a model
+    # added without its migration fails there, and this names the table list the migrations must create.
+    assert set(Base.metadata.tables) == MIGRATED_TABLES
 
 
 @needs_postgres
@@ -198,6 +204,93 @@ async def test_the_migrated_accounts_table_keeps_the_auth_contracts(tmp_path: Pa
 
 @needs_postgres
 @pytest.mark.anyio
+async def test_the_public_certificate_route_answers_from_a_database_built_by_the_migrations(
+    tmp_path: Path,
+) -> None:
+    # The real app, wired from settings alone (no injected use case), on tables only Alembic created.
+    async with disposable_database(POSTGRES_URL) as url:
+        database_url = url.render_as_string(hide_password=False)
+        ok(alembic(database_url, tmp_path, "upgrade", "head"))
+        engine = create_engine(database_url)
+        try:
+            repository = SqlCertificateRepository(create_session_factory(engine), Sha256CertificateHasher())
+            stored = StoredCertificate(record=V1_RECORD, certificate_hash=V1_DIGEST, salt=V1_SALT)
+            assert isinstance(await repository.add_once(stored), CertificateStored)
+        finally:
+            await engine.dispose()
+
+        route = "/api/v1/certificate/{}"
+        with TestClient(create_app(make_settings(database_url=database_url))) as client:
+            valid = client.get(route.format(V1_DIGEST))
+            assert valid.status_code == 200
+            assert valid.content == (
+                b'{"status":"valid","certificate":{"candidateName":"Maria Silva","track":"data_engineer",'
+                b'"issuedAt":"2026-12-12T14:03:07Z","technicalScore":87,"reasoningScore":74,'
+                b'"independenceScore":91}}'
+            )
+            unknown = client.get(route.format("0" * 64))
+            assert unknown.status_code == 404
+            assert unknown.json() == {"error": {"code": "NOT_FOUND", "message": "Not found."}}
+
+            engine = create_engine(database_url)
+            try:
+                async with engine.begin() as conn:
+                    await conn.execute(text("UPDATE certificates SET technical_score = 100"))
+            finally:
+                await engine.dispose()
+            tampered = client.get(route.format(V1_DIGEST))
+            assert tampered.status_code == 200
+            assert tampered.json() == {"status": "invalid"}
+
+
+@needs_postgres
+@pytest.mark.anyio
+async def test_the_migrated_certificates_table_refuses_out_of_range_rows(tmp_path: Path) -> None:
+    async with disposable_database(POSTGRES_URL) as url:
+        database_url = url.render_as_string(hide_password=False)
+        ok(alembic(database_url, tmp_path, "upgrade", "head"))
+        engine = create_engine(database_url)
+        insert = text(
+            "INSERT INTO certificates (certificate_hash, assessment_id, format, candidate_name, track,"
+            " technical_score, reasoning_score, independence_score, issued_at, salt)"
+            " VALUES (:hash, :assessment, 'attest.ai/certificate/v1', 'Name', 'data_engineer', :score,"
+            " 50, 50, now(), :salt)"
+        )
+        row = {"hash": "a" * 64, "assessment": uuid.uuid4(), "score": 50, "salt": bytes(32)}
+        try:
+            for bad, constraint in (
+                ({"hash": "a" * 63}, "ck_certificates_hash_length"),
+                ({"salt": bytes(31)}, "ck_certificates_salt_length"),
+                ({"score": 101}, "ck_certificates_technical_score"),
+            ):
+                with pytest.raises(IntegrityError, match=constraint):
+                    async with engine.begin() as conn:
+                        await conn.execute(insert, {**row, **bad})
+            async with engine.begin() as conn:
+                await conn.execute(insert, row)
+            # One certificate per assessment.
+            with pytest.raises(IntegrityError, match="uq_certificates_assessment_id"):
+                async with engine.begin() as conn:
+                    await conn.execute(insert, {**row, "hash": "b" * 64})
+        finally:
+            await engine.dispose()
+
+
+@needs_postgres
+@pytest.mark.anyio
+async def test_downgrading_one_step_removes_only_the_certificates_table(tmp_path: Path) -> None:
+    async with disposable_database(POSTGRES_URL) as url:
+        database_url = url.render_as_string(hide_password=False)
+        ok(alembic(database_url, tmp_path, "upgrade", "head"))
+        ok(alembic(database_url, tmp_path, "downgrade", "0001"))
+        assert await public_tables(database_url) == {"accounts", "alembic_version"}
+        assert await current_revision(database_url) == "0001"
+        ok(alembic(database_url, tmp_path, "upgrade", "head"))
+        assert await current_revision(database_url) == HEAD
+
+
+@needs_postgres
+@pytest.mark.anyio
 async def test_downgrading_to_base_and_upgrading_again_round_trips(tmp_path: Path) -> None:
     async with disposable_database(POSTGRES_URL) as url:
         database_url = url.render_as_string(hide_password=False)
@@ -210,12 +303,12 @@ async def test_downgrading_to_base_and_upgrading_again_round_trips(tmp_path: Pat
 
 
 @needs_postgres
-def test_offline_sql_creates_only_the_migrated_tables(tmp_path: Path) -> None:
+def test_offline_sql_creates_the_migrated_tables(tmp_path: Path) -> None:
     # `--sql` never connects: the URL only picks the dialect.
     sql = ok(alembic(POSTGRES_URL, tmp_path, "upgrade", "head", "--sql"))
-    assert "CREATE TABLE accounts" in sql
-    for table in PENDING_TABLES:
-        assert f"CREATE TABLE {table}" not in sql
+    for table in MIGRATED_TABLES:
+        assert f"CREATE TABLE {table}" in sql
+    assert "REFERENCES assessments" not in sql  # the foreign key waits for that table
 
 
 def _account(
