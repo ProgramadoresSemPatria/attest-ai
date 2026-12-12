@@ -105,6 +105,7 @@ class SqlPartPayload(_Payload):
     starter_code: Text
     expected_solution: Text
     prepared_questions: PreparedQuestions
+    row_order_matters: bool
     visible_tables: list[TablePayload] = Field(min_length=1)
     hidden_datasets: list[HiddenDatasetPayload] = Field(min_length=1)
 
@@ -210,6 +211,7 @@ RESPONSE_SCHEMAS: Mapping[Track, Mapping[str, object]] = MappingProxyType(
             _object(
                 {
                     **_PART_TEXT,
+                    "row_order_matters": {"type": "BOOLEAN"},
                     "visible_tables": _array(_TABLE, 1),
                     "hidden_datasets": _array(_object({"edge_case": _TEXT, "tables": _array(_TABLE, 1)}), 1),
                 }
@@ -247,6 +249,8 @@ Every string is non-empty unless stated otherwise.
 
 _DATA_ENGINEER_RULES = """Track: Data Engineer. Every query is DuckDB SQL: "starter_code" and
 "expected_solution" are each one SELECT query over the part's tables.
+- "row_order_matters": true only when "statement" asks for the rows in a given order; then it names every
+  sort key, so that one order is correct, and "expected_solution" has that ORDER BY. Otherwise false.
 - "visible_tables": the tables the candidate sees, with a few representative rows.
 - "hidden_datasets": edge cases the visible rows do not show (nulls, duplicates, empty tables, boundary
   values). Each replaces the rows of the visible tables it names, with the same columns. A hidden dataset
@@ -263,6 +267,7 @@ _DATA_ENGINEER_SHAPE = """{{
       "starter_code": string,
       "expected_solution": string,
       "prepared_questions": [string],  // exactly {questions} items
+      "row_order_matters": true or false,
       "visible_tables": [table],  // at least 1, unique names
       "hidden_datasets": [  // at least 1
         {{"edge_case": string, "tables": [table]}}  // at least 1 table, each one named in visible_tables
@@ -358,6 +363,7 @@ def _data_engineer_challenge(payload: DataEngineerChallengePayload, seed: int) -
                         )
                         for dataset in part.hidden_datasets
                     ),
+                    row_order_matters=part.row_order_matters,
                 ),
             )
             for part in payload.parts

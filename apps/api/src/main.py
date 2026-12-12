@@ -32,7 +32,7 @@ from src.infrastructure.database.certificate_repository import SqlCertificateRep
 from src.infrastructure.database.engine import create_engine, create_session_factory
 from src.infrastructure.email.resend import ResendMailer
 from src.infrastructure.email.senders import ConsoleMailer
-from src.infrastructure.execution.sandbox import SandboxService
+from src.infrastructure.execution.duckdb_executor import DuckDbExecutor
 from src.infrastructure.identity.github import GitHubIdentityProvider
 from src.infrastructure.identity.google import GoogleIdentityProvider
 from src.infrastructure.jobs.runner import JobRunner
@@ -275,7 +275,12 @@ def create_app(
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
     app.state.challenge_generator = challenge_generator
     app.state.submission_evaluator = submission_evaluator
-    app.state.sql_runner = SandboxService()
+    app.state.sql_executor = DuckDbExecutor(
+        timeout_seconds=settings.execution_timeout_seconds,
+        memory_mb=settings.execution_memory_mb,
+        max_rows=settings.execution_max_rows,
+        max_concurrent=settings.execution_max_concurrent,
+    )
     register_error_handlers(app)
     app.middleware("http")(origin_guard(settings.allowed_origins))
     # Added last, so it wraps every other middleware: no exception reaches the server's own logging.

@@ -47,6 +47,7 @@ SQL_PART = {
     "starter_code": "SELECT 1",
     "expected_solution": "SELECT count(*) FROM orders",
     "prepared_questions": ["Why count(*)?", "What if a day has no orders?"],
+    "row_order_matters": False,
     "visible_tables": [ORDERS],
     "hidden_datasets": [{"edge_case": "no orders", "tables": [{**ORDERS, "rows": []}]}],
 }

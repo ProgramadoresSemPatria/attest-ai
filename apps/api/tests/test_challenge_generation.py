@@ -37,6 +37,7 @@ PART = ChallengePart(
         hidden_datasets=(
             HiddenDataset(edge_case="no orders", tables=(TableData("orders", ORDERS.columns, ()),)),
         ),
+        row_order_matters=False,
     ),
 )
 

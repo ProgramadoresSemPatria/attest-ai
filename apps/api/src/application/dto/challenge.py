@@ -39,10 +39,14 @@ class HiddenDataset:
 
 @dataclass(frozen=True, slots=True)
 class SqlPartContent:
-    """The candidate sees `visible_tables`; `hidden_datasets` never leave the server (BR-002)."""
+    """The candidate sees `visible_tables`; `hidden_datasets` never leave the server (BR-002).
+
+    `row_order_matters`: the statement asks for an order, so the same rows in another one fail (BR-004).
+    """
 
     visible_tables: tuple[TableData, ...]
     hidden_datasets: tuple[HiddenDataset, ...]
+    row_order_matters: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,14 +91,6 @@ class GeneratedChallenge:
     seed: int
     scenario: str
     parts: tuple[ChallengePart, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class SqlExecution:
-    success: bool
-    error: str | None
-    result: list[dict[str, object]] | None
-    technical_score: float
 
 
 @dataclass(frozen=True, slots=True)

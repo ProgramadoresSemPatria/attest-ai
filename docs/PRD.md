@@ -52,10 +52,14 @@ New ids continue from the highest one; a removed requirement keeps its id retire
 
 ### BR-004: The server decides the execution result
 
-- **Rule:** the server decides whether the solution passes the tests, by running the code it received. Any test result sent by the browser is ignored.
-- **Why:** the certificate is evidence; a result computed in the browser can be forged.
+- **Rule:** the server decides whether the solution passes the tests, by running the code it received. Any test result sent by the browser is ignored. A Data Engineer part has visible tests, on the data the candidate sees, and hidden tests, on the same tables with other data (nulls, duplicates, empty tables). A part passes when its query gives the result of the expected solution on every dataset. The server compares the two: column names are ignored, row order counts only when the part asks for an order, NULL equals NULL, and decimals have a small tolerance. A result longer than the row limit never passes. A part whose expected solution does not run neither passes nor fails anyone.
+- **Why:** the certificate is evidence; a result computed in the browser can be forged. Hidden data catches a query written to match the visible rows. Running the expected solution, instead of trusting rows written by the AI, keeps a wrong answer key from failing a right candidate.
 - **Acceptance criteria:**
   - A submission with a field "passed: true" and a wrong query is graded as failing the tests.
+  - A query that returns the visible answer as a literal value passes the visible tests and fails the hidden ones.
+  - The same rows in another order pass a part that asks for no order and fail a part that asks for one.
+  - 10.0 and 10.000001 compare as equal; 10 and 11 do not.
+  - An error on a hidden dataset is only counted: its text, which can quote the hidden data, is shown to nobody.
 
 ### BR-005: No AI assistant; telemetry guides the interview and never fails a candidate alone
 
@@ -198,7 +202,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 |---|---|---|---|
 | 1 | Skeleton: Next.js web and layered FastAPI API with `GET /health` | - | in progress |
 | 1b | Candidate accounts: sign-up with e-mail code, login, logout, password recovery, login with Google or GitHub | BR-011, BR-012, BR-013, BR-016 | in progress |
-| 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014 | todo (needs D-11) |
+| 2 | Data Engineer track: generate challenge, run SQL in isolation, submit | BR-001, BR-002, BR-003, BR-004, BR-010, BR-014 | in progress (needs D-11) |
 | 3 | Telemetry and Socratic interview | BR-005, BR-006 | todo (needs D-09) |
 | 4 | Report, Independence Score and feedback | BR-007, BR-015 | todo (needs D-03) |
 | 5 | Certificate, QR Code and verification page | BR-008, BR-009 | todo |
@@ -257,11 +261,13 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Track picker and candidate name screen (BR-001)
 - [ ] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server; one call writes every part (BR-002)
 - [ ] Starting an assessment: one in progress per account, the waiting period after not passing, abandoning; enforced by a database constraint, not only by a read before the insert (BR-014, D-11)
-- [ ] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002)
+- [x] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002). No route uses it yet
+- [x] Tests of an SQL part: the expected solution and the candidate's query run on the visible and the hidden data and are compared on the server; the generated challenge says whether row order matters (BR-004)
+- [ ] Check every generated part before it is shown: the expected solution runs and the starter code fails
 - [ ] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004)
 - [x] Monaco Editor on the challenge screen, with the statement, the tables and a confirmed submission; the web serves sample data until the API serves a challenge by assessment id
 - [ ] Challenge timer and the mobile tabs (Enunciado, Tabelas, Editor) on the challenge screen
-- [ ] Per-IP limits on public routes (BR-010): the 20 assessments per IP per hour is enforced on `POST /challenge/generate`; the 30 executions per assessment comes with the isolated executor
+- [ ] Per-IP limits on public routes (BR-010): the 20 assessments per IP per hour is enforced on `POST /challenge/generate`; the 30 executions per assessment comes with `POST /challenge/submit`, which needs the stored assessment
 
 ### Step 3: Telemetry and interview
 

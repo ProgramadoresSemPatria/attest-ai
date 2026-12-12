@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     ai_calls_per_assessment: int = 30
     gemini_calls_per_minute: int = 8
     groq_calls_per_minute: int = 25
+    # SQL executor (BR-003, ADR 0002): one child process per execution, killed at the timeout. Candidate
+    # queries may take memory x concurrent MB of each instance, besides the API itself.
+    execution_timeout_seconds: float = Field(default=5.0, gt=0)
+    execution_memory_mb: int = Field(default=256, gt=0)
+    execution_max_rows: int = Field(default=1000, gt=0)
+    execution_max_concurrent: int = Field(default=2, gt=0)
     # Login with Google and GitHub (BR-016, ADR 0007): each provider is on only with both of its keys.
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
