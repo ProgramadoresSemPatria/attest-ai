@@ -63,6 +63,14 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     assert.ok(started.status === "started");
     sessionId = started.assessmentId;
     assert.deepEqual(await owner().assessment.getInterview({ sessionId }), { status: "not_submitted", track: "data_engineer" });
+    const overview = await owner().assessment.getOverview();
+    assert.equal(overview.current?.assessmentId, sessionId);
+    assert.equal(overview.current?.status, "in_progress");
+    assert.deepEqual(overview.history, []);
+    assert.deepEqual(
+      overview.tracks.find((t) => t.track === "data_engineer"),
+      { track: "data_engineer", availability: "in_progress" },
+    );
   });
 
   it("reads the challenge: the deadline, the scenario and every SQL part with its starter query and visible tables, no answer key", async () => {
@@ -172,6 +180,15 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     const again = await owner().assessment.startAssessment({ track: "data_engineer" });
     assert.ok(again.status === "waiting_period");
     assert.ok(Date.parse(again.opensAt) > Date.now());
+    const overview = await owner().assessment.getOverview();
+    assert.equal(overview.current, null);
+    assert.deepEqual(
+      overview.history.map(({ assessmentId, status, hasReport }) => ({ assessmentId, status, hasReport })),
+      [{ assessmentId: sessionId, status: "passed", hasReport: true }],
+    );
+    const waiting = overview.tracks.find((t) => t.track === "data_engineer");
+    assert.ok(waiting?.availability === "waiting");
+    assert.equal(Date.parse(waiting.opensAt), Date.parse(again.opensAt));
   });
 
   it("lets another account abandon its own assessment, which then waits on that track", async () => {
@@ -188,6 +205,12 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
       track: "data_engineer",
     });
     assert.ok((await other().assessment.startAssessment({ track: "data_engineer" })).status === "waiting_period");
+    const overview = await other().assessment.getOverview();
+    assert.deepEqual(
+      overview.history.map(({ assessmentId, status }) => ({ assessmentId, status })),
+      [{ assessmentId: started.assessmentId, status: "abandoned" }],
+    );
+    assert.ok(!JSON.stringify(overview).includes(sessionId), "another account's assessment was listed");
   });
 
   it("sends every part blank: nothing answered ends the assessment not passed, with no interview", async () => {

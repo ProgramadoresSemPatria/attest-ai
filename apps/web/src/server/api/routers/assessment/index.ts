@@ -4,6 +4,7 @@ import { answerQuestion } from "./answerQuestion";
 import { askQuestion } from "./askQuestion";
 import { getChallenge } from "./getChallenge";
 import { getInterview } from "./getInterview";
+import { getOverview } from "./getOverview";
 import { getResults } from "./getResults";
 import { requestFeedback } from "./requestFeedback";
 import { requestReport } from "./requestReport";
@@ -13,6 +14,7 @@ import { submitSolution } from "./submitSolution";
 
 /** The assessment screens' calls. */
 export const assessmentRouter = router({
+  getOverview,
   startAssessment,
   getChallenge,
   submitSolution,

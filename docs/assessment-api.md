@@ -140,9 +140,13 @@ what is stored.
 
 ## What the BFF has today
 
-Every assessment procedure in `apps/web/src/server/api/routers/assessment/` reads this contract: `startAssessment`
+Every assessment procedure in `apps/web/src/server/api/routers/assessment/` reads this contract: `getOverview`
+(the account's list), `startAssessment`
 (generate), `getChallenge` (the assessment's `parts` mapped by `kind`), `runPart` (execute), `submitSolution`
 (every part's code, blank included; no telemetry sent yet, BR-005), `getInterview`, `answerQuestion` (the
 screen's `number` sent as `turn`), `askQuestion`, `getResults`, `requestReport`, `requestFeedback` and
 `abandonAssessment`. Each parses its answer strictly (`apps/web/src/schemas/assessmentJourney.ts` and
-`assessmentResults.ts`) and hands the browser camelCase.
+`assessmentResults.ts`) and hands the browser camelCase. `getOverview` reads `GET /assessment` into the
+dashboard's view (`apps/web/src/schemas/dashboard.ts`): a current assessment outside the four open statuses, a
+history entry not finished or without its end, or a waiting track without its date is a bad response, never
+dropped.
