@@ -265,6 +265,11 @@ Components: Resizable ➕, Tabs ➕ (one tab per table), Table ➕, ScrollArea �
 
 Components: Card, Textarea ➕, Progress ➕ or text, Alert, Button, Spinner.
 
+Its procedures read and write the real API (`docs/assessment-api.md`, "What the BFF has today"): the
+interview is `question`, `finished` (redirect to `/results/[sessionId]`, which asks for the report and the
+feedback itself), `waiting` (the 503 state above; "Tentar de novo" calls `askQuestion`) or `not_submitted`
+(back to the challenge). The page is not built yet.
+
 ### Report (`/results/[sessionId]`)
 
 ```text
@@ -289,7 +294,7 @@ Components: Card, Textarea ➕, Progress ➕ or text, Alert, Button, Spinner.
 | Passed | "Aprovado" badge (success colour), scores, feedback, certificate block |
 | Not passed | Neutral "Não aprovado" badge, the missing criterion, feedback, "Nova avaliação de Data Engineer disponível em DD/MM" |
 
-Built (`apps/web/src/app/results/[sessionId]/`) on the provisional assessment contract: generating, pending (AI down), not found, unavailable, interview still open, abandoned, and, until D-03 stores a pass, "O resultado final, aprovado ou não, ainda não foi definido." No final score is shown: the API returns none until D-03. The feedback never shows the expected solution or corrected code (BR-015). Components: Card, Badge, Progress ➕, Separator, Button, and the QR Code drawn by the web server (`CertificateQrCode` in `apps/web/src/components/certificate/`: SVG built locally from `PUBLIC_ORIGIN` and the certificate hash; the API returns no QR image).
+Built (`apps/web/src/app/results/[sessionId]/`) on the assessment API contract (`docs/assessment-api.md`): generating, pending (AI down), not found, unavailable, interview still open, abandoned, and, until D-03 stores a pass, "O resultado final, aprovado ou não, ainda não foi definido." No final score is shown: the API returns none until D-03. Run in headless Chrome against FastAPI with scripted AI, PostgreSQL and Redis (`apps/api/tests/test_assessment_results_e2e.py`, opt-in): every state above except generating and abandoned, which only the view tests show. The feedback never shows the expected solution or corrected code (BR-015). Components: Card, Badge, Progress ➕, Separator, Button, and the QR Code drawn by the web server (`CertificateQrCode` in `apps/web/src/components/certificate/`: SVG built locally from `PUBLIC_ORIGIN` and the certificate hash; the API returns no QR image).
 
 ### Verification (`/verify/[certificateId]`)
 

@@ -4,11 +4,12 @@ import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/header/appHeader";
 import { CertificatePanel } from "@/components/results/certificatePanel";
-import { ResultsSkeleton } from "@/components/results/resultsSkeleton";
+import { ReportSkeleton } from "@/components/results/reportSkeleton";
 import { ResultsView } from "@/components/results/resultsView";
 import { Button } from "@/components/ui/button";
 import { RESULTS_COPY as COPY } from "@/constants/assessmentResults";
 import { ROUTES } from "@/constants/routes";
+import { TRACK_LABELS } from "@/constants/tracks";
 import { useAssessmentResults } from "@/hooks/useAssessmentResults";
 import { httpStatus } from "@/utils/assessmentResults";
 
@@ -31,7 +32,7 @@ export function ResultsPageClient({ sessionId, origin }: ResultsPageClientProps)
     return (
       <>
         {header}
-        <ResultsSkeleton />
+        <ReportSkeleton />
       </>
     );
   }
@@ -54,9 +55,20 @@ export function ResultsPageClient({ sessionId, origin }: ResultsPageClientProps)
     );
   }
 
+  // The track in the header's centre slot, as on the assessment screens.
+  const trackHeader = (
+    <div data-results-report>
+      <AppHeader>
+        <p className="text-sm text-muted-foreground">
+          <span translate="no">{TRACK_LABELS[results.data.track]}</span> · {COPY.title}
+        </p>
+      </AppHeader>
+    </div>
+  );
+
   return (
     <>
-      {header}
+      {trackHeader}
       <ResultsView
         results={results.data}
         report={report}

@@ -52,10 +52,12 @@ type SqlEditorProps = {
   onChange: (value: string) => void;
   /** While the solution is being sent: nothing may change what is on its way. */
   readOnly?: boolean;
+  /** What a screen reader announces, when the page has more than one editor. */
+  ariaLabel?: string;
 };
 
 /** The candidate's SQL. Monaco loads in the browser; until then its space is held by a skeleton. */
-export function SqlEditor({ value, onChange, readOnly = false }: SqlEditorProps) {
+export function SqlEditor({ value, onChange, readOnly = false, ariaLabel = "Editor SQL" }: SqlEditorProps) {
   return (
     <Editor
       height="100%"
@@ -67,7 +69,7 @@ export function SqlEditor({ value, onChange, readOnly = false }: SqlEditorProps)
       onMount={applyMonoFont}
       loading={<Skeleton className="size-full rounded-none" />}
       options={{
-        ariaLabel: "Editor SQL",
+        ariaLabel,
         placeholder: "-- Escreva sua consulta SQL aqui",
         readOnly,
         fontSize: 14,

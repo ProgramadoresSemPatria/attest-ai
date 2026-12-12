@@ -1,22 +1,27 @@
-import { TRPCError } from "@trpc/server";
-
 import { AnswerQuestionInputSchema, InterviewSchema } from "@/schemas/assessment";
+import { InterviewStepAnswerSchema } from "@/schemas/assessmentJourney";
+import { toInterview } from "@/server/utils/assessmentInterview";
+import { callApi } from "@/server/utils/fastapi/client";
+import { API_PREFIX } from "@/server/utils/fastapi/config";
 
 import { protectedProcedure } from "../../trpc";
-import { answerSampleQuestion, sampleInterview } from "./sampleInterview";
 
 /**
- * Answers the current question and returns the next one, or the end. An answer to any other question, or after
- * the end, is refused with CONFLICT (BR-006).
+ * Answers the question the screen shows and returns the next one, or the end (BR-006). The question's
+ * `number` is FastAPI's `turn`: FastAPI stores the answer once, resumes the same answer to the same turn
+ * (after a 503 that stored it), and refuses an answer to any other turn or after the end with a 409, which
+ * the screen reads as "already answered" and reloads where the interview is. Every refusal and outage stays
+ * an error with its code.
  */
 export const answerQuestion = protectedProcedure
   .input(AnswerQuestionInputSchema)
   .output(InterviewSchema)
-  .mutation(({ input }) => {
-    const current = sampleInterview(input.sessionId);
-    // Over, or not the question being asked (a retry after a lost answer, another tab): refuse, never record it twice.
-    if (current.status === "finished" || current.question.number !== input.number) {
-      throw new TRPCError({ code: "CONFLICT", message: "This question was already answered." });
-    }
-    return answerSampleQuestion(input.sessionId);
+  .mutation(async ({ ctx, input }) => {
+    const step = await callApi(ctx, {
+      method: "POST",
+      path: `${API_PREFIX}/interview/respond`,
+      body: { assessmentId: input.sessionId, turn: input.number, answer: input.answer },
+      schema: InterviewStepAnswerSchema,
+    });
+    return toInterview(step.assessment);
   });

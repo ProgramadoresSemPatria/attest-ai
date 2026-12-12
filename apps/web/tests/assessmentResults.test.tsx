@@ -187,10 +187,9 @@ describe("ResultsView", () => {
     for (const part of [
       "Relatório · Data Engineer",
       "Iniciada em 11/12/2026 (UTC)",
-      "Competência técnica 81 de 100",
-      "Raciocínio 74 de 100",
-      "Independence Score 90 de 100",
-      `${COPY.finalScore}: 81 de 100`,
+      "Competência técnica 81",
+      "Raciocínio 74",
+      "Independence Score 90",
       COPY.feedbackParts.strengths,
       "Usou ROW_NUMBER corretamente. Com base em: linha 4",
       COPY.feedbackParts.mistakes,
@@ -204,6 +203,15 @@ describe("ResultsView", () => {
     }
   });
 
+  it("names each score as a progress bar out of 100, and never shows a final score (D-03)", () => {
+    const markup = render(results({ report: REPORT, feedback: FEEDBACK }));
+    assert.equal(markup.match(/role="progressbar"/g)?.length, 3);
+    for (const value of ["81 de 100", "74 de 100", "90 de 100"]) {
+      assert.ok(markup.includes(`aria-valuetext="${value}"`), value);
+    }
+    assert.ok(!/nota final/i.test(markup));
+  });
+
   it("renders the AI's feedback as escaped text, never markup", () => {
     const markup = render(results({ report: REPORT, feedback: FEEDBACK }));
     assert.ok(!markup.includes("<script>"));
@@ -215,7 +223,7 @@ describe("ResultsView", () => {
       results({ report: { technicalScore: 0, reasoningScore: 100, independenceScore: 50, finalScore: 48, passed: false } }),
     );
     assert.deepEqual(
-      [...markup.matchAll(/style="width:([^"]+)"/g)].map(([, width]) => width),
+      [...markup.matchAll(/style="[^"]*width:([^;"]+)"[^>]*data-slot="progress-indicator"/g)].map(([, width]) => width),
       ["0%", "100%", "50%"],
     );
     assert.equal(markup.match(/bg-chart-1/g)?.length, 3);

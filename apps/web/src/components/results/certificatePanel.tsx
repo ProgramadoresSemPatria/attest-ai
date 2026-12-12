@@ -4,10 +4,12 @@ import { CandidateNameForm } from "@/components/account/candidateNameForm";
 import { CertificateDocumentView } from "@/components/certificate/certificateDocumentView";
 import { PrintCertificateButton } from "@/components/certificate/printCertificateButton";
 import { FormError } from "@/components/common/formError";
+import { CertificateBlock } from "@/components/results/certificateBlock";
 import { Button } from "@/components/ui/button";
 import { RESULTS_COPY as COPY } from "@/constants/assessmentResults";
 import { useIssueCertificate } from "@/hooks/useIssueCertificate";
 import { describeIssueOutcome } from "@/utils/certificateIssue";
+import { certificateVerificationUrl } from "@/utils/certificateVerification";
 import { getErrorMessage } from "@/utils/errorMessage";
 
 type CertificatePanelProps = {
@@ -31,23 +33,24 @@ export function CertificatePanel({ assessmentId, origin }: CertificatePanelProps
   const request = () => issue.mutate({ assessmentId });
 
   if (outcome?.kind === "certificate") {
+    const { certificateHash, certificate } = outcome.certificate;
     return (
       <section aria-labelledby="results-certificate-title" className="flex flex-col gap-4">
-        <div data-results-report className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col gap-1">
-            <h2 id="results-certificate-title" className="text-lg font-semibold tracking-tight">
-              {COPY.certificate}
+        <div
+          data-results-report
+          className="flex flex-col gap-4 rounded-lg border border-border p-4 sm:flex-row sm:items-start sm:justify-between"
+        >
+          <div className="flex min-w-0 flex-col gap-2">
+            <h2 id="results-certificate-title" className="text-base font-medium">
+              {COPY.certificateIssued}
             </h2>
             <p className="text-sm text-muted-foreground">{outcome.message}</p>
+            {origin ? <CertificateBlock verificationUrl={certificateVerificationUrl(origin, certificateHash)} /> : null}
           </div>
-          {origin ? <PrintCertificateButton className="h-11 self-start sm:h-9 sm:self-auto" /> : null}
+          {origin ? <PrintCertificateButton className="h-11 self-start sm:h-9" /> : null}
         </div>
         {origin ? (
-          <CertificateDocumentView
-            certificateId={outcome.certificate.certificateHash}
-            certificate={outcome.certificate.certificate}
-            origin={origin}
-          />
+          <CertificateDocumentView certificateId={certificateHash} certificate={certificate} origin={origin} />
         ) : (
           <p role="alert" className="text-sm">
             {COPY.originMissing}
@@ -61,9 +64,9 @@ export function CertificatePanel({ assessmentId, origin }: CertificatePanelProps
     <section
       data-results-report
       aria-labelledby="results-certificate-title"
-      className="flex flex-col gap-4 rounded-xl border border-border bg-card p-6"
+      className="flex flex-col gap-4 rounded-lg border border-border p-4"
     >
-      <h2 id="results-certificate-title" className="text-lg font-semibold tracking-tight">
+      <h2 id="results-certificate-title" className="text-base font-medium">
         {COPY.certificate}
       </h2>
       <p className="text-sm text-pretty text-muted-foreground">{COPY.certificateIntro}</p>
