@@ -1,4 +1,4 @@
-# Next standalone output; runs as a non-root user. Not built yet: Docker is not installed on the dev machine.
+# Next standalone output; runs as a non-root user. Built and run locally on 2026-12-11 (docs/release-readiness.md).
 ARG NODE_IMAGE=node:24-slim
 
 FROM ${NODE_IMAGE} AS build

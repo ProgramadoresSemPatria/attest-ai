@@ -220,7 +220,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Web auth calls (session, sign-up, verification, login, logout, password reset) through tRPC; no screens yet
 - [x] FastAPI installed in `apps/api` in the ADR 0003 layers, with environment-based config and `GET /health`
 - [x] API tooling: ruff, mypy (strict), pytest, pip-audit; dependencies locked with hashes
-- [ ] Dockerfiles for API and web written; not built yet (Docker is not installed on the dev machine)
+- [ ] Dockerfiles for API and web written, built and run locally (the API migrating and serving in prod mode, the web against it; `docs/release-readiness.md`); still to do: a build in CI and a deploy
 - [ ] Web test runner (Vitest) in `apps/web/tests`
 - [ ] Content Security Policy for the web: a per-request nonce set in `src/proxy.ts`, `script-src` with the nonce and `'strict-dynamic'` (no `'unsafe-inline'` for scripts), `frame-ancestors 'none'`; shipped as `Content-Security-Policy-Report-Only` first, then enforced. A nonce needs dynamic rendering, and Next 16 says Partial Prerendering (on through `cacheComponents`) cannot carry it, so pages that stay prerendered need the experimental SRI hashes instead
 - [ ] Storybook for the web components, with stories beside the components in `src/components/{ui,common,auth}`; run in CI later
@@ -231,7 +231,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Pull request labels: type from the Conventional Commits title, size from changed lines without lockfiles; a non-conventional title gets a warning, never a failure
 - [x] CI runs the API tests (pytest on SQLite and fakeredis, no service or secret) in their own job, fails closed when the run is incomplete, every test is skipped or the report is unreadable, and puts the pytest outcome and counts on the run page
 - [x] CI runs the web tests (`pnpm test`) in their own job, fails closed when a test file reports no test of its own, the run is incomplete or every test is skipped, and lists every skipped test on the run page
-- [ ] CI also runs the PostgreSQL tests, `pip-audit` and `pnpm audit`
+- [ ] CI also runs the PostgreSQL tests, `pip-audit` and `pnpm audit`. Built on `feat/ai-integration`, not yet run on GitHub: the PostgreSQL and Redis suites, the live BFF suites and the browser suites, failing on a skip for a missing service; still to do: the audits
 
 ### Step 1b: Candidate accounts
 
@@ -282,7 +282,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 
 ### Step 4: Report
 
-- [ ] Decide D-03 (weights, Independence Score formula and minimum score)
+- [ ] Decide D-03 (weights, Independence Score formula and minimum score), and with it when an assessment ends: with its report or with its feedback (`docs/release-readiness.md`)
 - [ ] Structured AI grading, validated before it becomes a score (BR-007). Built: three integer scores 0 to 100 from a strict schema, each citing the candidate's code or answers, after a finished interview, requested again when invalid or ungrounded, stored once by `POST /assessment/report` and never graded again; still to do: the D-03 weights and pass mark, so no assessment finishes as passed or not passed yet
 - [ ] Results screen with the 3 scores. The web side follows the assessment contract (the report and feedback asked for once each, pending while no AI provider answers, the certificate block only for an assessment the API stored as passed); the report and feedback show whatever the assessment's status, so a stored report shows while the status is still in progress. Its procedures ran against the real API with scripted AI (report and feedback pending on 503, a concurrent request pending on a running step, both stored on retry, issue refused, another account not found); it waits for these routes to reach main and for D-03, which no stored assessment can pass without
 - [ ] Feedback after the assessment ends, without the answer key, validated before it is shown (BR-015). Built: the four parts, each entry tied to the candidate's code or answers, refused with a code block, a written query or a piece of the answer key, written after the report by `POST /assessment/feedback`, stored once, owner-only (another account gets 404); a failed feedback keeps the stored report. The results page shows its four parts as text, parsed strictly by the web. Not done until it reaches main

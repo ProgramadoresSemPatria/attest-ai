@@ -1,6 +1,7 @@
 # Checks every push and pull request to main. API, web and docs run as parallel jobs; each step is one check, so the
 # Actions page shows which one failed. No secrets and no .env.
-# Not here yet: PostgreSQL tests, the opt-in live suites, pip-audit and pnpm audit (see the PRD Tasks).
+# PostgreSQL, Redis and the live and browser suites run in api-postgres and web-e2e. Not here yet: pip-audit and
+# pnpm audit (see the PRD Tasks).
 name: ci
 
 on:
@@ -94,6 +95,140 @@ jobs:
           --junit "$RUNNER_TEMP/pytest.xml"
           --completion "$RUNNER_TEMP/pytest-completion.json"
           --outcome "$PYTEST_OUTCOME"
+          >> "$GITHUB_STEP_SUMMARY"
+
+  # The suites that need PostgreSQL 16 and Redis 7: each test creates and drops its own database
+  # (`attest_disposable_<random>`) on the service, so the password below guards a throwaway service, not data.
+  # Also the live BFF suites: uvicorn from a scratch directory with a minimal environment, the web's procedures
+  # run by node against it; the results suite serves `tests.scripted_api:app`, so no AI provider is called.
+  # Every suite here skips when its variable or tool is missing; --forbid-skip turns such a skip into a failure,
+  # so a misconfigured job never reads as a pass. The per-dialect skips (a test's SQLite variant) stay allowed.
+  api-postgres:
+    name: api (PostgreSQL, Redis, live BFF)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-throwaway
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:7
+        ports: ["127.0.0.1:6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 30
+    defaults:
+      run:
+        working-directory: apps/api
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14" # same as the Dockerfile
+          cache: pip
+          cache-dependency-path: apps/api/requirements-dev.txt
+
+      - name: Install locked dependencies
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      - uses: ./.github/actions/setup-web
+
+      - name: Tests on PostgreSQL and Redis (pytest)
+        id: pytest
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.github/scripts
+          PYTEST_COMPLETION_FILE: ${{ runner.temp }}/pytest-completion.json
+          ATTEST_TEST_POSTGRES_URL: postgresql+asyncpg://postgres:ci-throwaway@127.0.0.1:5432/postgres
+          ATTEST_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+          ATTEST_TEST_MIGRATIONS_REQUIRED: 1
+          ATTEST_TEST_BFF: 1
+        run: >-
+          pytest -q -ra -p no:cacheprovider -p ci_pytest_completion --junitxml="$RUNNER_TEMP/pytest.xml"
+          tests/test_certificate_repository.py tests/test_certificate_verification_sql.py
+          tests/test_certificate_verification_api.py tests/test_disposable_postgres.py
+          tests/test_certificate_issue.py tests/test_candidate_name.py tests/test_assessment_store.py
+          tests/test_migrations.py tests/test_certificate_verification_bff.py tests/test_assessment_results_bff.py
+
+      - name: Test report (completion, counts, no skip for a missing service)
+        if: ${{ !cancelled() }}
+        env:
+          PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
+        run: >-
+          python "$GITHUB_WORKSPACE/.github/scripts/pytest_report.py"
+          --title "API tests on PostgreSQL and Redis"
+          --junit "$RUNNER_TEMP/pytest.xml"
+          --completion "$RUNNER_TEMP/pytest-completion.json"
+          --outcome "$PYTEST_OUTCOME"
+          --forbid-skip "is not set" --forbid-skip "not installed"
+          >> "$GITHUB_STEP_SUMMARY"
+
+  # The browser suites: headless Chrome (preinstalled on ubuntu-latest) against `next start`, FastAPI, PostgreSQL
+  # and Redis. The verification page runs on the production build, the candidate name form on the end-to-end
+  # build (`ATTEST_E2E_PAGES=1`, its own directory), so both are built. Synthetic accounts only.
+  web-e2e:
+    name: web (browser end to end)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci-throwaway
+        ports: ["127.0.0.1:5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 30
+      redis:
+        image: redis:7
+        ports: ["127.0.0.1:6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: apps/api/requirements-dev.txt
+
+      - name: Install locked dependencies
+        working-directory: apps/api
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      - uses: ./.github/actions/setup-web
+
+      - name: Build (production and end to end)
+        working-directory: apps/web
+        run: pnpm build && ATTEST_E2E_PAGES=1 pnpm build
+
+      - name: Browser tests (pytest drives Chrome through node)
+        id: pytest
+        working-directory: apps/api
+        env:
+          PYTHONPATH: ${{ github.workspace }}/.github/scripts
+          PYTEST_COMPLETION_FILE: ${{ runner.temp }}/pytest-completion.json
+          ATTEST_TEST_POSTGRES_URL: postgresql+asyncpg://postgres:ci-throwaway@127.0.0.1:5432/postgres
+          ATTEST_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+          ATTEST_TEST_E2E: 1
+        run: >-
+          pytest -q -ra -p no:cacheprovider -p ci_pytest_completion --junitxml="$RUNNER_TEMP/pytest.xml"
+          tests/test_certificate_verification_e2e.py tests/test_candidate_name_e2e.py
+
+      - name: Test report (completion, counts, no skip for a missing service or build)
+        if: ${{ !cancelled() }}
+        working-directory: apps/api
+        env:
+          PYTEST_OUTCOME: ${{ steps.pytest.outcome }}
+        run: >-
+          python "$GITHUB_WORKSPACE/.github/scripts/pytest_report.py"
+          --title "Browser end-to-end tests"
+          --junit "$RUNNER_TEMP/pytest.xml"
+          --completion "$RUNNER_TEMP/pytest-completion.json"
+          --outcome "$PYTEST_OUTCOME"
+          --forbid-skip "is not set" --forbid-skip "not installed" --forbid-skip "no end-to-end build"
+          --forbid-skip "no production build" --forbid-skip "no Chrome"
           >> "$GITHUB_STEP_SUMMARY"
 
   web:
