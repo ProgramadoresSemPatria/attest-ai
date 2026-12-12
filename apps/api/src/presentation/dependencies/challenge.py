@@ -17,9 +17,7 @@ from src.presentation.dependencies.auth import client_ip
 
 
 def get_challenge_generator(request: Request) -> ChallengeGenerator:
-    generator: ChallengeGenerator | None = request.app.state.challenge_generator
-    if generator is None:  # no GEMINI_API_KEY: refuse instead of calling with another key
-        raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
+    generator: ChallengeGenerator = request.app.state.challenge_generator
     return generator
 
 

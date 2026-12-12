@@ -5,6 +5,7 @@ The concurrent starts on real connections are in `test_migrations.py`, on Postgr
 
 import asyncio
 from collections.abc import Awaitable, Callable
+from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -20,13 +21,13 @@ from src.application.dto.challenge import (
     SourceFile,
     TypeScriptPartContent,
 )
-from src.application.services.sql_part_tests import ChallengeDefect
 from src.application.use_cases.assessments import AssessmentUseCases
 from src.domain.policies.assessment_limits import ASSESSMENTS_PER_IP_PER_HOUR, EXECUTIONS_PER_ASSESSMENT
 from src.domain.policies.assessment_start import AVAILABLE_TRACKS, CODE_TRACKS, PastAssessment
 from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.track import Track
 from src.infrastructure.database.assessment_repository import SqlAssessmentRepository
+from src.infrastructure.database.models import AssessmentRow
 from src.presentation.schemas.challenge import part_response
 from tests.conftest import Outbox
 from tests.support import AUTH, create_verified_account, creds, error_code
@@ -151,6 +152,31 @@ async def test_br002_the_server_keeps_the_whole_challenge(
         track=Track.DATA_ENGINEER, seed=12345, scenario="Orders per day", parts=(PART, PART)
     )
     assert PART.expected_solution not in repr(stored)
+
+
+async def test_br002_a_challenge_stored_before_blueprints_still_opens(
+    app: FastAPI, client: AsyncClient, repository: SqlAssessmentRepository
+) -> None:
+    started = UUID(await start(client))
+    async with repository._sessions() as session:
+        row = await session.get(AssessmentRow, started)
+        assert row is not None
+        assert row.challenge is not None
+        old = deepcopy(row.challenge)
+        del old["blueprint_ids"]
+        parts = old["parts"]
+        assert isinstance(parts, list)
+        for part in parts:
+            del part["answer_points"]
+        row.challenge = old
+        await session.commit()
+
+    stored = await repository.get_owned(started, await account_id(client, app))
+
+    assert stored is not None
+    assert stored.challenge is not None
+    assert stored.challenge.blueprint_ids == ()
+    assert [part.answer_points for part in stored.challenge.parts] == [(), ()]
 
 
 @pytest.mark.parametrize(
@@ -502,28 +528,6 @@ async def test_a_redis_outage_refuses_the_start_and_stores_nothing(
     redis_server.connected = False
     assert (await client.post(GENERATE, json=DATA)).status_code == 503
     assert await repository.history(owner) == []
-
-
-async def test_br002_a_defective_generated_challenge_is_discarded_without_locking_the_account(
-    app: FastAPI, client: AsyncClient, clock: Clock, repository: SqlAssessmentRepository
-) -> None:
-    defective = True
-
-    async def verify(_: GeneratedChallenge) -> None:
-        if defective:
-            raise ChallengeDefect("starter already passes")
-
-    app.state.assessments = AssessmentUseCases(
-        repository, wait=timedelta(days=30), challenge_minutes=60, verify=verify, clock=clock
-    )
-    owner = await account_id(client, app)
-    failed = await client.post(GENERATE, json=DATA)
-    assert failed.status_code == 503
-    assert error_code(failed) == "SERVICE_UNAVAILABLE"
-    assert await repository.history(owner) == []
-
-    defective = False
-    await start(client)
 
 
 # --- Execute before submitting (BR-019) --------------------------------------------------------------------

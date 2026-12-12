@@ -8,7 +8,6 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from src.application.dto.assessment import StoredAssessment
-from src.application.dto.challenge import GeneratedChallenge
 from src.application.ports.assessment_repository import AssessmentRepository
 from src.application.ports.challenge import ChallengeGenerator
 from src.application.ports.execution import CodeExecutor, ExecutionBusy, SqlExecutor
@@ -30,12 +29,10 @@ class AssessmentUseCases:
         wait: timedelta,
         challenge_minutes: int,
         open_tracks: frozenset[Track] = AVAILABLE_TRACKS,
-        verify: Callable[[GeneratedChallenge], Awaitable[None]] | None = None,
         clock: Callable[[], datetime] = utc_now,
     ) -> None:
         self._assessments = assessments
         self._open_tracks = open_tracks
-        self._verify = verify
         self._wait = wait
         self._challenge_minutes = challenge_minutes
         self._clock = clock
@@ -63,13 +60,8 @@ class AssessmentUseCases:
             raise AppError(ErrorCode.SERVICE_UNAVAILABLE)  # it is already gone: the candidate tries again
         try:
             challenge = await generator.generate_challenge(track, assessment_id=str(assessment_id))
-            if self._verify is not None:
-                await self._verify(challenge)
             deadline = deadline_for(self._clock(), minutes=self._challenge_minutes)
             shown = await self._assessments.show_challenge(assessment_id, challenge, deadline)
-        except ChallengeDefect, ExecutionBusy:
-            await self._assessments.discard(assessment_id)
-            raise AppError(ErrorCode.SERVICE_UNAVAILABLE) from None
         except BaseException:  # a cancelled request too: the account must not stay locked
             await self._assessments.discard(assessment_id)
             raise

@@ -32,7 +32,7 @@ async def generate_challenge(
     generator: ChallengeGeneratorDep,
     assessments: AssessmentsDep,
 ) -> AssessmentResponse:
-    """Start an assessment: generate the whole challenge of a track in one validated AI call and store it.
+    """Start an assessment: get the whole challenge of a track, from the AI or from Blueprints, and store it.
 
     Refused before any AI call, and before the BR-010 limit is counted: a track whose code cannot run yet, a
     second assessment in progress (409, naming it) and the same track before the BR-014 wait (409, with the

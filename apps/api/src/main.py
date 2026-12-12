@@ -7,6 +7,7 @@ from datetime import timedelta
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from src.application.blueprints import CATALOG
 from src.application.dto.challenge import GeneratedChallenge
 from src.application.ports.ai import ModelsFor, TextModel
 from src.application.ports.auth import AttemptCounter, IdentityProviderClient, Mailer
@@ -14,6 +15,7 @@ from src.application.ports.challenge import ChallengeGenerator, SubmissionEvalua
 from src.application.ports.execution import CodeExecutor, SqlExecutor
 from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
+from src.application.services.challenge_fallback import BlueprintFallback
 from src.application.services.part_tests import verify_challenge
 from src.application.use_cases.assessments import AssessmentUseCases
 from src.application.use_cases.auth import AuthUseCases
@@ -142,26 +144,30 @@ def build_certificate_verification(engine: AsyncEngine | None) -> CertificateVer
     return CertificateVerification(SqlCertificateRepository(create_session_factory(engine), hasher), hasher)
 
 
-def build_assessments(
-    settings: Settings,
-    engine: AsyncEngine | None,
-    sql_executor: SqlExecutor,
-    code_executor: CodeExecutor | None,
-) -> AssessmentUseCases | None:
+def build_assessments(settings: Settings, engine: AsyncEngine | None) -> AssessmentUseCases | None:
     """Wire the assessment lifecycle; None (its routes answer 503) without a database."""
     if engine is None:
         return None
-
-    async def verify(challenge: GeneratedChallenge) -> None:
-        await verify_challenge(sql_executor, code_executor, challenge)
-
     return AssessmentUseCases(
         SqlAssessmentRepository(create_session_factory(engine)),
         wait=timedelta(days=settings.assessment_wait_days),
         challenge_minutes=settings.challenge_minutes,
         open_tracks=open_tracks(settings),
-        verify=verify,
     )
+
+
+def with_blueprints(
+    settings: Settings,
+    ai: ChallengeGenerator | None,
+    sql_executor: SqlExecutor,
+    code_executor: CodeExecutor | None,
+) -> ChallengeGenerator:
+    """The AI's generator, if any, with every challenge checked and Blueprints behind it (BR-002)."""
+
+    async def verify(challenge: GeneratedChallenge) -> None:
+        await verify_challenge(sql_executor, code_executor, challenge)
+
+    return BlueprintFallback(ai, catalog=CATALOG, verify=verify, ai_seconds=settings.ai_challenge_seconds)
 
 
 def open_tracks(settings: Settings) -> frozenset[Track]:
@@ -225,8 +231,8 @@ def build_ai(
 ) -> tuple[ChallengeGenerator | None, SubmissionEvaluator | None, JobRunner | None, list[Closer]]:
     """Wire the AI services behind the ADR 0001 guard, with fallback, and the probe of every provider.
 
-    None (the AI routes answer 503) with no provider on, and without Redis: it holds the circuits and the
-    budgets, so without it every call is refused (fail closed).
+    None (grading answers 503, a challenge comes from Blueprints) with no provider on, and without Redis: it
+    holds the circuits and the budgets, so without it every call is refused (fail closed).
     """
     providers = ai_providers(settings)
     if not providers or not settings.redis_url:
@@ -296,10 +302,10 @@ def create_app(
     if certificate_verification is None:
         certificate_verification = build_certificate_verification(engine)
     if assessments is None:
-        assessments = build_assessments(settings, engine, sql_executor, code_executor)
+        assessments = build_assessments(settings, engine)
     if engine is not None:
         closers.append(engine.dispose)
-    challenge_generator, submission_evaluator, runner, ai_closers = build_ai(settings)
+    ai_generator, submission_evaluator, runner, ai_closers = build_ai(settings)
     closers.extend(ai_closers)
     if sandbox is not None:
         closers.append(sandbox.aclose)
@@ -335,7 +341,7 @@ def create_app(
     app.state.certificate_verification = certificate_verification
     app.state.assessments = assessments
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
-    app.state.challenge_generator = challenge_generator
+    app.state.challenge_generator = with_blueprints(settings, ai_generator, sql_executor, code_executor)
     app.state.submission_evaluator = submission_evaluator
     app.state.sql_executor = sql_executor
     app.state.code_executor = code_executor  # None without a token: Python and TypeScript parts cannot run

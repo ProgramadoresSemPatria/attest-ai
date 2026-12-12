@@ -83,8 +83,9 @@ class ChallengePart:
     """One part of the scenario, with its checks and the questions the interview asks about it.
 
     `starter_code` (an SQL query, a TS or a Python module) is what the candidate starts editing and fails the
-    hidden checks; `expected_solution` passes them. `expected_solution` and `prepared_questions` (asked in the
-    interview after the test) never leave the server (BR-002).
+    hidden checks; `expected_solution` passes them. `prepared_questions` are asked in the interview after the
+    test; `answer_points` has, for each of them, the points a good answer covers: written by the team, empty
+    when the AI wrote the part (BR-018). None of these three leaves the server (BR-002).
     """
 
     statement: str
@@ -92,16 +93,21 @@ class ChallengePart:
     expected_solution: str
     prepared_questions: tuple[str, ...]
     content: SqlPartContent | TypeScriptPartContent | PythonPartContent
+    answer_points: tuple[tuple[str, ...], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class GeneratedChallenge:
-    """The whole challenge of one assessment; `seed` is picked by the server, not the AI."""
+    """The whole challenge of one assessment; `seed` is picked by the server, not the AI.
+
+    `blueprint_ids` names the Blueprint of each part, kept for audit; empty when the AI wrote the challenge.
+    """
 
     track: Track
     seed: int
     scenario: str
     parts: tuple[ChallengePart, ...]
+    blueprint_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
