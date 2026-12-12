@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { isCertificateId } from "@/utils/certificateVerification";
+
 // Values mirror the API's enums (domain/value_objects): a label on screen may change, a value may not.
 export const TrackSchema = z.enum(["data_engineer", "ai_engineer", "full_stack_engineer"]);
 
@@ -34,6 +36,53 @@ export const ChallengeAssessmentSchema = z.object({
   tables: z.array(ChallengeTableSchema).min(1),
 });
 
+/** A score from 0 to 100, always computed by the server (BR-007). */
+export const ScoreSchema = z.number().int().min(0).max(100);
+
+/** The report's three scores (BR-007). */
+export const ReportScoresSchema = z.object({
+  technical: ScoreSchema,
+  reasoning: ScoreSchema,
+  independence: ScoreSchema,
+});
+
+/** The feedback's four parts, as prose: never the expected solution or corrected code (BR-015). */
+export const ReportFeedbackSchema = z.object({
+  strengths: z.string(),
+  mistakes: z.string(),
+  improvements: z.string(),
+  recommendations: z.string(),
+});
+
+/** The issued certificate. The link is built on the web server; null when PUBLIC_ORIGIN is not set. */
+export const ReportCertificateSchema = z.object({
+  id: z.string().refine(isCertificateId),
+  verificationUrl: z.url().nullable(),
+});
+
+const FinishedReportFields = {
+  track: TrackSchema,
+  finishedAt: z.iso.datetime({ offset: true }),
+  finalScore: ScoreSchema,
+  scores: ReportScoresSchema,
+  feedback: ReportFeedbackSchema,
+};
+
+/** Where the report is: still being graded, pending after an AI failure (BR-006), passed or not passed. */
+export const ReportSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("generating"), track: TrackSchema }),
+  z.object({ status: z.literal("pending"), track: TrackSchema }),
+  z.object({ status: z.literal("passed"), ...FinishedReportFields, certificate: ReportCertificateSchema }),
+  z.object({
+    status: z.literal("not_passed"),
+    ...FinishedReportFields,
+    /** Why it did not pass, in the candidate's words: never the answer key (BR-015). */
+    missingCriterion: z.string(),
+    /** When a new assessment on this track opens (BR-014). */
+    retryAvailableAt: z.iso.datetime({ offset: true }),
+  }),
+]);
+
 /** The candidate's solution: only the code. The server runs it and decides the result (BR-004). */
 export const SubmitSolutionInputSchema = z.object({
     sessionId: z.uuid(),
@@ -49,5 +98,9 @@ export type Track = z.infer<typeof TrackSchema>;
 export type AssessmentStatus = z.infer<typeof AssessmentStatusSchema>;
 export type ChallengeTable = z.infer<typeof ChallengeTableSchema>;
 export type ChallengeAssessment = z.infer<typeof ChallengeAssessmentSchema>;
+export type ReportScores = z.infer<typeof ReportScoresSchema>;
+export type ReportFeedback = z.infer<typeof ReportFeedbackSchema>;
+export type ReportCertificate = z.infer<typeof ReportCertificateSchema>;
+export type Report = z.infer<typeof ReportSchema>;
 export type SubmitSolutionInput = z.infer<typeof SubmitSolutionInputSchema>;
 export type Submission = z.infer<typeof SubmissionSchema>;
