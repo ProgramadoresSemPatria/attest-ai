@@ -85,7 +85,8 @@ ExecuteOut { visible_pass, error | null, rows: (string|number|boolean|null)[][] 
 ```
 
 `has_report` says the grade is stored. A certificate is not part of these shapes: list the account's own
-certificates with `GET /api/v1/account/certificates` (built with certificate issue, not yet on this branch).
+certificates with `GET /api/v1/account/certificates` (below). A passed
+assessment may have none yet: issue is on request, and asks for the name first.
 
 ## Routes
 
@@ -102,6 +103,7 @@ certificates with `GET /api/v1/account/certificates` (built with certificate iss
 | `POST /api/v1/assessment/{id}/feedback` | none | 200 `FeedbackOut` | 409 `report_missing`; 409 `finished`; 409 `step_running`; 503 |
 | `POST /api/v1/assessment/{id}/abandon` | none | 200 `AssessmentOut` (`status: "abandoned"`) | 409 `ASSESSMENT_FINISHED` |
 | `POST /api/v1/certificate/generate` | `{assessmentId}` | 201 issued, 200 the same certificate again | 404; 409 `CERTIFICATE_NOT_ELIGIBLE` + `reason` (`not_finished`, `not_passed`, `interview_not_finished`, `report_missing`); 409 `CANDIDATE_NAME_REQUIRED`; 409 `CANDIDATE_NAME_NOT_CERTIFIABLE` + `rule` |
+| `GET /api/v1/account/certificates?limit=&cursor=` | none (`limit` 1 to 50, default 20; `cursor` the previous page's `nextCursor`) | 200 `{items, nextCursor}`: the account's own certificates, newest first (issue time, then hash); each `{integrity: "valid", certificateHash, assessmentId, track, issuedAt}` when its stored record recomputes to its hash, else `{integrity: "invalid", certificateHash, assessmentId}`; `nextCursor` null on the last page; none issued is `items: []` | 422 `VALIDATION_ERROR` + `fields` (`limit` out of range; `cursor` malformed or not from this account's list, one answer for both); 503 without a database; 500 on a storage failure: never an empty list |
 
 The 409s shown only by their reason are all `ASSESSMENT_STEP_CONFLICT`. Every route above can also answer
 401, 403, 404 and 503 as described under "Rules for every route below".

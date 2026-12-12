@@ -25,6 +25,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from src.application.ports.account_certificates import AccountCertificates
 from src.application.ports.certificate_repository import (
     CertificateAlreadyStored,
     CertificateFound,
@@ -901,7 +902,12 @@ def _public(cls: type) -> set[str]:
 def test_repository_has_no_update_operation() -> None:
     expected = {"add_once", "get_by_hash", "get_by_assessment"}
     assert _public(CertificateRepository) == expected
-    assert _public(SqlCertificateRepository) == expected
+    # Plus the account's list (`AccountCertificates`), a read: still no update or delete.
+    assert _public(SqlCertificateRepository) == expected | {"owned_page"}
+    assert _public(AccountCertificates) == {"owned_page"}
+    assert inspect.signature(SqlCertificateRepository.owned_page) == inspect.signature(
+        AccountCertificates.owned_page
+    )
 
 
 @pytest.mark.parametrize("name", ["add_once", "get_by_hash", "get_by_assessment"])

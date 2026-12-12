@@ -361,6 +361,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
   - The page renders the candidate's name inside `<bdi>` (ADR 0004).
   - The page is marked `noindex, nofollow`: a certificate link is shared on purpose, not published for search.
   - Neither the BFF nor the page caches a verification answer until removal is designed and says how a removed certificate's cached answer is cleared (BR-009).
+- [x] The candidate's own certificates for their dashboard (BR-008, ADR 0004): `GET /account/certificates` (login, `no-store`) lists the certificates of the account's assessments, newest first, in bounded keyset pages; each valid only when its stored record recomputes to its hash, with its hash, assessment, track and issue time, otherwise invalid with the hash and assessment only; none issued is an empty list, a storage failure an error. No removal. Tested on SQLite and PostgreSQL, and on the migrated schema through the production wiring; a passed assessment may have no certificate yet (none requested, or no name saved)
 - [ ] Certificate removal at the candidate's request (BR-009)
 - [ ] Decide D-08 (certificate translation)
 - [ ] Demo published and the full flow checked through its link
