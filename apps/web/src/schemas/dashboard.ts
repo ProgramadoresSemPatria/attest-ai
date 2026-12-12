@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { AssessmentStatusSchema, TrackSchema } from "@/schemas/assessment";
-import { IssuedAtSchema } from "@/schemas/certificateVerification";
+import { ListedCertificateSchema } from "@/schemas/certificateList";
 
 /**
  * The dashboard's view of the logged-in candidate's own assessments, tracks and certificates. These are the
@@ -62,28 +62,12 @@ export const DashboardOverviewSchema = z.object({
   history: z.array(DashboardHistoryEntrySchema),
 });
 
-const CertificateHashSchema = z.string().regex(/^[0-9a-f]{64}$/);
-
 /**
- * One certificate issued to the candidate, as Agent 1's `GET /api/v1/account/certificates` reports it. Its
- * integrity is the server's recompute check (the same as public verification): a valid one carries its
- * track and issue time; an invalid one carries neither, since its stored record is not trusted.
+ * One certificate issued to the candidate: the item `certificate.listMine` serves, as FastAPI's
+ * `GET /api/v1/account/certificates` answers it. Its integrity is the server's recompute check (the same as
+ * public verification): a valid one carries its track and issue time; an invalid one carries neither.
  */
-export const DashboardCertificateSchema = z.discriminatedUnion("integrity", [
-  z.object({
-    integrity: z.literal("valid"),
-    certificateHash: CertificateHashSchema,
-    assessmentId: z.uuid(),
-    track: TrackSchema,
-    // UTC in whole seconds, as the certificate records it: the same rule `formatIssueDate` enforces.
-    issuedAt: IssuedAtSchema,
-  }),
-  z.object({
-    integrity: z.literal("invalid"),
-    certificateHash: CertificateHashSchema,
-    assessmentId: z.uuid(),
-  }),
-]);
+export const DashboardCertificateSchema = ListedCertificateSchema;
 
 export type OpenStatus = z.infer<typeof OpenStatusSchema>;
 export type TrackAvailability = z.infer<typeof TrackAvailabilitySchema>;

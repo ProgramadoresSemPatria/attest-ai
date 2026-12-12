@@ -22,7 +22,7 @@ import { TRACKS } from "@/constants/tracks";
 import { doneStages, formatTimeLeft, greeting, resumePath } from "@/utils/dashboard";
 import { describeStartFailure } from "@/utils/startAssessment";
 import type { AssessmentOverview } from "@/schemas/assessmentOverview";
-import { overviewSections } from "@/utils/overviewSections";
+import { certificatesSection, overviewSections } from "@/utils/overviewSections";
 
 const ID = "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c";
 const OTHER = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
@@ -447,5 +447,48 @@ describe("the overview read as the dashboard's sections", () => {
     const sections = overviewSections({ data: undefined, isError: false, refetch: () => {} });
     assert.equal(sections.assessments.status, "loading");
     assert.equal(sections.tracks.status, "loading");
+  });
+});
+
+describe("the certificate list read as the dashboard's section", () => {
+  const base = { isError: false, hasNextPage: false, isFetchingNextPage: false, fetchNextPage: () => {}, refetch: () => {} };
+  const pages = { pages: [{ items: [CERTIFICATE], nextCursor: "c1" }, { items: [INVALID], nextCursor: null }] };
+
+  it("joins the loaded pages, valid and invalid, in order, with no more on the last page", () => {
+    assert.deepEqual(certificatesSection({ ...base, data: pages }), {
+      status: "ready",
+      data: { items: [CERTIFICATE, INVALID], more: null },
+    });
+  });
+
+  it("offers the next page while FastAPI says there is one, pending while it loads", () => {
+    let loads = 0;
+    const section = certificatesSection({
+      ...base,
+      data: { pages: [pages.pages[0]!] },
+      hasNextPage: true,
+      isFetchingNextPage: true,
+      fetchNextPage: () => loads++,
+    });
+    assert.equal(section.status, "ready");
+    if (section.status !== "ready") return;
+    assert.equal(section.data.more?.pending, true);
+    section.data.more?.load();
+    assert.equal(loads, 1);
+  });
+
+  it("shows a failed first read as failed with a retry, never as no certificates", () => {
+    let retried = 0;
+    const section = certificatesSection({ ...base, data: undefined, isError: true, refetch: () => retried++ });
+    assert.equal(section.status, "failed");
+    if (section.status === "failed") section.retry();
+    assert.equal(retried, 1);
+    assert.equal(certificatesSection({ ...base, data: undefined }).status, "loading");
+  });
+
+  it("accepts exactly listMine's items as the dashboard's certificates", () => {
+    assert.ok(DashboardCertificateSchema.safeParse(CERTIFICATE).success);
+    assert.ok(DashboardCertificateSchema.safeParse(INVALID).success);
+    assert.ok(!DashboardCertificateSchema.safeParse({ ...INVALID, track: "data_engineer" }).success, "strict: an invalid one carries no record field");
   });
 });

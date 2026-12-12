@@ -10,16 +10,10 @@ import { ROUTES } from "@/constants/routes";
 import { useAbandonAssessment } from "@/hooks/useAbandonAssessment";
 import { useAssessmentOverview } from "@/hooks/useAssessmentOverview";
 import { useCandidateName } from "@/hooks/useCandidateName";
+import { useMyCertificates } from "@/hooks/useMyCertificates";
 import { useSession } from "@/hooks/useSession";
-import type { DashboardCertificateList, DashboardSection } from "@/schemas/dashboard";
 import { greeting } from "@/utils/dashboard";
-import { overviewSections } from "@/utils/overviewSections";
-
-/**
- * The certificate list (`GET /api/v1/account/certificates`) has no BFF procedure on this branch yet
- * (`certificate.listMine`): until it does, the section says it is unavailable, never empty, never samples.
- */
-const CERTIFICATES_UNAVAILABLE: DashboardSection<DashboardCertificateList> = { status: "unavailable" };
+import { certificatesSection, overviewSections } from "@/utils/overviewSections";
 
 type HomePageClientProps = {
   /** `PUBLIC_ORIGIN`, read by the server page per request: certificate links never come from the request. */
@@ -33,6 +27,7 @@ export function HomePageClient({ origin }: HomePageClientProps) {
   const abandon = useAbandonAssessment();
   const overview = useAssessmentOverview();
   const { assessments, tracks } = overviewSections(overview);
+  const certificates = certificatesSection(useMyCertificates());
 
   // No session (an expired cookie, or right after logout): go to login.
   if (account === null) redirect(ROUTES.LOGIN);
@@ -81,7 +76,7 @@ export function HomePageClient({ origin }: HomePageClientProps) {
         // While the name loads or fails: no greeting by name rather than a guess.
         heading={greeting(name.data?.name)}
         assessments={assessments}
-        certificates={CERTIFICATES_UNAVAILABLE}
+        certificates={certificates}
         tracks={tracks}
         origin={origin}
         abandon={{
