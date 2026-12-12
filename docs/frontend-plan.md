@@ -92,7 +92,7 @@ New states the plan did not have: submitted but the interview could not start (t
                                                       QR Code -> /verify/[hash]
 ```
 
-Today `apps/web/src/proxy.ts` sends a logged-out `/` to `/login`; the landing page needs that redirect removed.
+`/` answers both: the session decides, and the session cookie is only the hint until it answers. Logging out on the dashboard shows the landing; `/login` keeps its own page, because a failed Google or GitHub login comes back to it (BR-016).
 
 ## Pages
 
@@ -104,7 +104,7 @@ Shared header (logged in): `attest.ai` wordmark on the left; on assessment pages
 
 ### Landing (`/`, logged out)
 
-Mode: persuade, but sober. No invented numbers, customers or testimonials: none exist (see PRODUCT.md).
+Built. Mode: persuade, but sober. No invented numbers, customers or testimonials: none exist (see PRODUCT.md).
 
 ```text
 +--------------------------------------------------------------------+
@@ -114,6 +114,8 @@ Mode: persuade, but sober. No invented numbers, customers or testimonials: none 
 |  Resolva um desafio inédito, execute sua solução no servidor e      |
 |  explique suas decisões numa entrevista conduzida por IA.           |
 |  [Criar conta]   Já tem conta? Entrar                               |
+|                        (beside it: an example query and the question |
+|                         the interview asks about one of its lines)   |
 +--------------------------------------------------------------------+
 |  1 Escolha a trilha | 2 Resolva o desafio | 3 Explique | 4 Certificado|
 +--------------------------------------------------------------------+
@@ -126,7 +128,7 @@ Mode: persuade, but sober. No invented numbers, customers or testimonials: none 
 +--------------------------------------------------------------------+
 ```
 
-States: static page, none. Components: Button, Card, Badge ➕, Separator.
+States: none; it opens with the API down. The privacy link waits for `/privacy`: the page never links to a route that does not exist. Components: Button, Badge.
 
 ### Dashboard (`/`, logged in)
 

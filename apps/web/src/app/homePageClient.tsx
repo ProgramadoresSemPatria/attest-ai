@@ -1,19 +1,25 @@
 "use client";
 
-import { redirect } from "next/navigation";
+import type { ReactNode } from "react";
 
 import { AppHeader } from "@/components/header/appHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { ROUTES } from "@/constants/routes";
 import { useSession } from "@/hooks/useSession";
+import { homeView } from "@/utils/homeView";
 
-export function HomePageClient() {
+type HomePageClientProps = {
+  landing: ReactNode;
+  hasSessionCookie: boolean;
+};
+
+/** `/`: the dashboard for a logged-in candidate, the landing for everyone else. */
+export function HomePageClient({ landing, hasSessionCookie }: HomePageClientProps) {
   const session = useSession();
   const account = session.data;
 
-  // No session (also right after logout, which clears it): go to login.
-  if (account === null) redirect(ROUTES.LOGIN);
+  // Right after logout too: it sets the session to null.
+  if (homeView(account, hasSessionCookie) === "landing") return landing;
 
   let content;
   if (session.isError) {

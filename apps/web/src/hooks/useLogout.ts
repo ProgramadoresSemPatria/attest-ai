@@ -7,7 +7,7 @@ import { useTRPC } from "@/trpc/client";
 /**
  * Drops everything cached for the account even when the call fails: never show stale data.
  * The session query is kept and set to null, not removed: every component watching it (the page, not
- * only the menu that called this) then sees the logout and sends the person to login.
+ * only the menu that called this) then sees the logout: the dashboard gives way to the landing.
  */
 export function useLogout() {
   const trpc = useTRPC();
