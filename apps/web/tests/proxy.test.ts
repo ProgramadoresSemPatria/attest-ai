@@ -43,9 +43,8 @@ describe("proxy matcher", () => {
     }
   });
 
-  it("still runs on / for page requests, and not on other routes", () => {
-    assert.equal(matches("/"), true);
-    for (const path of ["/login", "/signup", "/verifyEmail", "/api/trpc/x", "/_next/static/a.js", "/verifyx"]) {
+  it("runs on no other route: / decides between the landing and the dashboard itself", () => {
+    for (const path of ["/", "/login", "/signup", "/verifyEmail", "/api/trpc/x", "/_next/static/a.js", "/verifyx"]) {
       assert.equal(matches(path), false, path);
     }
   });
@@ -101,13 +100,8 @@ describe("proxy on /verify/<id>", () => {
 });
 
 describe("proxy on /", () => {
-  it("still redirects to /login without a session", () => {
-    const response = proxy(request("/"));
-    assert.equal(response.status, 307);
-    assert.equal(response.headers.get("location"), `${ORIGIN}/login`);
-  });
-
-  it("still lets a session through", () => {
+  it("never redirects a visitor without a session to /login: the landing is public", () => {
+    assert.equal(passesThrough(proxy(request("/"))), true);
     assert.equal(passesThrough(proxy(request("/", SESSION))), true);
   });
 });
