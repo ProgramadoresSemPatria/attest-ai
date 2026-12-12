@@ -342,7 +342,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Score policy: technical competence from the hidden tests and the part weights, the final score and the pass rule (BR-007). No route or use case calls it yet
 - [ ] Grading tried again when the candidate opens a pending result (BR-018)
 - [ ] Structured AI grading, validated before it becomes a score (BR-007)
-- [ ] Results screen with the 3 scores
+- [x] Results screen with the 3 scores, the feedback's four parts and, when passed, the certificate's QR Code and link; the web serves a sample report until the API serves one
 - [ ] Feedback after the assessment ends, without the answer key, validated before it is shown (BR-015)
 
 ### Step 5: Certificate
