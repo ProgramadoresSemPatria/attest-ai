@@ -84,9 +84,11 @@ export const InterviewSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("not_submitted"), track: TrackSchema }),
 ]);
 
-/** The candidate's answer: only text. The server decides the next question or the end (BR-006). */
+/** The candidate's answer to one question: only text. The server decides the next question or the end (BR-006). */
 export const AnswerQuestionInputSchema = z.object({
   sessionId: z.uuid(),
+  /** The question being answered: a retry of an answer the server already took is refused, never recorded twice. */
+  number: InterviewQuestionSchema.shape.number,
   answer: z.string().max(4_000).regex(/\S/),
 });
 

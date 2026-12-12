@@ -3,6 +3,7 @@
 import { Loader2 } from "lucide-react";
 import { redirect, useRouter } from "next/navigation";
 import { useState } from "react";
+import { toast } from "sonner";
 
 import { InterviewQuestionForm } from "@/components/assessment/interviewQuestionForm";
 import { InterviewSkeleton } from "@/components/assessment/interviewSkeleton";
@@ -114,11 +115,19 @@ export function InterviewPageClient({ sessionId }: InterviewPageClientProps) {
 
   function handleSubmit() {
     answering.mutate(
-      { sessionId, answer },
+      { sessionId, number: question.number, answer },
       {
         onSuccess: (next) => {
           setAnswer("");
           if (next.status === "finished") router.replace(resultsUrl);
+        },
+        onError: (error) => {
+          if (error.data?.httpStatus !== 409) return;
+          // The server already has an answer for this question: show where the interview really is.
+          setAnswer("");
+          answering.reset();
+          toast.info("Essa pergunta já tinha sido respondida. Mostrando a pergunta atual.");
+          void interview.refetch();
         },
       },
     );
