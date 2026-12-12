@@ -16,6 +16,7 @@ from httpx import ASGITransport, AsyncClient, Response
 from src.application.dto.challenge import (
     ChallengePart,
     GeneratedChallenge,
+    PythonPartContent,
     SourceFile,
     TypeScriptPartContent,
 )
@@ -25,6 +26,7 @@ from src.domain.policies.assessment_start import PastAssessment
 from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.track import Track
 from src.infrastructure.database.assessment_repository import SqlAssessmentRepository
+from src.presentation.schemas.challenge import part_response
 from tests.conftest import Outbox
 from tests.support import AUTH, create_verified_account, creds, error_code
 from tests.test_challenge_generation import (
@@ -147,22 +149,52 @@ async def test_br002_the_server_keeps_the_whole_challenge(
     assert PART.expected_solution not in repr(stored)
 
 
-async def test_a_typescript_challenge_is_stored_and_read_back_unchanged(
-    app: FastAPI, client: AsyncClient, repository: SqlAssessmentRepository, clock: Clock
+@pytest.mark.parametrize(
+    ("track", "kind"),
+    [(Track.FULL_STACK_ENGINEER, TypeScriptPartContent), (Track.AI_ENGINEER, PythonPartContent)],
+)
+async def test_a_code_challenge_is_stored_and_read_back_unchanged(
+    app: FastAPI,
+    client: AsyncClient,
+    repository: SqlAssessmentRepository,
+    clock: Clock,
+    track: Track,
+    kind: type[TypeScriptPartContent | PythonPartContent],
 ) -> None:
-    content = TypeScriptPartContent(
-        files=(), visible_tests=(SourceFile("a.test.ts", "a"),), hidden_tests=(SourceFile("b.test.ts", "b"),)
-    )
+    content = kind(files=(), visible_tests=(SourceFile("a", "a"),), hidden_tests=(SourceFile("b", "b"),))
     part = ChallengePart("s", "c", "e", ("q1", "q2"), content)
-    challenge = GeneratedChallenge(track=Track.FULL_STACK_ENGINEER, seed=1, scenario="x\x00y", parts=(part,))
+    challenge = GeneratedChallenge(track=track, seed=1, scenario="x\x00y", parts=(part,))
     owner, assessment = await account_id(client, app), uuid4()
-    assert await repository.reserve(assessment, owner, Track.FULL_STACK_ENGINEER, clock.now)
+    assert await repository.reserve(assessment, owner, track, clock.now)
     assert await repository.show_challenge(assessment, challenge, clock.now)
 
     stored = await repository.get_owned(assessment, owner)
 
     assert stored is not None
     assert stored.challenge == challenge
+
+
+@pytest.mark.parametrize(
+    ("kind", "name"), [(TypeScriptPartContent, "typescript"), (PythonPartContent, "python")]
+)
+async def test_br002_a_code_part_shows_its_files_and_visible_tests_only(
+    kind: type[TypeScriptPartContent | PythonPartContent], name: str
+) -> None:
+    content = kind(
+        files=(SourceFile("model", "fake"),),
+        visible_tests=(SourceFile("visible", "shown"),),
+        hidden_tests=(SourceFile("hidden", "secret"),),
+    )
+
+    shown = part_response(ChallengePart("statement", "starter", "answer", ("q1", "q2"), content))
+
+    assert shown.model_dump() == {
+        "kind": name,
+        "statement": "statement",
+        "starter_code": "starter",
+        "files": [{"path": "model", "content": "fake"}],
+        "visible_tests": [{"path": "visible", "content": "shown"}],
+    }
 
 
 async def test_the_ai_calls_count_toward_the_stored_assessment(app: FastAPI, client: AsyncClient) -> None:

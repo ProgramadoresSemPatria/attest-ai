@@ -9,8 +9,9 @@ from src.domain.exceptions.errors import AppError, ErrorCode
 from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.track import Track
 
-# Tracks whose candidate code can run today. The generator also writes Full Stack challenges, but its code
-# waits for the D-01 sandbox: starting one would lock the account in an assessment nobody can finish.
+# Tracks whose candidate code can run today. The generator also writes Full Stack and AI Engineer challenges,
+# but their code waits for the D-01 sandbox: starting one would lock the account in an assessment nobody can
+# finish.
 AVAILABLE_TRACKS = frozenset({Track.DATA_ENGINEER})
 
 

@@ -51,19 +51,23 @@ One pass of a candidate through one track, from challenge generation to certific
 _Avoid_: session (clashes with a login session), attempt, exam, test.
 
 **Challenge**:
-The scenario generated for an assessment from a seed, split into **Parts**, each with its statement (BR-002). Code: `challenge`, `GeneratedChallenge`, stored in `AssessmentRow.challenge`.
+The scenario written by the AI for an assessment, or filled from **Blueprints** when no AI can, split into **Parts**, each with its statement (BR-002). Code: `challenge`, `GeneratedChallenge`, stored in `AssessmentRow.challenge`.
 _Avoid_: question, exercise, problem.
 
 **Part**:
 One step of a challenge's scenario, solved in order: a statement, the starter code the candidate edits, the visible tables or files and tests, and, kept on the server, the expected solution, the hidden checks and the **Prepared questions** (BR-002). Code: `ChallengePart`, `parts`.
 _Avoid_: step, stage, task, section, exercise.
 
+**Blueprint**:
+The code of one kind of **Part**, written by the team, with gaps the server fills from the **Seed** (names, data), used when no AI can write the challenge (BR-002, ADR 0001). Comes with its expected solution, hidden checks and **Prepared questions**. Code: `Blueprint`, `blueprint_id`.
+_Avoid_: template, question bank, mock.
+
 **Prepared question**:
-A question about one **Part**, written by the AI together with the challenge and kept on the server, that the **Interview** asks after the **Submission** (BR-002, BR-006). Code: `prepared_questions`.
+A question about one **Part**, written with it by the AI or by the team (**Blueprint**) and kept on the server, that the **Interview** asks only when no AI can write one (BR-002, BR-006). Code: `prepared_questions`.
 _Avoid_: question bank, quiz, follow-up.
 
 **Seed**:
-The value that generates the challenge and lets it be reproduced for audit.
+The value that generates the challenge; it draws the **Blueprints** of a filled one and fills their gaps.
 _Avoid_: template.
 
 **Execution**:
@@ -111,7 +115,7 @@ The time the candidate has to work on the challenge, counted by the server from 
 _Avoid_: timer (that is the one on the screen), timeout, session time.
 
 **Independence Score**:
-The candidate's autonomy score, computed by the server (BR-007, formula in D-03). Code: `independence_score`.
+The candidate's autonomy score, computed by the server (BR-007; how it combines its inputs is open, D-03). Code: `independence_score`.
 _Avoid_: autonomy score, cheat score.
 
 **Certificate**:
@@ -148,7 +152,7 @@ _Avoid_: breaker (alone), health check, fuse.
 - An **Account** has at most one Google and one GitHub **Linked provider**; each provider account is linked to one **Account**.
 - An **Assessment** belongs to one **Candidate** and one **Track**, and has one **Challenge**.
 - A **Challenge** has the **Parts** its **Track** sets; each **Part** has its **Prepared questions**.
-- An **Assessment** has many **Executions**, one **Submission**, one **Interview** with 2 to 3 **Questions**, one **Report** and at most one **Certificate**.
+- An **Assessment** has many **Executions**, one **Submission**, one **Interview** with 1 to 3 **Questions** (none when no **Part** was answered), one **Report** and at most one **Certificate**.
 - A **Certificate** is found by its **Certificate hash** on the **Verification page**.
 
 ## Flagged ambiguities
