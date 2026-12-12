@@ -177,7 +177,7 @@ describe("results page, browser to database", { skip: fixture ? false : "ATTEST_
       await page.waitUntil(`location.pathname === "/"`, "home after logging in");
       await page.send("Fetch.continueRequest", { requestId: held });
       // The stale "no session" now lands. Logged in, the page must stay home.
-      await page.waitUntil(`document.body.innerText.includes("Painel")`, "the home page");
+      await page.waitUntil(`document.body.innerText.includes("Iniciar avaliação")`, "the dashboard");
       await sleep(1_000);
       assert.equal(await page.evaluate<string>(`location.pathname`), "/");
     },

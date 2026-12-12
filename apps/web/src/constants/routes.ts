@@ -7,6 +7,8 @@ export const ROUTES = {
   RESET_PASSWORD: "/resetPassword",
   /** Followed by `/<session id>`: the challenge; `/<session id>/interview`: the interview. */
   ASSESSMENT: "/assessment",
+  /** Picks the track and shows the rules before the challenge is generated. */
+  NEW_ASSESSMENT: "/assessment/new",
   /** Followed by `/<session id>`: the candidate's own report, feedback and certificate. */
   RESULTS: "/results",
   /** Followed by `/<certificate id>`: the public verification page. */
