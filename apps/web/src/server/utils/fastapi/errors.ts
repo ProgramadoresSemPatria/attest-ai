@@ -8,22 +8,29 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
+    /** FastAPI's extra string fields next to the code, such as a refused name's `rule`; never parsed here. */
+    readonly details: Readonly<Record<string, string>> = {},
   ) {
     super(message);
     this.name = "ApiError";
   }
 }
 
-/** FastAPI's error shape: `{ "error": { "code", "message" } }`. */
+/** FastAPI's error shape: `{ "error": { "code", "message", ...extra } }`. */
 export const ApiErrorBodySchema = z.object({
-  error: z.object({ code: z.string(), message: z.string() }),
+  error: z.object({ code: z.string(), message: z.string() }).catchall(z.unknown()),
 });
 export type ApiErrorBody = z.infer<typeof ApiErrorBodySchema>;
 
 export function apiErrorFrom(status: number, body: unknown): ApiError {
   const parsed = ApiErrorBodySchema.safeParse(body);
   if (parsed.success) {
-    return new ApiError(status, parsed.data.error.code, parsed.data.error.message);
+    const { code, message, ...extra } = parsed.data.error;
+    // Strings only (a refused name's `rule`, an assessment's `reason`); anything else is dropped.
+    const details = Object.fromEntries(
+      Object.entries(extra).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+    );
+    return new ApiError(status, code, message, details);
   }
   return new ApiError(status, ERROR_CODES.UPSTREAM_ERROR, "Something went wrong, try again shortly.");
 }

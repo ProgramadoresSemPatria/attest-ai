@@ -7,7 +7,7 @@ This file is the shared vocabulary for docs, code, screens and conversations. Ea
 ## Language
 
 **Candidate**:
-The person taking the assessment. Code: `candidate`.
+The person taking the assessment. Code: `candidate`. Their name is kept on the account (`accounts.name`, `CandidateNames`) and copied into each certificate at issue (`candidate_name`).
 _Avoid_: user, student (there is no course).
 
 **Recruiter**:

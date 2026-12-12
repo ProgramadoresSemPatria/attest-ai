@@ -11,6 +11,8 @@ from src.application.ports.challenge import ChallengeGenerator, SubmissionEvalua
 from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
 from src.application.use_cases.auth import AuthUseCases
+from src.application.use_cases.candidate_name import CandidateNames
+from src.application.use_cases.certificate_issue import IssueCertificate
 from src.application.use_cases.certificate_verification import CertificateVerification
 from src.application.use_cases.provider_login import ProviderLoginUseCases
 from src.config import Settings, get_settings
@@ -28,6 +30,7 @@ from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHa
 from src.infrastructure.cryptography.oauth_attempts import JwtOAuthAttemptSealer
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher
 from src.infrastructure.database.account_repository import SqlAccountRepository
+from src.infrastructure.database.candidate_name_store import SqlCandidateNameStore
 from src.infrastructure.database.certificate_repository import SqlCertificateRepository
 from src.infrastructure.database.engine import create_engine, create_session_factory
 from src.infrastructure.email.resend import ResendMailer
@@ -228,12 +231,16 @@ def create_app(
     provider_login: ProviderLoginUseCases | None = None,
     attempts: AttemptCounter | None = None,
     certificate_verification: CertificateVerification | None = None,
+    certificate_issue: IssueCertificate | None = None,
+    candidate_names: CandidateNames | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     closers: list[Closer] = []
     # One engine, so one connection pool, for every use case wired here; created only if one needs it.
     engine: AsyncEngine | None = None
-    if settings.database_url and (auth is None or certificate_verification is None):
+    if settings.database_url and (
+        auth is None or certificate_verification is None or candidate_names is None
+    ):
         engine = create_engine(settings.database_url)
     if auth is None:
         auth, built_provider_login, built_attempts, closers = build_auth(settings, engine)
@@ -243,6 +250,8 @@ def create_app(
             attempts = built_attempts
     if certificate_verification is None:
         certificate_verification = build_certificate_verification(engine)
+    if candidate_names is None and engine is not None:
+        candidate_names = CandidateNames(SqlCandidateNameStore(create_session_factory(engine)))
     if engine is not None:
         closers.append(engine.dispose)
     challenge_generator, submission_evaluator, runner, ai_closers = build_ai(settings)
@@ -272,6 +281,10 @@ def create_app(
     app.state.auth = auth
     app.state.provider_login = provider_login
     app.state.certificate_verification = certificate_verification
+    # Not built from settings: no assessment store or account name exists yet, so the issue route answers 503
+    # unless a caller (a test) injects the use case with its readers.
+    app.state.certificate_issue = certificate_issue
+    app.state.candidate_names = candidate_names  # None without a database: the name routes answer 503
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
     app.state.challenge_generator = challenge_generator
     app.state.submission_evaluator = submission_evaluator
