@@ -91,10 +91,16 @@ def wait_until_up(url: str, process: subprocess.Popen[bytes], log_path: Path, *,
 
 
 @contextmanager
-def running_api(scratch: Path, database_url: str | None) -> Iterator[tuple[str, Path]]:
-    """The real app (`src.main:app`) under uvicorn; yields its URL and its log file (no access log)."""
+def running_api(
+    scratch: Path, database_url: str | None, extra_env: dict[str, str] | None = None
+) -> Iterator[tuple[str, Path]]:
+    """The real app (`src.main:app`) under uvicorn; yields its URL and its log file (no access log).
+
+    `extra_env` adds settings such as `REDIS_URL`, `SECRET_KEY` and `FRONTEND_ORIGINS`, for a test that
+    logs in.
+    """
     port = free_port()
-    env = {"PATH": os.environ["PATH"], "ENVIRONMENT": "test", "COOKIE_SECURE": "false"}
+    env = {"PATH": os.environ["PATH"], "ENVIRONMENT": "test", "COOKIE_SECURE": "false", **(extra_env or {})}
     if database_url is not None:
         env["DATABASE_URL"] = database_url
     log_path = scratch / f"api-{port}.log"
@@ -110,11 +116,15 @@ def running_api(scratch: Path, database_url: str | None) -> Iterator[tuple[str, 
 
 @contextmanager
 def running_web(
-    scratch: Path, api_url: str, extra_env: dict[str, str] | None = None
+    scratch: Path, api_url: str, extra_env: dict[str, str] | None = None, *, port: int | None = None
 ) -> Iterator[tuple[str, Path]]:
-    """`next start` on the existing production build in `apps/web/.next`; yields its URL and its log file."""
+    """`next start` on the existing production build in `apps/web/.next`; yields its URL and its log file.
+
+    `port` lets a caller know the web's origin before it starts (the API's `FRONTEND_ORIGINS`); with
+    `ATTEST_E2E_PAGES=1` in `extra_env`, `next start` serves the end-to-end build in `.next-e2e` instead.
+    """
     assert NODE is not None
-    port = free_port()
+    port = port or free_port()
     url = f"http://127.0.0.1:{port}"
     env = {
         "PATH": os.environ["PATH"],
