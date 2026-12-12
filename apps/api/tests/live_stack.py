@@ -92,12 +92,16 @@ def wait_until_up(url: str, process: subprocess.Popen[bytes], log_path: Path, *,
 
 @contextmanager
 def running_api(
-    scratch: Path, database_url: str | None, extra_env: dict[str, str] | None = None
+    scratch: Path,
+    database_url: str | None,
+    extra_env: dict[str, str] | None = None,
+    *,
+    target: str = "src.main:app",
 ) -> Iterator[tuple[str, Path]]:
     """The real app (`src.main:app`) under uvicorn; yields its URL and its log file (no access log).
 
     `extra_env` adds settings such as `REDIS_URL`, `SECRET_KEY` and `FRONTEND_ORIGINS`, for a test that
-    logs in.
+    logs in. `target` serves another app object, such as `tests.scripted_api:app` (scripted AI).
     """
     port = free_port()
     env = {"PATH": os.environ["PATH"], "ENVIRONMENT": "test", "COOKIE_SECURE": "false", **(extra_env or {})}
@@ -105,7 +109,7 @@ def running_api(
         env["DATABASE_URL"] = database_url
     log_path = scratch / f"api-{port}.log"
     argv = [
-        *(sys.executable, "-m", "uvicorn", "src.main:app", "--app-dir", str(API_DIR)),
+        *(sys.executable, "-m", "uvicorn", target, "--app-dir", str(API_DIR)),
         *("--host", "127.0.0.1", "--port", str(port), "--no-access-log"),
     ]
     with _process(argv, cwd=scratch, env=env, log_path=log_path) as process:

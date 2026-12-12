@@ -1,6 +1,6 @@
 // The BFF side of the results page, run through the real tRPC router with `fetch` replaced by a scripted
-// FastAPI. Every answer is a synthetic fixture shaped like the assessment lifecycle contract of branch
-// `feat/ai-integration` (dd5a284), provisional until it is merged; no FastAPI, Redis or browser is involved.
+// FastAPI. Every answer is a synthetic fixture shaped like the assessment contract (`docs/assessment-api.md`);
+// no FastAPI, Redis or browser is involved (`assessmentResultsApi.integration.test.ts` runs the real one).
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 

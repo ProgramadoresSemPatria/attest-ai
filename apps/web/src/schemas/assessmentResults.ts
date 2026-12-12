@@ -6,8 +6,7 @@ import { ScoreSchema } from "@/schemas/certificateVerification";
 // The candidate's own results: FastAPI `GET /api/v1/assessment/{id}`, `POST /assessment/report` and
 // `POST /assessment/feedback` (BR-006, BR-007, BR-015). Owner-only and private: nothing here is public (BR-009).
 //
-// PROVISIONAL: shaped on the assessment lifecycle contract of branch `feat/ai-integration` (dd5a284), not on
-// main yet. When it lands, check these against its `presentation/schemas/assessment.py`.
+// The contract is `docs/assessment-api.md`; FastAPI's side is `apps/api/src/presentation/schemas/assessment.py`.
 
 /** FastAPI's `AssessmentStatus`: the four values it stores. Whether one passed is FastAPI's (D-03), never ours. */
 export const ResultsStatusSchema = z.enum(["in_progress", "passed", "not_passed", "abandoned"]);
