@@ -29,7 +29,6 @@ QUESTION_RESPONSE_SCHEMA: Final = {
     "properties": {
         "question": {
             "type": "OBJECT",
-            "nullable": True,
             "properties": {
                 "text": _STRING,
                 "line_start": {"type": "INTEGER"},
@@ -44,8 +43,8 @@ QUESTION_RESPONSE_SCHEMA: Final = {
 
 GRADING_RESPONSE_SCHEMA: Final = {
     "type": "OBJECT",
-    "properties": {"technical": _JUDGEMENT, "reasoning": _JUDGEMENT, "independence": _JUDGEMENT},
-    "required": ["technical", "reasoning", "independence"],
+    "properties": {"reasoning": _JUDGEMENT, "independence": _JUDGEMENT},
+    "required": ["reasoning", "independence"],
 }
 
 FEEDBACK_RESPONSE_SCHEMA: Final = {

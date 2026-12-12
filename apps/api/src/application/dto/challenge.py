@@ -4,8 +4,8 @@ A generated challenge holds its answer key: every expected solution, hidden data
 question stays on the server and never reaches a response, a log or the HTML (BR-002).
 """
 
-from dataclasses import dataclass, field
-from enum import StrEnum
+from dataclasses import dataclass
+from typing import Literal
 
 from src.domain.value_objects.track import Track
 
@@ -40,10 +40,14 @@ class HiddenDataset:
 
 @dataclass(frozen=True, slots=True)
 class SqlPartContent:
-    """The candidate sees `visible_tables`; `hidden_datasets` never leave the server (BR-002)."""
+    """The candidate sees `visible_tables`; `hidden_datasets` never leave the server (BR-002).
+
+    `row_order_matters`: the statement asks for an order, so the same rows in another one fail (BR-004).
+    """
 
     visible_tables: tuple[TableData, ...]
     hidden_datasets: tuple[HiddenDataset, ...]
+    row_order_matters: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,11 +69,21 @@ class TypeScriptPartContent:
 
 
 @dataclass(frozen=True, slots=True)
+class PythonPartContent:
+    """As `TypeScriptPartContent`, in Python with pytest files. `kind` tells the two apart when stored."""
+
+    files: tuple[SourceFile, ...]
+    visible_tests: tuple[SourceFile, ...]
+    hidden_tests: tuple[SourceFile, ...]
+    kind: Literal["python"] = "python"
+
+
+@dataclass(frozen=True, slots=True)
 class ChallengePart:
     """One part of the scenario, with its checks and the questions the interview asks about it.
 
-    `starter_code` (an SQL query or a TS module) is what the candidate starts editing and fails the hidden
-    checks; `expected_solution` passes them. `expected_solution` and `prepared_questions` (asked in the
+    `starter_code` (an SQL query, a TS or a Python module) is what the candidate starts editing and fails the
+    hidden checks; `expected_solution` passes them. `expected_solution` and `prepared_questions` (asked in the
     interview after the test) never leave the server (BR-002).
     """
 
@@ -77,7 +91,7 @@ class ChallengePart:
     starter_code: str
     expected_solution: str
     prepared_questions: tuple[str, ...]
-    content: SqlPartContent | TypeScriptPartContent
+    content: SqlPartContent | TypeScriptPartContent | PythonPartContent
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,54 +102,3 @@ class GeneratedChallenge:
     seed: int
     scenario: str
     parts: tuple[ChallengePart, ...]
-
-
-type Cell = str | int | float | bool | None
-
-# One dataset an execution loads: the tables, each created with its columns and filled with its rows.
-type Dataset = tuple[TableData, ...]
-
-
-class ExecutionFailure(StrEnum):
-    """Why a query gave no rows. Only a SQL error carries DuckDB's message, for the candidate to fix it."""
-
-    SQL_ERROR = "sql_error"
-    FORBIDDEN = "forbidden"  # a file, the network, an extension or the locked configuration (BR-003)
-    RESOURCE_LIMIT = "resource_limit"
-    TIME_LIMIT = "time_limit"
-    # The dataset itself did not load (a cell that does not cast to its column type): no query ran on it.
-    INVALID_DATASET = "invalid_dataset"
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class QueryRows:
-    columns: tuple[str, ...]
-    rows: tuple[tuple[Cell, ...], ...]
-    # More rows than the executor returns: the result is incomplete, so it never matches.
-    truncated: bool
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class QueryFailed:
-    kind: ExecutionFailure
-    message: str | None = None
-
-
-type QueryOutcome = QueryRows | QueryFailed
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class CaseRun:
-    """One dataset: the expected solution's outcome and the candidate's, each on a fresh copy of it."""
-
-    expected: QueryOutcome = field(repr=False)
-    candidate: QueryOutcome
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class SqlRun:
-    """One execution: a case per dataset, the visible one first; empty when the whole run was stopped."""
-
-    cases: tuple[CaseRun, ...]
-    # Set when the child was killed or failed as a whole: then no case counts as passed (ADR 0002).
-    stopped: ExecutionFailure | None = None

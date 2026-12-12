@@ -9,7 +9,7 @@ import { getErrorMessage } from "@/utils/errorMessage";
 
 /**
  * Where one step of the results (the report, then the feedback) stands, from what FastAPI stored and the
- * request that asks it to produce the step. Never decides a pass or eligibility: that is FastAPI's (D-03).
+ * request that asks it to produce the step. Never decides a pass or eligibility: that is FastAPI's (BR-007, BR-008).
  *
  * - `ready`: FastAPI's stored value. `working`: the request is running.
  * - `pending`: no AI provider answered (503) or the call timed out (504): the assessment stays pending and
@@ -28,14 +28,17 @@ export type StepState<T> =
 
 export type StepRequest<O> = { data: O | undefined; error: unknown; isFetching: boolean };
 
-/** Whether FastAPI should be asked to produce the report now: interview over, still in progress, no report. */
+/** Whether FastAPI should be asked to grade now: the interview ended and the grade is pending (BR-018). */
 export function needsReport(results: AssessmentResults): boolean {
-  return results.status === "in_progress" && results.interviewFinished && results.report === null;
+  return results.status === "pending" && results.report === null;
 }
 
-/** Whether to ask for the feedback: still in progress, a report stored (or just produced), no feedback. */
+/**
+ * Whether to ask for the feedback: a grade stored (or just produced), no feedback yet. Feedback still works
+ * after the assessment ended, since the grade, not the feedback, ends it (BR-007, BR-015).
+ */
 export function needsFeedback(results: AssessmentResults, report: ReportScores | null): boolean {
-  return results.status === "in_progress" && report !== null && results.feedback === null;
+  return results.status !== "abandoned" && report !== null && results.feedback === null;
 }
 
 export function reportState(

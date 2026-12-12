@@ -10,10 +10,11 @@ export const RESULTS_COPY = {
   backToAssessment: "Voltar para a avaliação",
   abandoned: "Avaliação abandonada. Ela conta como não aprovada e não gera certificado.",
   verdict: { passed: "Aprovado", not_passed: "Não aprovado" },
-  // D-03 (minimum score) is open: until FastAPI stores a pass or not, the page says so and nothing more.
+  // A pending assessment has no verdict yet (BR-018): the page says so and nothing more.
   verdictOpen: "O resultado final, aprovado ou não, ainda não foi definido.",
   scores: "Pontuações",
   scoresRange: "(de 0 a 100)",
+  finalScore: "Nota final",
   reportWorking: "Estamos avaliando sua solução e suas respostas.",
   reportPending: "Seu relatório ainda não está pronto. Nenhum certificado foi emitido. Volte em alguns minutos.",
   feedback: "Feedback",

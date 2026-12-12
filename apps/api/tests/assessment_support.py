@@ -1,37 +1,43 @@
-"""Wire a real assessment lifecycle into the test app: SQLite store, fakeredis counts, the real executor.
+"""Wire the assessment use cases into the test app with a scripted AI: SQLite, fakeredis, the real DuckDB.
 
-The AI is scripted (`ScriptedTextModel`): each model answers its replies in order, so a test states exactly
-what the providers say. No live provider is called.
+Each AI step is a `Recording` of scripted models: they answer their replies in order, so a test states exactly
+what the providers say; `Down` stands for a provider that never answers. No live provider is called.
 """
 
-from datetime import timedelta
+import json
+from collections.abc import Callable
+from datetime import datetime, timedelta
 
-import pytest
-from fakeredis import FakeAsyncRedis, FakeServer
 from fastapi import FastAPI
-from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from src.application.ports.ai import ModelsFor, TextModel
-from src.application.ports.challenge import ChallengeGenerator, SqlExecutor
-from src.application.services import ai_output
+from src.application.ports.ai import AiUnavailable, TextModel
 from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
-from src.application.use_cases.assessment_lifecycle import AssessmentLifecycle
-from src.domain.value_objects.track import Track
-from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
-from src.infrastructure.database.assessment_repository import SqlAssessmentStore
+from src.application.use_cases.assessments import AssessmentUseCases
+from src.application.use_cases.candidate_name import CandidateNames
+from src.infrastructure.database.assessment_repository import SqlAssessmentRepository
+from src.infrastructure.database.candidate_name_store import SqlCandidateNameStore
 from src.infrastructure.database.engine import create_session_factory
-from src.infrastructure.execution.sql_executor import SubprocessSqlExecutor
-from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
-from tests.conftest import Outbox
+from src.main import build_certificate_issue
 from tests.evaluation_fakes import ScriptedTextModel
-from tests.support import AUTH, create_verified_account, creds
 
 ASSESSMENTS = "/api/v1/assessment"
 GENERATE = "/api/v1/challenge/generate"
+EXECUTE = "/api/v1/challenge/execute"
 SUBMIT = "/api/v1/challenge/submit"
 RESPOND = "/api/v1/interview/respond"
 QUESTION = "/api/v1/interview/question"
+
+
+class Down:
+    """A provider that is down: every call is an availability failure."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def complete(self, system: str, user: str) -> str:
+        self.calls += 1
+        raise AiUnavailable("down")
 
 
 class Recording:
@@ -50,42 +56,50 @@ def scripted(*replies: str | Exception) -> Recording:
     return Recording(ScriptedTextModel(*replies))
 
 
-def install_lifecycle(
+def question_reply(text: str, line: int, snippet: str) -> str:
+    return json.dumps({"question": {"text": text, "line_start": line, "line_end": line, "snippet": snippet}})
+
+
+def grading_reply(reasoning: int, independence: int, evidence: str) -> str:
+    return json.dumps(
+        {
+            "reasoning": {"score": reasoning, "evidence": [evidence]},
+            "independence": {"score": independence, "evidence": [evidence]},
+        }
+    )
+
+
+def feedback_reply(evidence: str) -> str:
+    point = {"text": "The count covers every row of the day.", "evidence": evidence}
+    return json.dumps(
+        {
+            "strengths": [point],
+            "mistakes": [{**point, "text": "The empty day was not considered."}],
+            "improvements": [{**point, "text": "Think about the days with no orders."}],
+            "recommendations": ["Aggregate functions over empty groups"],
+        }
+    )
+
+
+def install_assessments(
     app: FastAPI,
     engine: AsyncEngine,
-    redis_server: FakeServer,
+    clock: Callable[[], datetime],
     *,
-    challenge: ModelsFor | None = None,
-    questions: ModelsFor | None = None,
-    grading: ModelsFor | None = None,
-    feedback: ModelsFor | None = None,
-    generator: ChallengeGenerator | None = None,
-    executor: SqlExecutor | None = None,
-    retry_wait: timedelta = timedelta(0),
-) -> AssessmentLifecycle:
-    nothing = scripted()
-    lifecycle = AssessmentLifecycle(
-        store=SqlAssessmentStore(create_session_factory(engine)),
-        generator=generator
-        or GeminiChallengeService(
-            {Track.DATA_ENGINEER: challenge or nothing, Track.FULL_STACK_ENGINEER: challenge or nothing}
-        ),
-        executor=executor or SubprocessSqlExecutor(max_concurrent=4),
-        evaluation=AssessmentEvaluation(
-            questions=questions or nothing, grading=grading or nothing, feedback=feedback or nothing
-        ),
-        executions=RedisAttemptCounter(FakeAsyncRedis(server=redis_server, decode_responses=True)),
-        retry_wait=retry_wait,
+    questions: Recording,
+    grading: Recording,
+    feedback: Recording,
+) -> AssessmentUseCases:
+    """The use cases on the app's database with the scripted AI, the certificate issue and the name routes."""
+    sessions = create_session_factory(engine)
+    assessments = AssessmentUseCases(
+        SqlAssessmentRepository(sessions),
+        wait=timedelta(days=30),
+        challenge_minutes=60,
+        evaluation=AssessmentEvaluation(questions=questions, grading=grading, feedback=feedback),
+        clock=clock,
     )
-    app.state.assessment_lifecycle = lifecycle
-    return lifecycle
-
-
-def no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The platform's retry waits (1 s, 2 s) at zero, so a provider that fails costs no wall-clock time."""
-    monkeypatch.setattr(ai_output, "RETRY_DELAYS", (0.0, 0.0))
-
-
-async def login(client: AsyncClient, outbox: Outbox, email: str = "candidate@example.com") -> None:
-    await create_verified_account(client, outbox, email)
-    assert (await client.post(f"{AUTH}/login", json=creds(email))).status_code == 200
+    app.state.assessments = assessments
+    app.state.certificate_issue = build_certificate_issue(engine)
+    app.state.candidate_names = CandidateNames(SqlCandidateNameStore(sessions))
+    return assessments

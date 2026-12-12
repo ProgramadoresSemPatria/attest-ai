@@ -1,11 +1,12 @@
-"""Create accounts
+"""accounts: the baseline, for the account model on main (ADR 0006, ADR 0007).
 
-Revision ID: 0001_accounts
+E-mail and password accounts, and Google or GitHub accounts without a password: `password_hash` is nullable,
+and the CHECK keeps at least one way to sign in. One account per e-mail, per Google subject and per GitHub id.
+Only the table that the code on main reads and writes (ADR 0010): `certificates` comes with certificate issue,
+the assessment tables with the assessment lifecycle.
+
+Revision ID: 0001
 Revises:
-
-The accounts of every sign-in method (BR-011, BR-016): e-mail and password, Google or GitHub, and the
-candidate's name copied into a certificate at issue (ADR 0004). First of the sequence: accounts, then
-assessments and their interview turns, then certificates, each table after the one its foreign key names.
 """
 
 from collections.abc import Sequence
@@ -13,7 +14,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0001_accounts"
+revision: str = "0001"
 down_revision: str | None = None
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -24,7 +25,6 @@ def upgrade() -> None:
         "accounts",
         sa.Column("id", sa.Uuid(), nullable=False),
         sa.Column("email", sa.String(length=320), nullable=False),
-        sa.Column("name", sa.String(length=120), nullable=True),
         sa.Column("password_hash", sa.String(length=100), nullable=True),
         sa.Column("email_verified_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),

@@ -1,23 +1,42 @@
-"""The whole submission as one text, and the challenge as the AI reads it (BR-006, BR-007).
+"""The answered code as one text, and the challenge as the AI reads it (BR-006, BR-007).
 
-The interview and grading read one document: each part's code after a header line naming the part, in the
-challenge's order. A question's citation is checked against that document, and stored as it; `locate` turns
-it back into a part and lines inside that part's own code, which is what the candidate's editor shows.
+The interview and grading read one document: each answered part's code after a header line naming the part,
+in the challenge's order. Unanswered parts are left out: no question is about them (BR-006). A question's
+citation is checked against that document, and stored as it; `locate` turns it back into a part and lines
+inside that part's own code, which is what the candidate's editor shows.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from src.application.dto.challenge import GeneratedChallenge, SqlPartContent, TableData
+from src.application.dto.challenge import (
+    GeneratedChallenge,
+    PythonPartContent,
+    SqlPartContent,
+    TableData,
+    TypeScriptPartContent,
+)
 from src.domain.value_objects.code_citation import CodeCitation
 
 
-def _header(position: int) -> str:
-    return f"-- Part {position}"
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AnsweredCode:
+    part: int  # 1-based
+    code: str
 
 
-def submitted_document(codes: tuple[str, ...]) -> str:
-    """Each part's code under its header; a part's code keeps its own lines exactly."""
-    return "\n".join(f"{_header(position)}\n{code}" for position, code in enumerate(codes, start=1))
+def answered_codes(codes: Sequence[str], answered: Sequence[int]) -> tuple[AnsweredCode, ...]:
+    return tuple(AnsweredCode(part=number, code=codes[number - 1]) for number in answered)
+
+
+def _header(part: int) -> str:
+    # A line in no language's syntax, so it reads as a label, not as code.
+    return f"=== Part {part} ==="
+
+
+def submitted_document(parts: Sequence[AnsweredCode]) -> str:
+    """Each answered part's code under its header; a part's code keeps its own lines exactly."""
+    return "\n".join(f"{_header(part.part)}\n{part.code}" for part in parts)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -29,15 +48,15 @@ class PartCitation:
     line_end: int
 
 
-def locate(citation: CodeCitation, codes: tuple[str, ...]) -> PartCitation | None:
+def locate(citation: CodeCitation, parts: Sequence[AnsweredCode]) -> PartCitation | None:
     """The part and its lines a document citation points at; None when it covers a header or two parts."""
     first = 1
-    for position, code in enumerate(codes, start=1):
-        lines = len(code.split("\n"))
+    for part in parts:
+        lines = len(part.code.split("\n"))
         start, end = first + 1, first + lines  # the header is on line `first`
         if start <= citation.line_start and citation.line_end <= end:
             return PartCitation(
-                part=position,
+                part=part.part,
                 line_start=citation.line_start - first,
                 line_end=citation.line_end - first,
             )
@@ -52,12 +71,20 @@ def _table_text(table: TableData) -> str:
 
 
 def challenge_text(challenge: GeneratedChallenge) -> str:
-    """What the candidate saw: the scenario, then each part's statement and visible tables. No answer key."""
+    """What the candidate saw: the scenario, then each part's statement and its visible tables or files.
+
+    No answer key: no expected solution, hidden dataset, hidden test or prepared question.
+    """
     sections = [challenge.scenario]
     for position, part in enumerate(challenge.parts, start=1):
         sections.append(f"Part {position}: {part.statement}")
-        if isinstance(part.content, SqlPartContent):
-            sections.extend(_table_text(table) for table in part.content.visible_tables)
+        content = part.content
+        if isinstance(content, SqlPartContent):
+            sections.extend(_table_text(table) for table in content.visible_tables)
+        elif isinstance(content, PythonPartContent | TypeScriptPartContent):
+            sections.extend(
+                f"File {source.path}\n{source.content}" for source in (*content.files, *content.visible_tests)
+            )
     return "\n\n".join(sections)
 
 

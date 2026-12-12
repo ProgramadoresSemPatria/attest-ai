@@ -12,125 +12,136 @@ fix this page in the same change.
   refresh-and-retry it already does for the name and issue procedures. Every route needs login (401
   `UNAUTHENTICATED`). Every POST passes the origin check (403 `FORBIDDEN_ORIGIN`).
 - Every answer, errors included, is sent `Cache-Control: no-store`. Never cache one, in Redis or anywhere else.
-- JSON fields are camelCase. Request bodies reject unknown fields with 422 `VALIDATION_ERROR`. The exception
-  is `POST /challenge/submit`, which ignores them (BR-004).
+- JSON fields on the challenge, interview and assessment routes are snake_case. The certificate and account
+  routes stay camelCase. Request bodies reject unknown fields with 422 `VALIDATION_ERROR`, except
+  `POST /challenge/submit`, which ignores them (BR-004: a result the browser claims is never read).
 - Every error uses the shared body: `{"error": {"code", "message", ...}}`. Some refusals add a field, listed
-  below. Each code has its pt-BR message in `apps/web/src/constants/errorCodes.ts`.
+  below in snake_case. Each code has its pt-BR message in `apps/web/src/constants/errorCodes.ts`.
 - Ownership: an assessment that belongs to another account, or that does not exist, answers the same 404
   `NOT_FOUND`. The BFF must not tell the two apart.
-- Each route that calls the AI does its AI work inside an 8 s deadline (`route_ai_operation`). The BFF's
-  timeout toward FastAPI is 10 s. When no provider gives a valid answer in time, the route answers 503
-  `SERVICE_UNAVAILABLE`. What was already done stays stored, and **the same request resumes it**. Treat
-  503 as "retry the same call", never as a refusal.
+- Timeouts toward FastAPI: 150 s for `POST /challenge/generate`, 60 s for `POST /challenge/submit`, 10 s for
+  every other call (`LONG_REQUEST_TIMEOUTS_MS` in `apps/web/src/server/utils/fastapi/config.ts`, mirrored in
+  `apps/api/src/presentation/api/ai_deadline.py`). Each AI step that answers a route runs inside an 8 s
+  deadline (`route_ai_operation`); the tests of a submission run outside it.
+- 503 `SERVICE_UNAVAILABLE` means "retry the same call", never a refusal. What was already done stays stored,
+  and the same request resumes it.
 - A 409 `ASSESSMENT_STEP_CONFLICT` with `reason: "step_running"` means another request for the same
   assessment holds the step lease: it is running the solution or waiting on the AI. Retry the same call after
-  a short wait (1 to 2 s). The retry returns what that request stored. The lease expires on its own after 30
-  s.
+  1 to 2 s; the retry returns what that request stored. The lease expires on its own after 90 s.
+
+## Statuses
+
+`status` is one of eight values, stored by FastAPI. The web never derives a pass from scores.
+
+| Status | Meaning | Next |
+|---|---|---|
+| `generating` | The challenge is being written; never listed. | `in_progress`, or discarded after 5 min |
+| `in_progress` | The candidate solves the challenge until `deadline` (plus a 30 s grace for the submission). | `submitted`, `not_passed` (no part answered, or the time ran out), `abandoned` |
+| `submitted` | Stored submission, no question asked yet. | `interviewing` |
+| `interviewing` | A question is open. | `pending` |
+| `pending` | The interview ended; the grade waits for an AI. Each read of the assessment, or a report request, tries again (BR-018). | `passed`, `not_passed`, `abandoned` |
+| `passed`, `not_passed` | The grade is stored with `ended_at`. Feedback can still be written. | final |
+| `abandoned` | The candidate left; counts as not passed. | final |
+
+A finished assessment (`passed`, `not_passed`, `abandoned`) starts the 30-day wait on its track
+(`ASSESSMENT_WAIT_DAYS`, BR-014).
 
 ## Shapes
 
 ```text
 AssessmentOut {
-  assessmentId: uuid, track: "data_engineer" | "ai_engineer" | "full_stack_engineer",
-  status: "in_progress" | "passed" | "not_passed" | "abandoned",
-  createdAt: datetime, endedAt: datetime | null,
-  challenge: ChallengeOut,
+  id, track: "data_engineer" | "ai_engineer" | "full_stack_engineer", status (above),
+  started_at, deadline | null, ended_at | null,
+  scenario | null,
+  parts: Part[],                 // in order; never the expected solution, hidden data or prepared questions
   submission: SubmissionOut | null,
-  turns: TurnOut[],                 // in order, the open question last with answer null
-  interviewFinished: boolean,
+  turns: TurnOut[],
+  questions_total: int,          // 0 (no part answered), 2 (one part answered) or 3
+  interview_finished: bool,
   report: ReportOut | null,
   feedback: FeedbackOut | null
 }
-ChallengeOut { seed: int, scenario: string, parts: PartOut[] }   // Data Engineer: 2 parts
-PartOut = SqlPartOut | TypeScriptPartOut                         // discriminated by "kind"
-SqlPartOut { kind: "sql", statement: string, starterCode: string, tables: TableOut[] }
-TableOut { name: string, columns: { name: string, sqlType: string }[], rows: (string | null)[][] }
-  // cells are text in the column type's literal form (DATE "2026-01-31"); null is SQL NULL
-TypeScriptPartOut { kind: "typescript", statement, starterCode, files: File[], visibleTests: File[] }
-  // never served yet: Full Stack is off until the D-01 sandbox
-SubmissionOut {
-  testsPassed: int, testsTotal: int,  // every part together; a count, not a score
-  executions: int,                    // executions this assessment spent (BR-010: at most 30)
-  parts: { part: int, testsPassed: int, testsTotal: int,
-           stopped: Failure | null,   // the whole run was stopped: no test passed
-           result: QueryResultOut | null }[],
-  submittedAt: datetime
+Part =
+  | {kind: "sql", statement, starter_code, tables: [{name, columns: [{name, sql_type}], rows: (string|null)[][]}]}
+  | {kind: "typescript" | "python", statement, starter_code,
+     files: [{path, content}], visible_tests: [{path, content}]}
+SubmissionOut { parts: [{part, code, answered, visible_pass, visible_error | null, hidden_passed, hidden_total}],
+                executions, submitted_at }
+TurnOut { turn, part, question, source: "ai" | "prepared",
+          citation: {line_start, line_end, snippet} | null,   // null for a prepared question; lines are the part's own
+          answer | null }
+ReportOut { technical_score, reasoning_score, independence_score, final_score, passed }   // integers 0 to 100
+FeedbackOut { strengths: [{text, evidence}], mistakes: [{text, evidence}], improvements: [{text, evidence}],
+              recommendations: string[] }
+InterviewStepOut { assessment: AssessmentOut, question: TurnOut | null, interview_finished }
+AccountAssessmentsOut {
+  current: SummaryOut | null,    // the one not finished, if any
+  history: SummaryOut[],         // newest first
+  tracks: [{track, availability: "open" | "unavailable" | "in_progress" | "waiting",
+            opens_at | null, assessment_id | null}]
 }
-QueryResultOut {                      // the candidate's own query on the part's visible tables
-  outcome: "rows" | "failed",
-  columns: string[], rows: (string | number | boolean | null)[][],  // at most 50 rows shown
-  truncated: boolean,
-  failure: Failure | null,
-  message: string | null              // only for "sql_error": DuckDB's message about the candidate's query
-}
-Failure = "sql_error" | "forbidden" | "resource_limit" | "time_limit" | "invalid_dataset"
-TurnOut { turn: 1 | 2 | 3, question: string, citation: CitationOut, answer: string | null }
-CitationOut {
-  part: int | null,                   // the part the cited lines are in; null if they span two parts
-  lineStart: int | null, lineEnd: int | null,  // 1-based, inclusive, inside that part's own query
-  documentLineStart: int, documentLineEnd: int, // the same lines in the whole submission
-  snippet: string                     // text that appears on those lines
-}
-ReportOut { technicalScore: int, reasoningScore: int, independenceScore: int }  // 0 to 100 each
-FeedbackOut {
-  strengths: { text, evidence }[], mistakes: { text, evidence }[],
-  improvements: { text, evidence }[], recommendations: string[]
-}
-InterviewStepOut { assessment: AssessmentOut, question: TurnOut | null, interviewFinished: boolean }
+SummaryOut { id, track, status, started_at, deadline | null, ended_at | null, has_report }
+ExecuteOut { visible_pass, error | null, rows: (string|number|boolean|null)[][] | null, truncated }
 ```
 
-To highlight a citation, use `part` with `lineStart` and `lineEnd` in that part's editor. The AI reads the
-whole submission as one text: each part's query comes after a line `-- Part N`, in order. The `document*`
-fields count lines in that text.
-
-No response carries the expected solutions, the hidden datasets, the prepared questions or a hidden test's
-rows (BR-002). There is no pass mark, final score or weight anywhere (D-03).
+`has_report` says the grade is stored. A certificate is not part of these shapes: list the account's own
+certificates with `GET /api/v1/account/certificates` (built with certificate issue, not yet on this branch).
 
 ## Routes
 
-| Route | Body | Success | Refusals specific to it |
+| Route | Body | Success | Refusals |
 |---|---|---|---|
-| `POST /api/v1/challenge/generate` | `{track}` | 201 `AssessmentOut` | 422 `CHALLENGE_TRACK_UNAVAILABLE` (any track but `data_engineer`); 409 `ASSESSMENT_IN_PROGRESS` + `assessmentId`; 409 `TRACK_WAITING_PERIOD` + `opensAt`; 429 `TOO_MANY_ATTEMPTS` (20 per IP per hour); 503 (also when the generated challenge failed its answer-key check: nothing is stored, so start again) |
-| `GET /api/v1/assessment/{assessmentId}` | none | 200 `AssessmentOut` | 404 |
-| `POST /api/v1/challenge/submit` | `{assessmentId, solutions: string[], telemetry?}` | 200 `InterviewStepOut` (first question) | 422 `VALIDATION_ERROR` (not one solution per part, a blank one, or over 20 000 characters); 409 `already_submitted` (different solutions after one was stored); 409 `step_running`; 409 `finished`; 429 `TOO_MANY_ATTEMPTS` (30 executions); 503 (no question yet, or every execution slot taken: same call again) |
-| `POST /api/v1/interview/respond` | `{assessmentId, turn, answer}` | 200 `InterviewStepOut` | 409 `INTERVIEW_OVER`; 409 `not_the_open_turn` (a different answer to a closed turn, or the wrong turn); 409 `not_submitted`; 409 `step_running`; 503 (answer stored, next question missing: `POST /interview/question` or the same answer again) |
-| `POST /api/v1/interview/question` | `{assessmentId}` | 200 `InterviewStepOut` | 409 `not_submitted`; 409 `step_running`; 503 |
-| `POST /api/v1/assessment/report` | `{assessmentId}` | 200 `ReportOut` | 409 `interview_not_finished`; 409 `step_running`; 503 |
-| `POST /api/v1/assessment/feedback` | `{assessmentId}` | 200 `FeedbackOut` | 409 `report_missing`; 409 `step_running`; 503 (the report stays stored and is never graded again) |
-| `POST /api/v1/assessment/abandon` | `{assessmentId}` | 200 `AssessmentOut` (`status: "abandoned"`) | 409 `finished` (already passed or not passed) |
+| `POST /api/v1/challenge/generate` | `{track}` | 201 `AssessmentOut` | 422 `CHALLENGE_TRACK_UNAVAILABLE`; 409 `ASSESSMENT_IN_PROGRESS` + `assessment_id`; 409 `ASSESSMENT_WAITING_PERIOD` + `opens_at`; 429 `TOO_MANY_ATTEMPTS` (20 per IP per hour); 503 (nothing kept: start again) |
+| `GET /api/v1/assessment` | none | 200 `AccountAssessmentsOut` | |
+| `GET /api/v1/assessment/{id}` | none | 200 `AssessmentOut` (a pending one is graded first when an AI answers) | 404 |
+| `POST /api/v1/challenge/execute` | `{assessment_id, part (1 to 3), code (up to 300 000 chars)}` | 200 `ExecuteOut` (visible data only, at most 100 rows) | 409 `ASSESSMENT_FINISHED`; 422; 429 `TOO_MANY_ATTEMPTS` (30 runs per assessment); 503 |
+| `POST /api/v1/challenge/submit` | `{assessment_id, parts: string[] (one per part, blank allowed, up to 300 000 chars each), telemetry?}` | 200 `InterviewStepOut` (first question, or `interview_finished` with status `not_passed` when no part was answered) | 409 `ASSESSMENT_FINISHED` (past the deadline and its grace, or ended); 422 `VALIDATION_ERROR` (not one code per part); 409 `already_submitted` (different codes after one was stored); 409 `step_running`; 503 (executor busy or a broken part: nothing stored, submit again) |
+| `POST /api/v1/interview/respond` | `{assessment_id, turn, answer (1 to 4000 chars)}` | 200 `InterviewStepOut` | 409 `INTERVIEW_OVER`; 409 `not_the_open_turn`; 409 `not_submitted`; 409 `ASSESSMENT_FINISHED`; 409 `step_running` |
+| `POST /api/v1/interview/question` | `{assessment_id}` | 200 `InterviewStepOut` | 409 `not_submitted`; 409 `step_running` |
+| `POST /api/v1/assessment/{id}/report` | none | 200 `ReportOut` | 409 `interview_not_finished`; 409 `report_missing` (no grade will come: abandoned, or nothing answered); 409 `step_running`; 503 (still pending) |
+| `POST /api/v1/assessment/{id}/feedback` | none | 200 `FeedbackOut` | 409 `report_missing`; 409 `finished`; 409 `step_running`; 503 |
+| `POST /api/v1/assessment/{id}/abandon` | none | 200 `AssessmentOut` (`status: "abandoned"`) | 409 `ASSESSMENT_FINISHED` |
 | `POST /api/v1/certificate/generate` | `{assessmentId}` | 201 issued, 200 the same certificate again | 404; 409 `CERTIFICATE_NOT_ELIGIBLE` + `reason` (`not_finished`, `not_passed`, `interview_not_finished`, `report_missing`); 409 `CANDIDATE_NAME_REQUIRED`; 409 `CANDIDATE_NAME_NOT_CERTIFIABLE` + `rule` |
 
-The 409s shown only by their reason are all `ASSESSMENT_STEP_CONFLICT`. Every POST and GET above can also
-answer 401, 403, 404 and 503 as described under "Rules for every route below".
+The 409s shown only by their reason are all `ASSESSMENT_STEP_CONFLICT`. Every route above can also answer
+401, 403, 404 and 503 as described under "Rules for every route below".
 
-`telemetry` is `{pasteCount, pastedSnippets (at most 20, each up to 2000 characters), tabSwitches,
-timeSpentSeconds}`. Malformed telemetry is dropped and the submission goes on (BR-005). Send what the browser
+`telemetry` is `{paste_count, pasted_snippets (at most 20, each up to 2000 characters), tab_switches,
+time_spent_seconds}`. Malformed telemetry is dropped and the submission goes on (BR-005). Send what the browser
 recorded and never block a submission on it.
 
 Calling the same step again is always safe. The same `generate` while one assessment is in progress answers
-409 with its id; open that one. The same `submit` with the same solutions returns the stored result without
+409 with its id; open that one. The same `submit` with the same codes returns the stored result without
 running them again. The same `respond` with the same answer resumes. The same `report` or `feedback` returns
 what is stored.
 
+## Submission and interview rules
+
+- A part left blank, or equal to its starter code, is unanswered: none of its hidden tests passes and no
+  question is asked about it.
+- One answered part gives 2 questions, two or three give 3. The AI never ends the interview early.
+- With no AI answering, the interview asks the parts' prepared questions, one per answered part before a
+  second for any; such a turn has `source: "prepared"` and no citation.
+- The grade: technical competence from the hidden tests, reasoning and Independence from the AI, the final
+  score and the pass rule of BR-007. It ends the assessment. The feedback comes after it, also once ended.
+
 ## The flow on screen
 
-1. Generate and keep `assessmentId`. On 409 `ASSESSMENT_IN_PROGRESS`, open the assessment it names.
-2. Show `scenario`, then each part's `statement`, `tables` and an editor seeded with `starterCode`.
-3. Submit every part's query in one call, in part order. Show `submission.parts[i].result` and the counts.
-4. Show `question`. Send each answer with its `turn` until `interviewFinished` is true.
-5. Request the report, then the feedback, as two separate calls.
-6. Certificate: until D-03 stores a pass, every stored assessment answers `CERTIFICATE_NOT_ELIGIBLE` with
-   `not_finished`. Show that as "no certificate yet", never as an error.
+1. Read `GET /assessment` for the dashboard: the current assessment and each track's availability.
+2. Generate and keep `id`. On 409 `ASSESSMENT_IN_PROGRESS`, open the assessment it names.
+3. Show `scenario`, then each part by its `kind`, with an editor seeded with `starter_code`. Show the time
+   left from `deadline`; `/challenge/execute` runs one part on its visible data.
+4. Submit every part's code in one call, in part order, blank for a part left out.
+5. Show `question`. Send each answer with its `turn` until `interview_finished` is true.
+6. Open the results: `pending` shows "being graded" and retries the report; `passed` and `not_passed` show
+   `report` and request the feedback.
+7. Certificate: for `passed`, request it; `CANDIDATE_NAME_REQUIRED` asks for the name first. A passed
+   assessment with no certificate yet is normal: offer to issue it.
 
 ## What the BFF has today
 
-`apps/web/src/server/api/routers/assessment/` still answers sample data. Its schema
-(`apps/web/src/schemas/assessment.ts`) has one `statement`, one table list with `previewRows` and a single
-`code`. The API serves parts and takes `solutions`. Moving the BFF to the API means:
-
-- `getChallenge` reads `GET /assessment/{id}` and maps parts.
-- `submitSolution` sends `solutions`.
-- New procedures cover respond, question, report, feedback and abandon.
-- The schemas parse the shapes above strictly, as the issue procedure already does.
-
-`deadline` does not exist in the API: no challenge time limit has been decided.
+The results procedures (`getResults`, `requestReport`, `requestFeedback`) read this contract. `getChallenge`,
+`submitSolution`, `getInterview` and `answerQuestion` in `apps/web/src/server/api/routers/assessment/` still
+answer sample data: moving them means reading `GET /assessment/{id}` and mapping `parts` by `kind`, sending
+`parts` and snake_case telemetry to submit, the interview's `turn` (the screen's `number`) to respond, and
+parsing every shape above strictly.

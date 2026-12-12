@@ -1,4 +1,6 @@
-"""BR-007: the AI only proposes scores; invalid or ungrounded output never becomes a score."""
+"""BR-007: the AI proposes only reasoning and Independence; invalid or ungrounded output is never a score.
+
+Technical competence is not the AI's: it comes from the hidden tests (`tests/test_score.py`)."""
 
 import json
 import math
@@ -7,7 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from src.application.services.certificate_issuance import IssuanceFacts
-from src.application.services.grading import GradingProposal, accept_grading, grading_prompt
+from src.application.services.grading import AiScores, GradingProposal, accept_grading, grading_prompt
 from src.domain.exceptions.evaluation import EvaluationRejected, EvaluationRule
 from src.domain.policies.certificate_record import SCORE_MAX, SCORE_MIN
 from src.domain.value_objects.report_scores import ReportScores
@@ -29,14 +31,13 @@ def judgement(score: object = 80, quotes: tuple[str, ...] = ("ROW_NUMBER() OVER"
 
 def proposal(**overrides: object) -> dict[str, object]:
     body: dict[str, object] = {
-        "technical": judgement(85, ("WHERE status = 'paid'",)),
         "reasoning": judgement(70, ("ties on created_at must still yield one row",)),
         "independence": judgement(90, ("keeps refunds out",)),
     }
     return body | overrides
 
 
-async def grade(body: dict[str, object] | str, turns: int = 2) -> ReportScores:
+async def grade(body: dict[str, object] | str, turns: int = 2) -> AiScores:
     reply = body if isinstance(body, str) else json.dumps(body)
     model = ScriptedTextModel(reply)
     prompt = grading_prompt(evidence(turns))
@@ -44,21 +45,26 @@ async def grade(body: dict[str, object] | str, turns: int = 2) -> ReportScores:
     return accept_grading(parsed, evidence(turns))
 
 
-async def test_valid_proposal_becomes_the_three_authoritative_scores() -> None:
+async def test_valid_proposal_becomes_the_two_accepted_scores() -> None:
     scores = await grade(proposal())
 
-    assert scores == ReportScores(technical_score=85, reasoning_score=70, independence_score=90)
+    assert scores == AiScores(reasoning=70, independence=90)
+
+
+async def test_a_technical_score_from_the_ai_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        await grade(proposal(technical=judgement(85, ("WHERE status = 'paid'",))))
 
 
 async def test_a_three_question_interview_is_graded_too() -> None:
-    assert (await grade(proposal(), turns=3)).reasoning_score == 70
+    assert (await grade(proposal(), turns=3)).reasoning == 70
 
 
 @pytest.mark.parametrize("score", [SCORE_MIN, SCORE_MAX])
 async def test_bounds_are_accepted_as_is(score: int) -> None:
-    scores = await grade(proposal(technical=judgement(score)))
+    scores = await grade(proposal(reasoning=judgement(score)))
 
-    assert scores.technical_score == score
+    assert scores.reasoning == score
 
 
 @pytest.mark.parametrize(
@@ -86,7 +92,7 @@ async def test_a_malformed_score_is_refused_never_substituted_or_clamped(raw: st
         await grade(body)
 
 
-@pytest.mark.parametrize("missing", ["technical", "reasoning", "independence"])
+@pytest.mark.parametrize("missing", ["reasoning", "independence"])
 async def test_a_missing_score_is_refused(missing: str) -> None:
     body = proposal()
     del body[missing]
@@ -121,10 +127,10 @@ async def test_a_score_citing_text_the_candidate_never_wrote_is_refused() -> Non
 
 async def test_evidence_may_be_re_indented_or_re_cased() -> None:
     scores = await grade(
-        proposal(technical=judgement(85, ("row_number()   over (partition by customer_id",)))
+        proposal(reasoning=judgement(85, ("row_number()   over (partition by customer_id",)))
     )
 
-    assert scores.technical_score == 85
+    assert scores.reasoning == 85
 
 
 async def test_a_quote_of_a_question_or_a_pasted_snippet_does_not_ground_a_score() -> None:
@@ -136,7 +142,7 @@ async def test_a_quote_of_a_question_or_a_pasted_snippet_does_not_ground_a_score
 
 async def test_a_trivial_quote_grounds_nothing() -> None:
     with pytest.raises(ValidationError):
-        await grade(proposal(technical=judgement(85, ("id",))))
+        await grade(proposal(reasoning=judgement(85, ("id",))))
 
 
 @pytest.mark.parametrize("turns", [0, 1, 4])
@@ -165,10 +171,10 @@ async def test_provider_failure_produces_no_scores() -> None:
 
 
 async def test_the_scores_follow_the_evidence_not_a_fixed_value() -> None:
-    low = await grade(proposal(technical=judgement(20, ("FROM orders",))))
-    high = await grade(proposal(technical=judgement(95, ("FROM orders",))))
+    low = await grade(proposal(reasoning=judgement(20, ("FROM orders",))))
+    high = await grade(proposal(reasoning=judgement(95, ("FROM orders",))))
 
-    assert (low.technical_score, high.technical_score) == (20, 95)
+    assert (low.reasoning, high.reasoning) == (20, 95)
 
 
 def test_the_prompt_carries_the_evidence_grading_needs() -> None:

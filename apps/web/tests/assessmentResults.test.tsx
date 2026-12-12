@@ -29,7 +29,7 @@ import {
 } from "@/utils/assessmentResults";
 
 const ID = "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c";
-const REPORT: ReportScores = { technicalScore: 81, reasoningScore: 74, independenceScore: 90 };
+const REPORT: ReportScores = { technicalScore: 81, reasoningScore: 74, independenceScore: 90, finalScore: 81, passed: true };
 const FEEDBACK: Feedback = {
   strengths: [{ text: "Usou ROW_NUMBER corretamente.", evidence: "linha 4" }],
   mistakes: [{ text: "<script>alert(1)</script>", evidence: "" }],
@@ -41,7 +41,7 @@ function results(overrides: Partial<AssessmentResults> = {}): AssessmentResults 
   return {
     assessmentId: ID,
     track: "data_engineer",
-    status: "in_progress",
+    status: "pending",
     createdAt: "2026-12-11T23:30:00.5Z",
     interviewFinished: true,
     report: null,
@@ -59,18 +59,19 @@ const failedWith = (httpStatus: number, apiCode: string | null = null): StepRequ
 });
 
 describe("which step FastAPI is asked for", () => {
-  it("asks for the report only once the interview is over, still in progress and with no report", () => {
+  it("asks for the report only while the grade is pending (BR-018)", () => {
     assert.equal(needsReport(results()), true);
-    assert.equal(needsReport(results({ interviewFinished: false })), false);
     assert.equal(needsReport(results({ report: REPORT })), false);
-    for (const status of ["passed", "not_passed", "abandoned"] as const) {
+    for (const status of ["in_progress", "submitted", "interviewing", "passed", "not_passed", "abandoned"] as const) {
       assert.equal(needsReport(results({ status })), false, status);
     }
   });
 
-  it("asks for the feedback only after a report, still in progress and with no feedback", () => {
+  it("asks for the feedback only after a report, with no feedback, also after the assessment ended", () => {
     assert.equal(needsFeedback(results(), null), false);
     assert.equal(needsFeedback(results(), REPORT), true);
+    assert.equal(needsFeedback(results({ status: "passed", report: REPORT }), REPORT), true);
+    assert.equal(needsFeedback(results({ status: "not_passed", report: REPORT }), REPORT), true);
     assert.equal(needsFeedback(results({ feedback: FEEDBACK }), REPORT), false);
     assert.equal(needsFeedback(results({ status: "abandoned" }), REPORT), false);
   });
@@ -86,7 +87,7 @@ describe("report and feedback states", () => {
   });
 
   it("shows nothing and asks nothing while the interview is open or the assessment is abandoned", () => {
-    assert.deepEqual(reportState(results({ interviewFinished: false }), IDLE), { kind: "none" });
+    assert.deepEqual(reportState(results({ status: "interviewing", interviewFinished: false }), IDLE), { kind: "none" });
     assert.deepEqual(reportState(results({ status: "abandoned" }), IDLE), { kind: "none" });
     assert.deepEqual(feedbackState(results(), null, IDLE), { kind: "none" });
   });
@@ -103,7 +104,7 @@ describe("report and feedback states", () => {
     assert.deepEqual(feedbackState(results(), REPORT, written), { kind: "ready", value: FEEDBACK });
   });
 
-  it("is pending, never failed or passed, when no AI provider answered or the call timed out (BR-006)", () => {
+  it("is pending, never failed or passed, when no AI provider answered or the call timed out (BR-018)", () => {
     assert.deepEqual(reportState(results(), failedWith(503, "SERVICE_UNAVAILABLE")), { kind: "pending" });
     assert.deepEqual(reportState(results(), failedWith(504)), { kind: "pending" });
     assert.deepEqual(feedbackState(results(), REPORT, failedWith(503)), { kind: "pending" });
@@ -116,7 +117,7 @@ describe("report and feedback states", () => {
 
   it("asks for a reload when FastAPI says the assessment moved on", () => {
     const conflict: StepRequest<ReportOutcome> = {
-      data: { status: "conflict", reason: "finished" },
+      data: { status: "conflict", reason: "report_missing" },
       error: null,
       isFetching: false,
     };
@@ -189,6 +190,7 @@ describe("ResultsView", () => {
       "Competência técnica 81 de 100",
       "Raciocínio 74 de 100",
       "Independence Score 90 de 100",
+      `${COPY.finalScore}: 81 de 100`,
       COPY.feedbackParts.strengths,
       "Usou ROW_NUMBER corretamente. Com base em: linha 4",
       COPY.feedbackParts.mistakes,
@@ -209,7 +211,9 @@ describe("ResultsView", () => {
   });
 
   it("draws 0 and 100 at the bars' ends, one blue for every score", () => {
-    const markup = render(results({ report: { technicalScore: 0, reasoningScore: 100, independenceScore: 50 } }));
+    const markup = render(
+      results({ report: { technicalScore: 0, reasoningScore: 100, independenceScore: 50, finalScore: 48, passed: false } }),
+    );
     assert.deepEqual(
       [...markup.matchAll(/style="width:([^"]+)"/g)].map(([, width]) => width),
       ["0%", "100%", "50%"],
@@ -218,13 +222,13 @@ describe("ResultsView", () => {
   });
 
   it("shows the certificate block only for an assessment FastAPI stored as passed", () => {
-    for (const status of ["in_progress", "not_passed", "abandoned"] as const) {
+    for (const status of ["pending", "not_passed", "abandoned"] as const) {
       assert.ok(!render(results({ status, report: REPORT })).includes("SENTINEL-CERTIFICATE-BLOCK"), status);
     }
     assert.ok(render(results({ status: "passed", report: REPORT })).includes("SENTINEL-CERTIFICATE-BLOCK"));
   });
 
-  it("states FastAPI's verdict with an icon and words, and says when none is decided yet (D-03)", () => {
+  it("states FastAPI's verdict with an icon and words, and says when none is decided yet (BR-018)", () => {
     assert.match(render(results({ status: "passed", report: REPORT })), /<svg[^>]*aria-hidden="true"[^>]*>.*?<\/svg>Aprovado/);
     assert.ok(text(render(results({ status: "not_passed", report: REPORT }))).includes("Não aprovado"));
     const open = text(render(results({ report: REPORT })));
@@ -233,7 +237,7 @@ describe("ResultsView", () => {
   });
 
   it("sends an assessment whose interview is open back to it, with no report", () => {
-    const markup = render(results({ interviewFinished: false }));
+    const markup = render(results({ status: "interviewing", interviewFinished: false }));
     assert.ok(text(markup).includes(COPY.interviewOpen));
     assert.match(markup, new RegExp(`href="/assessment/${ID}"`));
     assert.ok(!markup.includes("results-scores-title"));
@@ -275,7 +279,9 @@ describe("CertificateDocumentView", () => {
     candidateName: "Ana Exemplo",
     track: "data_engineer",
     issuedAt: "2026-12-11T10:00:00Z",
-    ...REPORT,
+    technicalScore: REPORT.technicalScore,
+    reasoningScore: REPORT.reasoningScore,
+    independenceScore: REPORT.independenceScore,
   };
   const HASH = "ab".repeat(32);
 

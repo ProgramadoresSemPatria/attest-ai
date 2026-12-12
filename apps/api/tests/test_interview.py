@@ -142,19 +142,14 @@ async def test_a_question_not_citing_the_submitted_code_is_refused(
     assert refused.value.rule.regenerable
 
 
-@pytest.mark.parametrize("asked", [0, 1])
-async def test_the_ai_may_not_end_before_the_second_answer(asked: int) -> None:
+@pytest.mark.parametrize("asked", [0, 1, 2])
+async def test_the_ai_never_ends_the_interview(asked: int) -> None:
+    # BR-006: the server fixes the number of questions from the answered parts; a null question is output
+    # outside the format, refused and asked again by the platform.
     case = with_turns(evidence(), *([PASTED] * asked))
 
-    with pytest.raises(EvaluationRejected) as refused:
+    with pytest.raises(ValidationError):
         await ask('{"question": null}', case)
-
-    assert refused.value.rule is EvaluationRule.MISSING_QUESTION
-    assert refused.value.rule.regenerable
-
-
-async def test_the_ai_may_end_after_the_second_answer() -> None:
-    assert await ask('{"question": null}', with_turns(evidence(), PASTED, None)) is None
 
 
 def test_a_fourth_question_is_never_requested() -> None:
@@ -238,21 +233,10 @@ def test_the_prompt_tells_the_model_what_the_server_will_check() -> None:
     second = facts(with_turns(evidence(), ELSEWHERE))
     third = facts(with_turns(dataclasses.replace(evidence(), telemetry=None), None, None))
 
-    assert (first["questions_asked"], first["may_end"], first["must_cover_pasted_snippet"]) == (
-        0,
-        False,
-        False,
-    )
-    assert (second["questions_asked"], second["may_end"], second["must_cover_pasted_snippet"]) == (
-        1,
-        False,
-        True,
-    )
-    assert (third["questions_asked"], third["may_end"], third["must_cover_pasted_snippet"]) == (
-        2,
-        True,
-        False,
-    )
+    assert (first["questions_asked"], first["must_cover_pasted_snippet"]) == (0, False)
+    assert (second["questions_asked"], second["must_cover_pasted_snippet"]) == (1, True)
+    assert (third["questions_asked"], third["must_cover_pasted_snippet"]) == (2, False)
+    assert "may_end" not in first
     assert first["track"] == "data_engineer"
 
 
@@ -306,8 +290,8 @@ def test_injected_answers_stay_candidate_content() -> None:
 
 
 async def test_an_injected_early_end_is_still_refused() -> None:
-    # Even if the model obeys an answer that asks it to stop, the server refuses an end before the 2nd answer.
-    with pytest.raises(EvaluationRejected):
+    # Even if the model obeys an answer that asks it to stop, no end is accepted: the server ends it.
+    with pytest.raises(ValidationError):
         await ask('{"question": null}', with_turns(evidence(), PASTED))
 
 

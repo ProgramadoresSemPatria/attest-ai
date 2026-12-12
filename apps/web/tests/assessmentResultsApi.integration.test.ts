@@ -58,7 +58,7 @@ describe("results procedures against a running FastAPI", { skip: fixture ? false
   const other = () => caller(fixture?.otherCookie ?? "");
   let before: AssessmentResults;
 
-  it("reads the finished interview with no report or feedback yet, and only the results fields", async () => {
+  it("reads the finished interview as pending, with no report or feedback yet, and only the results fields", async () => {
     before = await owner().assessment.getResults({ sessionId });
     assert.deepEqual(Object.keys(before).sort(), [
       "assessmentId",
@@ -70,19 +70,20 @@ describe("results procedures against a running FastAPI", { skip: fixture ? false
       "track",
     ]);
     assert.equal(before.assessmentId, sessionId);
-    assert.equal(before.status, "in_progress");
+    assert.equal(before.status, "pending");
     assert.equal(before.interviewFinished, true);
     assert.equal(before.report, null);
     assert.equal(before.feedback, null);
     assert.equal(needsReport(before), true);
   });
 
-  it("leaves the report pending while no provider answers (503)", async () => {
+  it("leaves the report pending while no provider answers (503, BR-018)", async () => {
     const error = await rejection(owner().assessment.requestReport({ sessionId }));
     assert.equal(error.code, "SERVICE_UNAVAILABLE");
     assert.deepEqual(reportState(before, { ...idle, error: asClientError(error) }), { kind: "pending" });
     const after = await owner().assessment.getResults({ sessionId });
     assert.equal(after.report, null);
+    assert.equal(after.status, "pending");
   });
 
   it("grades once on retry; a concurrent request sees the step running and stays pending", async () => {
@@ -101,9 +102,10 @@ describe("results procedures against a running FastAPI", { skip: fixture ? false
     assert.deepEqual(again, outcome);
   });
 
-  it("shows the stored report while the status is still in progress, and asks for the feedback", async () => {
+  it("ends the assessment with the stored grade (BR-007), and asks for the feedback after the end", async () => {
     const results = await owner().assessment.getResults({ sessionId });
-    assert.equal(results.status, "in_progress");
+    assert.equal(results.status, "passed");
+    assert.equal(results.report?.passed, true);
     assert.notEqual(results.report, null);
     assert.equal(reportState(results, idle).kind, "ready");
     assert.equal(needsFeedback(results, results.report), true);
@@ -118,15 +120,17 @@ describe("results procedures against a running FastAPI", { skip: fixture ? false
     const outcome = await owner().assessment.requestFeedback({ sessionId });
     assert.equal(outcome.status, "ready");
     const results = await owner().assessment.getResults({ sessionId });
-    assert.equal(results.status, "in_progress");
+    assert.equal(results.status, "passed");
     assert.notEqual(results.feedback, null);
     assert.equal(feedbackState(results, results.report, idle).kind, "ready");
     assert.equal(reportState(results, idle).kind, "ready");
   });
 
-  it("refuses the certificate (no pass stored) and answers not found to another account", async () => {
+  it("issues the passed assessment's certificate once, and answers not found to another account", async () => {
     const issued = await owner().certificate.issueCertificate({ assessmentId: sessionId });
-    assert.deepEqual(issued, { status: "not_eligible", reason: "not_finished" });
+    assert.equal(issued.status, "issued");
+    const again = await owner().certificate.issueCertificate({ assessmentId: sessionId });
+    assert.equal(again.status, "existing");
 
     const read = await rejection(other().assessment.getResults({ sessionId }));
     assert.equal(read.code, "NOT_FOUND");

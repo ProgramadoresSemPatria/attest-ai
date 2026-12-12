@@ -1,11 +1,13 @@
-"""Create certificates
+"""certificates: issued certificates, as the model on main declares them (ADR 0004, BR-008, BR-009).
 
-Revision ID: 0003_certificates
-Revises: 0002_assessments
+Written once and never updated: the hash is the key, and the unique assessment id keeps one certificate per
+assessment under concurrent requests. Read by the public verification route already on main. No foreign key
+to `assessments` yet: that table does not exist; the migration that creates it, or the one after it, adds
+the key (AGENTS.md, "Migrations"). PostgreSQL stores `LargeBinary(32)` as `bytea`: the CHECK on `length(salt)`
+is what keeps the salt at 32 bytes.
 
-Issued certificates (ADR 0004), one per assessment, never updated (BR-008). The foreign key to
-`assessments` makes every certificate name a stored assessment and keeps an assessment with a certificate
-from being deleted; it adds nothing to the sealed record.
+Revision ID: 0002
+Revises: 0001
 """
 
 from collections.abc import Sequence
@@ -13,8 +15,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0003_certificates"
-down_revision: str | None = "0002_assessments"
+revision: str = "0002"
+down_revision: str | None = "0001"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -32,12 +34,11 @@ def upgrade() -> None:
         sa.Column("independence_score", sa.SmallInteger(), nullable=False),
         sa.Column("issued_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("salt", sa.LargeBinary(length=32), nullable=False),
-        sa.CheckConstraint("independence_score BETWEEN 0 AND 100", name="ck_certificates_independence_score"),
         sa.CheckConstraint("length(certificate_hash) = 64", name="ck_certificates_hash_length"),
         sa.CheckConstraint("length(salt) = 32", name="ck_certificates_salt_length"),
-        sa.CheckConstraint("reasoning_score BETWEEN 0 AND 100", name="ck_certificates_reasoning_score"),
         sa.CheckConstraint("technical_score BETWEEN 0 AND 100", name="ck_certificates_technical_score"),
-        sa.ForeignKeyConstraint(["assessment_id"], ["assessments.id"], name="fk_certificates_assessment_id"),
+        sa.CheckConstraint("reasoning_score BETWEEN 0 AND 100", name="ck_certificates_reasoning_score"),
+        sa.CheckConstraint("independence_score BETWEEN 0 AND 100", name="ck_certificates_independence_score"),
         sa.PrimaryKeyConstraint("certificate_hash"),
         sa.UniqueConstraint("assessment_id", name="uq_certificates_assessment_id"),
     )

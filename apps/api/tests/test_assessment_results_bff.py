@@ -9,9 +9,9 @@ the run is deterministic and calls no model. This test logs two synthetic accoun
 through generation, submission and the whole interview over HTTP, then runs
 `apps/web/tests/assessmentResultsApi.integration.test.ts`, which calls the real tRPC procedures with
 `API_URL` pointed at the running API: the results read, the report and the feedback each pending while the
-provider is down, then retried, a concurrent request seeing the step still running, the stored values read
-back while the status is still in progress, certificate issue refused by eligibility, and another account
-answered not found.
+provider is down, then retried, a concurrent request seeing the step still running, the stored grade ending
+the assessment as passed (BR-007) and the feedback written after it, certificate issue reached past
+eligibility, and another account answered not found.
 """
 
 import os
@@ -74,8 +74,9 @@ def _script() -> str:
     return script_json(
         challenge=[reply(CHALLENGE_OUTPUT)],
         questions=[reply(FIRST_QUESTION), reply(SECOND_QUESTION), reply(THIRD_QUESTION)],
-        # Down, then slow enough for a second request to find the step still running.
-        grading=[*PROVIDER_DOWN, reply(grading(), delay=2.0)],
+        # Down for four grading attempts (the last answer, the first results read, the report request and
+        # the read after it: BR-018), then slow enough for a second request to find the step running.
+        grading=[*PROVIDER_DOWN * 4, reply(grading(), delay=2.0)],
         feedback=[*PROVIDER_DOWN, reply(feedback())],
     )
 
@@ -127,17 +128,18 @@ async def _login(api_url: str, email: str, password: str) -> httpx.AsyncClient:
 async def _interview(client: httpx.AsyncClient) -> str:
     started = await client.post("/api/v1/challenge/generate", json={"track": "data_engineer"})
     assert started.status_code == 201, started.text
-    assessment_id: str = started.json()["assessmentId"]
+    assessment_id: str = started.json()["id"]
     submitted = await client.post(
-        "/api/v1/challenge/submit", json={"assessmentId": assessment_id, "solutions": SOLUTIONS}
+        "/api/v1/challenge/submit", json={"assessment_id": assessment_id, "parts": SOLUTIONS}
     )
     assert submitted.status_code == 200, submitted.text
+    # Two parts answered: three questions (BR-006).
     for turn, answer in enumerate(ANSWERS, start=1):
         step = await client.post(
-            "/api/v1/interview/respond", json={"assessmentId": assessment_id, "turn": turn, "answer": answer}
+            "/api/v1/interview/respond", json={"assessment_id": assessment_id, "turn": turn, "answer": answer}
         )
         assert step.status_code == 200, step.text
-    assert step.json()["interviewFinished"] is True
+    assert step.json()["interview_finished"] is True
     return assessment_id
 
 
@@ -178,7 +180,7 @@ async def test_results_procedures_against_the_running_api(
                 await other.aclose()
             api_log = log.read_text()
 
-    assert stored["status"] == "in_progress"  # no pass decided anywhere (D-03)
+    assert stored["status"] == "passed"  # every hidden test passed, reasoning 80 (BR-007)
     assert stored["report"] is not None
     assert stored["feedback"] is not None
     for private in (password, *ACCOUNTS.values(), "attest_access=", "attest_refresh="):

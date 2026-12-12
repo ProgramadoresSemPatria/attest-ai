@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal, Self
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,11 +36,21 @@ class Settings(BaseSettings):
     ai_calls_per_assessment: int = 30
     gemini_calls_per_minute: int = 8
     groq_calls_per_minute: int = 25
-    # BR-014: days before a new assessment on a track that did not pass (D-11, undecided). Unset: in prod the
-    # assessment routes stay off (503); outside prod no wait applies, as D-11 allows for the demo.
-    assessment_retry_wait_days: int | None = None
-    # ADR 0002: SQL executions one API instance runs at once; above it the request gets a retryable 503.
-    sql_max_concurrent_runs: int = 4
+    # SQL executor (BR-003, ADR 0002): one child process per execution, killed at the timeout. Candidate
+    # queries may take memory x concurrent MB of each instance, besides the API itself.
+    execution_timeout_seconds: float = Field(default=5.0, gt=0)
+    execution_memory_mb: int = Field(default=256, gt=0)
+    execution_max_rows: int = Field(default=1000, gt=0)
+    execution_max_concurrent: int = Field(default=2, gt=0)
+    # Railway Sandbox (ADR 0011): a project token of an environment that holds nothing else. Empty turns off
+    # Python and TypeScript executions; SQL does not need it.
+    railway_sandbox_token: SecretStr = SecretStr("")
+    # Opens Full Stack and AI Engineer (BR-001) once a submission can run their code; needs the token above.
+    code_tracks_open: bool = False
+    # Assessment: minutes to solve the challenge (BR-017), and days before the same track opens again
+    # (BR-014; 0 opens it at once, for the demo).
+    challenge_minutes: int = Field(default=60, gt=0)
+    assessment_wait_days: int = Field(default=30, ge=0)
     # Login with Google and GitHub (BR-016, ADR 0007): each provider is on only with both of its keys.
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
@@ -114,14 +124,6 @@ class Settings(BaseSettings):
         ]
         if below_one:
             raise ValueError(f"AI limits must be 1 or more: {', '.join(below_one)}")
-        return self
-
-    @model_validator(mode="after")
-    def _assessment_limits_are_valid(self) -> Self:
-        if self.assessment_retry_wait_days is not None and self.assessment_retry_wait_days < 0:
-            raise ValueError("ASSESSMENT_RETRY_WAIT_DAYS must be 0 or more")
-        if self.sql_max_concurrent_runs < 1:
-            raise ValueError("SQL_MAX_CONCURRENT_RUNS must be 1 or more")
         return self
 
     @model_validator(mode="after")

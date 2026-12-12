@@ -1,3 +1,4 @@
+from collections.abc import Mapping
 from enum import StrEnum
 from http import HTTPStatus
 from typing import NamedTuple
@@ -20,8 +21,6 @@ class ErrorCode(StrEnum):
     PROVIDER_EMAIL_NOT_VERIFIED = "PROVIDER_EMAIL_NOT_VERIFIED"
     PROVIDER_ALREADY_LINKED = "PROVIDER_ALREADY_LINKED"
     PROVIDER_LOGIN_FAILED = "PROVIDER_LOGIN_FAILED"
-    ASSESSMENT_IN_PROGRESS = "ASSESSMENT_IN_PROGRESS"
-    TRACK_WAITING_PERIOD = "TRACK_WAITING_PERIOD"
     INTERVIEW_OVER = "INTERVIEW_OVER"
     ASSESSMENT_STEP_CONFLICT = "ASSESSMENT_STEP_CONFLICT"
     CERTIFICATE_NOT_ELIGIBLE = "CERTIFICATE_NOT_ELIGIBLE"
@@ -29,6 +28,9 @@ class ErrorCode(StrEnum):
     INVALID_CANDIDATE_NAME = "INVALID_CANDIDATE_NAME"
     CANDIDATE_NAME_NOT_CERTIFIABLE = "CANDIDATE_NAME_NOT_CERTIFIABLE"
     CHALLENGE_TRACK_UNAVAILABLE = "CHALLENGE_TRACK_UNAVAILABLE"
+    ASSESSMENT_IN_PROGRESS = "ASSESSMENT_IN_PROGRESS"
+    ASSESSMENT_WAITING_PERIOD = "ASSESSMENT_WAITING_PERIOD"
+    ASSESSMENT_FINISHED = "ASSESSMENT_FINISHED"
 
 
 class ErrorInfo(NamedTuple):
@@ -72,12 +74,6 @@ ERROR_CATALOG: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.PROVIDER_LOGIN_FAILED: ErrorInfo(
         HTTPStatus.BAD_REQUEST, "Login with the provider did not complete, please try again."
     ),
-    ErrorCode.ASSESSMENT_IN_PROGRESS: ErrorInfo(
-        HTTPStatus.CONFLICT, "You already have an assessment in progress: finish or abandon it first."
-    ),
-    ErrorCode.TRACK_WAITING_PERIOD: ErrorInfo(
-        HTTPStatus.CONFLICT, "A new assessment on this track opens later; other tracks are open now."
-    ),
     ErrorCode.INTERVIEW_OVER: ErrorInfo(
         HTTPStatus.CONFLICT, "The interview is over: no more answers are taken."
     ),
@@ -101,6 +97,13 @@ ERROR_CATALOG: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.CHALLENGE_TRACK_UNAVAILABLE: ErrorInfo(
         HTTPStatus.UNPROCESSABLE_CONTENT, "This track has no challenge available yet."
     ),
+    ErrorCode.ASSESSMENT_IN_PROGRESS: ErrorInfo(
+        HTTPStatus.CONFLICT, "You already have an assessment in progress."
+    ),
+    ErrorCode.ASSESSMENT_WAITING_PERIOD: ErrorInfo(
+        HTTPStatus.CONFLICT, "This track is not open for a new assessment yet."
+    ),
+    ErrorCode.ASSESSMENT_FINISHED: ErrorInfo(HTTPStatus.CONFLICT, "This assessment has already ended."),
 }
 
 _missing = set(ErrorCode) - set(ERROR_CATALOG)
@@ -109,8 +112,12 @@ if _missing:
 
 
 class AppError(Exception):
-    """An expected failure with a stable code; the presentation layer maps it to an HTTP status."""
+    """An expected failure with a stable code; the presentation layer maps it to an HTTP status.
 
-    def __init__(self, code: ErrorCode) -> None:
+    `details` go to the client beside the code (which assessment, which date): never internal detail.
+    """
+
+    def __init__(self, code: ErrorCode, details: Mapping[str, str] | None = None) -> None:
         super().__init__(code.value)
         self.code = code
+        self.details: Mapping[str, str] = details or {}

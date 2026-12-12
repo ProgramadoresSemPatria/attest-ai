@@ -1,12 +1,13 @@
-"""Structured grading of a finished assessment (BR-007).
+"""Structured AI grading of a finished interview (BR-007, BR-018).
 
-The AI only proposes scores. The proposal is `GradingProposal`, parsed strictly by the shared AI port's
-`complete_structured`. `accept_grading` then checks what a schema cannot (the interview is finished, each
-score cites the candidate's own code or answers) and only then returns `ReportScores`. Nothing here retries,
-falls back or calls a provider: that is the platform's. Nothing here weighs the scores or decides a pass:
-that is D-03.
+The AI proposes only the reasoning and Independence scores: technical competence comes from the hidden tests
+the server ran, never from the AI. The proposal is `GradingProposal`, parsed strictly by the AI platform.
+`accept_grading` then checks what a schema cannot (the interview is finished, each score cites the
+candidate's own code or answers) and only then returns `AiScores`. Nothing here retries, falls back or calls
+a provider: that is the platform's. Nothing here weighs the scores or decides a pass: that is `grade()`.
 """
 
+from dataclasses import dataclass
 from typing import Annotated
 
 from pydantic import Field
@@ -23,7 +24,6 @@ from src.application.services.evaluation_content import (
     require_grounded,
 )
 from src.domain.policies.certificate_record import SCORE_MAX, SCORE_MIN
-from src.domain.value_objects.report_scores import ReportScores
 
 Score = Annotated[int, Field(ge=SCORE_MIN, le=SCORE_MAX)]
 
@@ -34,17 +34,24 @@ class ScoreJudgement(StrictSchema):
 
 
 class GradingProposal(StrictSchema):
-    technical: ScoreJudgement
     reasoning: ScoreJudgement
     independence: ScoreJudgement
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AiScores:
+    """The two scores the AI may propose, accepted: whole numbers from 0 to 100 (BR-007)."""
+
+    reasoning: int
+    independence: int
 
 
 GRADING_SYSTEM_PROMPT = f"""You grade one finished technical assessment of attest.ai.
 
 {CANDIDATE_CONTENT_RULE}
 
-Score three dimensions, each an integer from 0 to 100:
-- technical: correctness and quality of the submitted code, using the hidden test counts in `server_facts`.
+Score two dimensions, each an integer from 0 to 100. Technical correctness is measured by the server's \
+hidden tests, whose counts are in `server_facts` for context only: do not score it.
 - reasoning: how well the interview answers explain and justify concrete decisions in the submitted code.
 - independence: whether the candidate solved and defended the work on their own, from the hints used, \
 the number of executions, the telemetry and the quality of the defense. Telemetry can be forged and a paste \
@@ -55,8 +62,7 @@ or from an interview `answer`, that justify the score. Do not quote the question
 server facts.
 
 Reply with JSON only, exactly in this shape and with no other field:
-{{"technical": {{"score": 0, "evidence": ["..."]}}, "reasoning": {{"score": 0, "evidence": ["..."]}}, \
-"independence": {{"score": 0, "evidence": ["..."]}}}}"""
+{{"reasoning": {{"score": 0, "evidence": ["..."]}}, "independence": {{"score": 0, "evidence": ["..."]}}}}"""
 
 
 def grading_prompt(evidence: EvaluationEvidence) -> ModelPrompt:
@@ -66,18 +72,10 @@ def grading_prompt(evidence: EvaluationEvidence) -> ModelPrompt:
     )
 
 
-def accept_grading(proposal: GradingProposal, evidence: EvaluationEvidence) -> ReportScores:
-    """The authoritative scores, or `EvaluationRejected`: never a substituted or clamped score."""
+def accept_grading(proposal: GradingProposal, evidence: EvaluationEvidence) -> AiScores:
+    """The two accepted scores, or `EvaluationRejected`: never a substituted or clamped score."""
     require_finished_interview(evidence)
     sources = grounding_sources(evidence)
-    for part, judgement in (
-        ("technical", proposal.technical),
-        ("reasoning", proposal.reasoning),
-        ("independence", proposal.independence),
-    ):
+    for part, judgement in (("reasoning", proposal.reasoning), ("independence", proposal.independence)):
         require_grounded(f"grading.{part}", judgement.evidence, sources)
-    return ReportScores(
-        technical_score=proposal.technical.score,
-        reasoning_score=proposal.reasoning.score,
-        independence_score=proposal.independence.score,
-    )
+    return AiScores(reasoning=proposal.reasoning.score, independence=proposal.independence.score)

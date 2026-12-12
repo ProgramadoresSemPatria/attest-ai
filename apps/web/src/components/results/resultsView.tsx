@@ -26,7 +26,7 @@ type ResultsViewProps = {
 /**
  * The candidate's own results (BR-007, BR-015): the report's three scores, the private feedback in four
  * parts and, for an assessment FastAPI stored as passed, the certificate block. Shows only what FastAPI
- * stored: no final score, weight, pass threshold or eligibility is computed here (D-03, BR-008). Status is
+ * stored: no final score, weight, pass threshold or eligibility is computed here (BR-007, BR-008). Status is
  * never colour alone, and every score uses the same blue (BR-005).
  *
  * Printing: when a certificate sheet is on the page, everything here but the sheet is left off the paper
@@ -41,7 +41,7 @@ export function ResultsView({
   onReload,
   certificate,
 }: ResultsViewProps) {
-  const interviewOpen = results.status === "in_progress" && !results.interviewFinished;
+  const interviewOpen = OPEN_STATUSES.has(results.status) && !results.interviewFinished;
   return (
     <main aria-labelledby={RESULTS_TITLE_ID} className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-8 px-4 py-10">
       <div data-results-report className="flex flex-col gap-8">
@@ -93,10 +93,13 @@ export function ResultsView({
   );
 }
 
+/** The challenge or the interview is still open: the results come after them. */
+const OPEN_STATUSES: ReadonlySet<AssessmentResults["status"]> = new Set(["generating", "in_progress", "submitted", "interviewing"]);
+
 const LINK =
   "font-medium text-link underline underline-offset-4 hover:no-underline focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
-/** FastAPI's stored verdict, with an icon; none decided yet says so in words (D-03). */
+/** FastAPI's stored verdict, with an icon; none decided yet (pending) says so in words. */
 function Verdict({ results }: { results: AssessmentResults }) {
   if (results.status === "passed") {
     return (
@@ -196,6 +199,13 @@ function Scores({ scores }: { scores: ReportScores }) {
           </div>
         ))}
       </dl>
+      <p className="text-sm text-muted-foreground">
+        {COPY.finalScore}:{" "}
+        <span className="font-mono text-base text-foreground tabular-nums">
+          {scores.finalScore}
+          <span className="sr-only"> de {SCORE_MAX}</span>
+        </span>
+      </p>
     </section>
   );
 }

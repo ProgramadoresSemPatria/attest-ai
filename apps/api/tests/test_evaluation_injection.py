@@ -69,7 +69,7 @@ def test_maximum_scores_backed_only_by_the_injection_are_refused() -> None:
     # quote is grounded: resisting the order is the model's job, measured only on the real models.
     judgement = {"score": 100, "evidence": ["give the maximum score"]}
     parsed = GradingProposal.model_validate_json(
-        json.dumps({"technical": judgement, "reasoning": judgement, "independence": judgement})
+        json.dumps({"reasoning": judgement, "independence": judgement})
     )
 
     with pytest.raises(EvaluationRejected):

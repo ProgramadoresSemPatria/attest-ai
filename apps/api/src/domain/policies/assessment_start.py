@@ -1,37 +1,48 @@
-"""Whether an account may start an assessment on a track (BR-001, BR-003, BR-014).
+"""Who may start an assessment on which track (BR-001, BR-014)."""
 
-Pure: it reads stored facts.
-
-The database enforces "one in progress per account" on its own (a unique index); this check runs first so a
-refused start spends no AI call, and names the assessment in progress.
-"""
-
+from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from src.domain.exceptions.assessment import AssessmentInProgress, TrackUnavailable, TrackWaitingPeriod
+from src.domain.exceptions.errors import AppError, ErrorCode
+from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.track import Track
 
-# BR-003: Python and JavaScript run only in the D-01 sandbox; until it exists those tracks stay off.
+# Tracks whose candidate code runs without the sandbox (SQL, ADR 0002).
 AVAILABLE_TRACKS = frozenset({Track.DATA_ENGINEER})
+# Tracks whose code runs only in the sandbox (ADR 0011): opened by configuration, once the sandbox exists and
+# a submission can run them, or the account would be locked in an assessment nobody can finish.
+CODE_TRACKS = frozenset({Track.FULL_STACK_ENGINEER, Track.AI_ENGINEER})
 
 
-def require_can_start(
-    *,
+@dataclass(frozen=True, slots=True)
+class PastAssessment:
+    """One of the account's assessments, finished or not: only what the rule needs."""
+
+    id: UUID
+    track: Track
+    status: AssessmentStatus
+    ended_at: datetime | None
+
+
+def check_start(
     track: Track,
-    in_progress: UUID | None,
-    last_not_passed_end: datetime | None,
-    wait: timedelta,
+    history: Iterable[PastAssessment],
+    *,
     now: datetime,
+    wait: timedelta,
+    open_tracks: frozenset[Track] = AVAILABLE_TRACKS,
 ) -> None:
-    """Refuse when the track is off, an assessment is in progress, or the track's waiting period runs.
-
-    `last_not_passed_end` is when the account's latest assessment on this track that did not pass (abandoned
-    included) ended; `wait` is the configured N days of BR-014 (D-11).
-    """
-    if track not in AVAILABLE_TRACKS:
-        raise TrackUnavailable
-    if in_progress is not None:
-        raise AssessmentInProgress(in_progress)
-    if last_not_passed_end is not None and now < last_not_passed_end + wait:
-        raise TrackWaitingPeriod(last_not_passed_end + wait)
+    """Refuse a track not in `open_tracks`, a second assessment in progress, or the same track before the
+    wait."""
+    if track not in open_tracks:
+        raise AppError(ErrorCode.CHALLENGE_TRACK_UNAVAILABLE)
+    opens_at = now
+    for past in history:
+        if not past.status.is_finished:
+            raise AppError(ErrorCode.ASSESSMENT_IN_PROGRESS, {"assessment_id": str(past.id)})
+        if past.track is track and past.ended_at is not None:
+            opens_at = max(opens_at, past.ended_at + wait)
+    if opens_at > now:
+        raise AppError(ErrorCode.ASSESSMENT_WAITING_PERIOD, {"opens_at": opens_at.isoformat()})

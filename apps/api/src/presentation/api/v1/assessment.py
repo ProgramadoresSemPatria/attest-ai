@@ -1,162 +1,74 @@
-"""The logged-in candidate's own assessment: read it, get its report and feedback, abandon it.
+"""The candidate's own assessments (BR-007, BR-014, BR-015, BR-017, BR-018); `POST /challenge/generate`
+starts one.
 
-Owner-only (BR-014, BR-015): another account's assessment answers the same 404 as an unknown one. Every
-answer is `no-store`. The report and the feedback are separate calls, each with the route's AI deadline, and
-each stored once: calling again returns what is stored, and a failed feedback keeps the stored report. When no
-provider answers, the call answers 503 and the assessment stays pending; the same call resumes it (BR-006).
+The account comes from the session only: another account's assessment answers the same 404 as an unknown one.
+Every answer is `private, no-store`. Reading a pending assessment tries its grade again (BR-018), within the
+route's AI deadline; it answers the assessment as stored either way.
 """
 
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
-from src.application.dto.assessment import AssessmentRecord, StoredTurn
-from src.application.dto.challenge import QueryOutcome, QueryRows
-from src.application.services.feedback import CandidateFeedback, FeedbackPoint
-from src.application.services.submission_document import locate
-from src.domain.value_objects.report_scores import ReportScores
 from src.presentation.api.ai_deadline import route_ai_operation
+from src.presentation.dependencies.assessment import AssessmentsDep, private_no_store
 from src.presentation.dependencies.auth import CurrentAccountDep
-from src.presentation.dependencies.challenge import AssessmentLifecycleDep, no_store
 from src.presentation.schemas.assessment import (
-    AssessmentOut,
-    AssessmentRequest,
-    CitationOut,
-    FeedbackOut,
-    FeedbackPointOut,
-    InterviewStepOut,
-    PartSubmissionOut,
-    QueryResultOut,
-    ReportOut,
-    SubmissionOut,
-    TurnOut,
+    AccountAssessmentsResponse,
+    AssessmentResponse,
+    FeedbackResponse,
+    ReportResponse,
+    account_assessments_response,
+    assessment_response,
+    feedback_response,
+    report_response,
 )
-from src.presentation.schemas.challenge import challenge_out
 
-router = APIRouter(prefix="/assessment", tags=["Assessment"], dependencies=[Depends(no_store)])
-
-
-@router.get("/{assessment_id}", response_model=AssessmentOut)
-async def read_assessment(
-    assessment_id: UUID, account: CurrentAccountDep, lifecycle: AssessmentLifecycleDep
-) -> AssessmentOut:
-    return assessment_out(await lifecycle.view(account.id, assessment_id))
+router = APIRouter(prefix="/assessment", tags=["Assessment"], dependencies=[Depends(private_no_store)])
 
 
-@router.post("/report", response_model=ReportOut)
-async def report(
-    payload: AssessmentRequest, account: CurrentAccountDep, lifecycle: AssessmentLifecycleDep
-) -> ReportOut:
-    """The report's three scores, graded once after the interview ends (BR-007). No pass: D-03."""
+@router.get("")
+async def list_assessments(
+    account: CurrentAccountDep, assessments: AssessmentsDep
+) -> AccountAssessmentsResponse:
+    """The account's own assessments and each track's availability, for the dashboard (BR-001, BR-014)."""
+    return account_assessments_response(await assessments.overview(account.id))
+
+
+@router.get("/{assessment_id}")
+async def get_assessment(
+    assessment_id: UUID, account: CurrentAccountDep, assessments: AssessmentsDep
+) -> AssessmentResponse:
+    """The assessment with its challenge, the end of its time as the server counts it, and every stored step.
+    A pending one is graded first when an AI answers now."""
     with route_ai_operation():
-        scores = await lifecycle.report(account.id, payload.assessment_id)
-    return report_out(scores)
+        assessment = await assessments.get(account.id, assessment_id)
+    return assessment_response(assessment)
 
 
-@router.post("/feedback", response_model=FeedbackOut)
-async def feedback(
-    payload: AssessmentRequest, account: CurrentAccountDep, lifecycle: AssessmentLifecycleDep
-) -> FeedbackOut:
-    """The private feedback, written once after the report (BR-015)."""
+@router.post("/{assessment_id}/abandon")
+async def abandon_assessment(
+    assessment_id: UUID, account: CurrentAccountDep, assessments: AssessmentsDep
+) -> AssessmentResponse:
+    """End the assessment as not passed; the BR-014 wait starts now. 409 when it ended in another way."""
+    return assessment_response(await assessments.abandon(account.id, assessment_id))
+
+
+@router.post("/{assessment_id}/report")
+async def get_report(
+    assessment_id: UUID, account: CurrentAccountDep, assessments: AssessmentsDep
+) -> ReportResponse:
+    """The stored grade (BR-007). A pending assessment is graded now; 503 while no AI can (BR-018)."""
     with route_ai_operation():
-        written = await lifecycle.feedback(account.id, payload.assessment_id)
-    return feedback_out(written)
+        report = await assessments.report(account.id, assessment_id)
+    return report_response(report)
 
 
-@router.post("/abandon", response_model=AssessmentOut)
-async def abandon(
-    payload: AssessmentRequest, account: CurrentAccountDep, lifecycle: AssessmentLifecycleDep
-) -> AssessmentOut:
-    """End the assessment in progress as abandoned (BR-014): not passed, no certificate."""
-    return assessment_out(await lifecycle.abandon(account.id, payload.assessment_id))
-
-
-def assessment_out(record: AssessmentRecord) -> AssessmentOut:
-    """The candidate's view, field by field: the challenge without its answer key (BR-002)."""
-    submission = record.submission
-    codes = () if submission is None else submission.codes
-    return AssessmentOut(
-        assessment_id=record.id,
-        track=record.track,
-        status=record.status,
-        created_at=record.created_at,
-        ended_at=record.ended_at,
-        challenge=challenge_out(record.challenge),
-        submission=None
-        if submission is None
-        else SubmissionOut(
-            tests_passed=submission.tests.passed,
-            tests_total=submission.tests.total,
-            executions=submission.executions,
-            parts=tuple(
-                PartSubmissionOut(
-                    part=position,
-                    tests_passed=part.tests.passed,
-                    tests_total=part.tests.total,
-                    stopped=part.stopped,
-                    result=None if part.visible is None else _result_out(part.visible),
-                )
-                for position, part in enumerate(submission.parts, start=1)
-            ),
-            submitted_at=submission.submitted_at,
-        ),
-        turns=tuple(turn_out(turn, codes) for turn in record.turns),
-        interview_finished=record.interview_ended_at is not None,
-        report=None if record.report is None else report_out(record.report),
-        feedback=None if record.feedback is None else feedback_out(record.feedback),
-    )
-
-
-def step_out(record: AssessmentRecord, question: StoredTurn | None) -> InterviewStepOut:
-    return InterviewStepOut(
-        assessment=assessment_out(record),
-        question=None
-        if question is None or record.submission is None
-        else turn_out(question, record.submission.codes),
-        interview_finished=record.interview_ended_at is not None,
-    )
-
-
-def turn_out(turn: StoredTurn, codes: tuple[str, ...]) -> TurnOut:
-    located = locate(turn.citation, codes)
-    return TurnOut(
-        turn=turn.position,
-        question=turn.question,
-        citation=CitationOut(
-            part=None if located is None else located.part,
-            line_start=None if located is None else located.line_start,
-            line_end=None if located is None else located.line_end,
-            document_line_start=turn.citation.line_start,
-            document_line_end=turn.citation.line_end,
-            snippet=turn.citation.snippet,
-        ),
-        answer=turn.answer,
-    )
-
-
-def report_out(scores: ReportScores) -> ReportOut:
-    return ReportOut(
-        technical_score=scores.technical_score,
-        reasoning_score=scores.reasoning_score,
-        independence_score=scores.independence_score,
-    )
-
-
-def feedback_out(written: CandidateFeedback) -> FeedbackOut:
-    def points(entries: tuple[FeedbackPoint, ...]) -> tuple[FeedbackPointOut, ...]:
-        return tuple(FeedbackPointOut(text=entry.text, evidence=entry.evidence) for entry in entries)
-
-    return FeedbackOut(
-        strengths=points(written.strengths),
-        mistakes=points(written.mistakes),
-        improvements=points(written.improvements),
-        recommendations=written.recommendations,
-    )
-
-
-def _result_out(outcome: QueryOutcome) -> QueryResultOut:
-    if isinstance(outcome, QueryRows):
-        return QueryResultOut(
-            outcome="rows", columns=outcome.columns, rows=outcome.rows, truncated=outcome.truncated
-        )
-    return QueryResultOut(outcome="failed", failure=outcome.kind, message=outcome.message)
+@router.post("/{assessment_id}/feedback")
+async def get_feedback(
+    assessment_id: UUID, account: CurrentAccountDep, assessments: AssessmentsDep
+) -> FeedbackResponse:
+    """The private feedback, written once after the grade (BR-015); 503 while no AI answers."""
+    with route_ai_operation():
+        feedback = await assessments.feedback(account.id, assessment_id)
+    return feedback_response(feedback)

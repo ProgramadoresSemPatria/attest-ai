@@ -16,7 +16,6 @@ from src.application.dto.evaluation import AnswerKey, EvaluationEvidence, ModelP
 from src.application.services.evaluation_content import (
     CANDIDATE_CONTENT_RULE,
     INTERVIEW_MAX_TURNS,
-    INTERVIEW_MIN_TURNS,
     Quote,
     StrictSchema,
     answer_key_runs,
@@ -56,9 +55,9 @@ class QuestionDraft(StrictSchema):
 
 
 class QuestionProposal(StrictSchema):
-    """`question` is null only when the AI has nothing more to ask, allowed after the 2nd answer (BR-006)."""
+    """The next question. The server fixes how many are asked (BR-006): the AI never ends the interview."""
 
-    question: QuestionDraft | None
+    question: QuestionDraft
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -86,13 +85,11 @@ If `server_facts.must_cover_pasted_snippet` is true, cite the lines of one of \
 `candidate_content.telemetry.pasted_snippets` that is still in the submitted code. Never accuse the \
 candidate: a paste may come from allowed documentation or web search.
 
-If `server_facts.may_end` is true and nothing more is worth asking, reply {{"question": null}}.
-
 Never state or hint at the expected solution, a hidden test, an expected result or a score, and never write \
 a code block.
 
-Reply with JSON only, exactly in one of these shapes and with no other field:
-{{"question": {{"text": "...", "line_start": 1, "line_end": 1, "snippet": "..."}}}} or {{"question": null}}"""
+Reply with JSON only, exactly in this shape and with no other field:
+{{"question": {{"text": "...", "line_start": 1, "line_end": 1, "snippet": "..."}}}}"""
 
 
 def interview_prompt(evidence: EvaluationEvidence) -> ModelPrompt:
@@ -100,7 +97,6 @@ def interview_prompt(evidence: EvaluationEvidence) -> ModelPrompt:
     _require_open(evidence)
     facts = base_server_facts(evidence) | {
         "questions_asked": len(evidence.turns),
-        "may_end": len(evidence.turns) >= INTERVIEW_MIN_TURNS,
         "must_cover_pasted_snippet": _must_cover(evidence),
     }
     return ModelPrompt(system=INTERVIEW_SYSTEM_PROMPT, user=candidate_document(evidence, facts))
@@ -108,14 +104,10 @@ def interview_prompt(evidence: EvaluationEvidence) -> ModelPrompt:
 
 def accept_question(
     proposal: QuestionProposal, evidence: EvaluationEvidence, answer_key: AnswerKey
-) -> InterviewQuestion | None:
-    """The next question, None when the interview ends here, or `EvaluationRejected`."""
+) -> InterviewQuestion:
+    """The next question, or `EvaluationRejected`."""
     _require_open(evidence)
     draft = proposal.question
-    if draft is None:
-        if len(evidence.turns) < INTERVIEW_MIN_TURNS:
-            raise EvaluationRejected("interview.question", EvaluationRule.MISSING_QUESTION)
-        return None
     citation = CodeCitation(line_start=draft.line_start, line_end=draft.line_end, snippet=draft.snippet)
     defect = check_question(text=draft.text, citation=citation, code=evidence.submitted_code)
     if defect is not None:

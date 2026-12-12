@@ -43,9 +43,8 @@ from src.domain.exceptions.certificate import (
 from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHasher
 from src.infrastructure.database.certificate_repository import SqlCertificateRepository, _to_result
 from src.infrastructure.database.engine import create_engine, create_session_factory
-from src.infrastructure.database.models import AccountRow, CertificateRow
+from src.infrastructure.database.models import AccountRow, Base, CertificateRow
 from src.presentation.middleware.unhandled_errors import describe_exception
-from tests.certificate_tables import create_certificate_tables
 from tests.disposable_postgres import DISPOSABLE_PREFIX, disposable_database
 from tests.test_certificate_hash import (
     V1_DIGEST,
@@ -112,7 +111,13 @@ async def _with_tables(context: AbstractAsyncContextManager[AsyncEngine]) -> Asy
     # with the test.
     async with context as created:
         async with created.begin() as conn:
-            await conn.run_sync(create_certificate_tables)
+            await conn.run_sync(Base.metadata.create_all)
+            if created.dialect.name == "postgresql":
+                # Certificates here name made-up assessments, as SQLite allows. The foreign key itself is
+                # tested on the migrated tables (`test_migrations.py`).
+                await conn.execute(
+                    text("ALTER TABLE certificates DROP CONSTRAINT fk_certificates_assessment_id")
+                )
         yield created
 
 

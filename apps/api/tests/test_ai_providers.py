@@ -5,19 +5,27 @@ endpoints stand in for both providers; the real models are never called.
 """
 
 import json
+from typing import Annotated
 
 import httpx
 import pytest
 from fakeredis import FakeAsyncRedis, FakeServer
+from pydantic import Field, ValidationError
 
+from src.application.dto.challenge import PythonPartContent, TypeScriptPartContent
 from src.application.ports.ai import AiInvalidOutput, AiUnavailable, ModelsFor, TextModel
 from src.application.services import ai_output
+from src.application.services.ai_output import validated_any
 from src.application.services.ai_resilience import AiLimits, failures_key, guarded_in_order
-from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
-from src.domain.value_objects.report_scores import ReportScores
+from src.application.services.evaluation_content import StrictSchema
 from src.domain.value_objects.track import Track
 from src.infrastructure.ai import evaluation_schemas
-from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
+from src.infrastructure.ai.gemini_challenge import (
+    SYSTEM_PROMPTS,
+    AiEngineerChallengePayload,
+    DataEngineerChallengePayload,
+    GeminiChallengeService,
+)
 from src.infrastructure.ai.gemini_client import GeminiTextModel
 from src.infrastructure.ai.groq_client import URL as GROQ_URL
 from src.infrastructure.ai.groq_client import GroqTextModel
@@ -25,19 +33,14 @@ from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
 from src.infrastructure.redis.circuit_store import RedisCircuitStore
 from src.main import ai_providers, build_ai
 from tests.conftest import make_settings
-from tests.evaluation_fakes import evidence
 
 pytestmark = pytest.mark.anyio
 
 GEMINI_KEY = "test-gemini-key"
 GROQ_KEY = "test-groq-key"
 GROQ_MODEL = "test-llama"
-# A valid grading (BR-007): every score quotes the candidate's interview answers in `evidence()`.
-VALID = {
-    part: {"score": score, "evidence": ["keeps refunds out"]}
-    for part, score in (("technical", 70), ("reasoning", 60), ("independence", 80))
-}
-INVALID = {**VALID, "technical": {"score": 150, "evidence": ["keeps refunds out"]}}
+VALID = {"technical_score": 70, "reasoning_score": 60, "initial_question": "Why a LEFT JOIN?"}
+INVALID = {**VALID, "technical_score": 150}
 LIMITS = AiLimits(
     failure_threshold=3,
     cooldown_seconds=60,
@@ -47,16 +50,34 @@ LIMITS = AiLimits(
 )
 BOTH = {"gemini": LIMITS, "groq": LIMITS}
 ORDERS = {"name": "orders", "columns": [{"name": "id", "sql_type": "INTEGER"}], "rows": [["1"], ["2"]]}
+HIDDEN_DATASETS = [
+    {"edge_case": f"{count} orders", "tables": [{**ORDERS, "rows": [[str(n)] for n in range(count)]}]}
+    for count in (0, 1, 3, 4)
+]
 SQL_PART = {
     "statement": "Count the orders per day",
     "starter_code": "SELECT 1",
     "expected_solution": "SELECT count(*) FROM orders",
     "prepared_questions": ["Why count(*)?", "What if a day has no orders?"],
+    "row_order_matters": False,
     "visible_tables": [ORDERS],
-    "hidden_datasets": [{"edge_case": "no orders", "tables": [{**ORDERS, "rows": []}]}],
+    "hidden_datasets": HIDDEN_DATASETS,
 }
 # A valid Data Engineer challenge: 2 parts with 2 prepared questions each.
 CHALLENGE = {"scenario": "Orders per day", "parts": [SQL_PART, SQL_PART]}
+
+
+def code_part(extension: str) -> dict[str, object]:
+    """A valid Full Stack (`ts`) or AI Engineer (`py`) part: the candidate edits `solution.<extension>`."""
+    return {
+        "statement": "Read the invoice total from the model's answer",
+        "starter_code": "starter",
+        "expected_solution": "solved",
+        "prepared_questions": ["Why validate the answer?", "What if the total is missing?"],
+        "files": [{"path": f"model.{extension}", "content": "fake model"}],
+        "visible_tests": [{"path": f"test_total.{extension}", "content": "visible"}],
+        "hidden_tests": [{"path": f"test_case{n}.{extension}", "content": f"hidden {n}"} for n in range(4)],
+    }
 
 
 def groq_reply(output: dict[str, object] | None) -> httpx.Response:
@@ -123,12 +144,80 @@ def in_order(
     return guarded_in_order(models, counter=counter, circuit=circuit, limits_by_provider=limits)
 
 
-async def evaluate(models_for: ModelsFor, assessment_id: str = "a-0") -> ReportScores:
-    evaluation = AssessmentEvaluation(questions=models_for, grading=models_for, feedback=models_for)
-    return await evaluation.grade(assessment_id, evidence(code="select 1"))
+class Evaluated(StrictSchema):
+    """A stand-in for any validated AI step: what matters here is the providers' fallback, not the step."""
+
+    technical_score: Annotated[int, Field(ge=0, le=100)]
+    reasoning_score: Annotated[int, Field(ge=0, le=100)]
+    initial_question: str
+
+
+async def evaluate(models_for: ModelsFor, assessment_id: str | None = None) -> Evaluated:
+    return await validated_any(models_for(assessment_id), "Grade it.", "select 1", Evaluated)
 
 
 # --- Groq adapter --------------------------------------------------------------------------------------
+
+
+def test_br007_a_challenge_part_with_3_hidden_datasets_is_refused() -> None:
+    short = {**SQL_PART, "hidden_datasets": HIDDEN_DATASETS[:3]}
+
+    DataEngineerChallengePayload.model_validate(CHALLENGE)
+    with pytest.raises(ValidationError):
+        DataEngineerChallengePayload.model_validate({**CHALLENGE, "parts": [SQL_PART, short]})
+
+
+@pytest.mark.parametrize(
+    ("track", "extension", "parts", "content"),
+    [
+        (Track.FULL_STACK_ENGINEER, "ts", 3, TypeScriptPartContent),
+        (Track.AI_ENGINEER, "py", 2, PythonPartContent),
+    ],
+)
+async def test_br002_a_code_track_generates_its_parts_with_files_and_tests(
+    counter: RedisAttemptCounter,
+    circuit: RedisCircuitStore,
+    track: Track,
+    extension: str,
+    parts: int,
+    content: type[TypeScriptPartContent | PythonPartContent],
+) -> None:
+    provider = Provider(groq_reply({"scenario": "Invoices", "parts": [code_part(extension)] * parts}))
+    models_for = in_order({"groq": groq(provider)}, counter, circuit)
+
+    challenge = await GeminiChallengeService(dict.fromkeys(Track, models_for)).generate_challenge(track)
+
+    assert challenge.track is track
+    assert len(challenge.parts) == parts
+    for part in challenge.parts:
+        assert isinstance(part.content, content)
+        assert [test.path for test in part.content.hidden_tests] == [
+            f"test_case{n}.{extension}" for n in range(4)
+        ]
+        assert part.prepared_questions == ("Why validate the answer?", "What if the total is missing?")
+
+
+def test_br002_an_ai_engineer_challenge_of_the_wrong_shape_is_refused() -> None:
+    part = code_part("py")
+    hidden = part["hidden_tests"]
+    assert isinstance(hidden, list)
+    overwrites_the_solution = {**part, "files": [{"path": "solution.py", "content": "x"}]}
+
+    AiEngineerChallengePayload.model_validate({"scenario": "Invoices", "parts": [part, part]})
+    for parts in (
+        [part],
+        [part, part, part],
+        [part, {**part, "hidden_tests": hidden[:3]}],
+        [part, overwrites_the_solution],
+    ):
+        with pytest.raises(ValidationError):
+            AiEngineerChallengePayload.model_validate({"scenario": "Invoices", "parts": parts})
+
+
+def test_br003_the_ai_engineer_prompt_forbids_the_network_and_a_real_model() -> None:
+    prompt = SYSTEM_PROMPTS[Track.AI_ENGINEER]
+    assert "never calls a real model or the network" in prompt
+    assert "solution.py" in prompt
 
 
 async def test_groq_request_carries_model_messages_and_json_mode_with_the_key_out_of_the_url() -> None:
@@ -250,9 +339,9 @@ async def test_adr0001_groq_only_generates_the_challenge(
     provider = Provider(groq_reply(CHALLENGE))
     models_for = in_order({"groq": groq(provider)}, counter, circuit)
 
-    generated = await GeminiChallengeService(
-        {Track.DATA_ENGINEER: models_for, Track.FULL_STACK_ENGINEER: models_for}
-    ).generate_challenge(Track.DATA_ENGINEER)
+    generated = await GeminiChallengeService(dict.fromkeys(Track, models_for)).generate_challenge(
+        Track.DATA_ENGINEER
+    )
 
     assert generated.scenario == "Orders per day"
     assert len(provider.requests) == 1
@@ -336,9 +425,9 @@ async def test_adr0001_challenge_generation_passes_the_assessment_id_to_the_guar
         seen.append(assessment_id)
         return [Answers()]
 
-    await GeminiChallengeService(
-        {Track.DATA_ENGINEER: models_for, Track.FULL_STACK_ENGINEER: models_for}
-    ).generate_challenge(Track.DATA_ENGINEER, assessment_id="a-1")
+    await GeminiChallengeService(dict.fromkeys(Track, models_for)).generate_challenge(
+        Track.DATA_ENGINEER, assessment_id="a-1"
+    )
 
     assert seen == ["a-1"]
 

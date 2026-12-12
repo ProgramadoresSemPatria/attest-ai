@@ -10,6 +10,11 @@ BFF's limit, never a timeout the browser cannot tell apart from a dead API.
 
 A route whose AI work does not fit in 8 s splits it into separate steps, each a call of its own that the
 candidate can resume; it never raises this limit above what the BFF waits for.
+
+Two routes do more than AI work, and the BFF waits longer for them only (`LONG_REQUEST_TIMEOUTS_MS` in the
+same web file): `POST /challenge/generate` (one AI generation of up to about 100 s, then the check of every
+part's answer key in the sandbox) runs outside this operation, and `POST /challenge/submit` runs the tests
+outside it and only its first question inside it.
 """
 
 from collections.abc import Iterator
@@ -18,8 +23,10 @@ from typing import Final
 
 from src.application.services.ai_operation import DEFAULT_MAX_REQUESTS, AiOperation, ai_operation
 
-# The BFF's own limit, mirrored here: change both together.
+# The BFF's own limits, mirrored here: change both together.
 BFF_REQUEST_TIMEOUT_SECONDS: Final = 10.0
+BFF_GENERATE_TIMEOUT_SECONDS: Final = 150.0
+BFF_SUBMIT_TIMEOUT_SECONDS: Final = 60.0
 SYNC_AI_ROUTE_SECONDS: Final = 8.0
 
 

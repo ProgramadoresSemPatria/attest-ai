@@ -82,3 +82,24 @@ Retries alone make every call pay the whole cycle during an outage: up to three 
 - A short provider hiccup can open the circuit and send a few candidates prepared questions that a retry would have avoided; the cool-down bounds it, and the recorded question source shows it.
 - Redis becomes a dependency of every AI call; its outage degrades the interview to prepared questions instead of failing it.
 - The API runs a background job: with several instances only one probes per interval, and the probe's trial calls count toward the provider's per-minute budget.
+
+## Amendment (2026-12-12: Blueprints are the fallback, for the challenge and the interview)
+
+The amendment above named Blueprints as what fills a challenge with both providers unavailable, without saying how. An unmerged proposal went further: every challenge from Blueprints, no AI. The product owner settled it: the AI is the default, Blueprints are plan B.
+
+- **When a Blueprint is used:** no provider gave a valid challenge within one time limit shared by both providers, every retry and every wait, or the challenge it gave failed the check before it is shown (BR-002). The limit is 20 seconds, set in configuration. The retries above alone add up to about 96 seconds, longer than a candidate or the web waits.
+- **How it is drawn:** each part has its own catalog, and each part is drawn on its own (BR-002), so 3 Blueprints for each of 2 parts give 9 combinations, each with new names and data.
+- **In the interview:** with both providers down, the next question is a prepared one (BR-006), from the AI's challenge or from the Blueprint.
+- **Grading has no fallback.** It waits as pending and is tried again when the candidate opens the result (BR-018). The team writes, with each Blueprint question, the points a good answer covers, so the AI grades it against the same points later.
+
+### Rejected in this amendment
+
+- **Blueprints for every challenge, no AI.** No wait, no quota and even difficulty, but the variety is only what the team writes: with a few Blueprints per part, candidates soon share the same structure. It becomes the better choice if real generation proves too slow or too uneven.
+- **Grading free text without an AI** (keywords, or a fixed score for a prepared question). Results would never wait, but a pasted or memorised answer would score as well as an understood one.
+- **Whole ready-made challenges, drawn one at a time.** Simpler to write, but 3 of them are 3 challenges, where 3 Blueprints per part are 9.
+
+### Consequences of the amendment
+
+- The team writes and maintains Blueprints, an estimated 2 to 4 hours each with tests. Until every part of a track has one, generation still refuses when the AI is down.
+- A candidate with a Blueprint and one with an AI challenge may face different difficulty. Quiet: only comparing the scores of the two groups shows it, so the stored challenge says where it came from.
+- If real generation usually takes longer than the limit, almost every challenge becomes a Blueprint. Also quiet, and not measured yet: time it with the real model before settling the limit.

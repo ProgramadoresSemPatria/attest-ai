@@ -1,5 +1,5 @@
 import { ERROR_CODES } from "@/constants/errorCodes";
-import { API_PREFIX, apiBaseUrl, forwardedHeaders, REQUEST_TIMEOUT_MS } from "@/server/utils/fastapi/config";
+import { API_PREFIX, apiBaseUrl, forwardedHeaders, requestTimeoutMs } from "@/server/utils/fastapi/config";
 import {
   type ApiError,
   type ApiErrorBody,
@@ -71,7 +71,7 @@ async function proxy(req: Request, ctx: RouteContext<"/api/v1/[...path]">): Prom
       method: req.method,
       headers,
       body,
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(requestTimeoutMs(req.method, `/${path.join("/")}`)),
       cache: "no-store",
       redirect: "manual",
     });

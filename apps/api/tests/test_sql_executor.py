@@ -1,251 +1,235 @@
-"""BR-003 and ADR 0002: candidate SQL runs in a child process, locked, limited, and killed on time.
+"""BR-003 and ADR 0002: candidate SQL runs in a child process that reaches no file, network or secret.
 
-These run the real child (`python -I sql_child.py`) with DuckDB. The resource cases prove the operating-system
-limits only on Linux and macOS: on Windows only the wall-clock kill applies (ADR 0002 amendment).
+The operating-system limits (`RLIMIT_AS`, `RLIMIT_CPU`) exist on Linux only, and DuckDB's own memory limit
+stops these queries first: the memory case proves that one.
 """
 
 import asyncio
-import os
-import sys
 import time
+from pathlib import Path
 
-import anyio
 import pytest
 
-from src.application.dto.challenge import (
-    Dataset,
-    ExecutionFailure,
-    QueryFailed,
-    QueryRows,
-    SqlRun,
-    TableColumn,
-    TableData,
+from src.application.dto.challenge import TableColumn, TableData
+from src.application.ports.execution import ExecutionBusy, ExecutionFailed, ExecutionFailure, ExecutionResult
+from src.infrastructure.execution.duckdb_executor import DuckDbExecutor, child_environment
+
+ORDERS = TableData(
+    name="orders",
+    columns=(
+        TableColumn("id", "INTEGER"),
+        TableColumn("customer", "VARCHAR"),
+        TableColumn("total", "DECIMAL(18,2)"),
+        TableColumn("paid", "BOOLEAN"),
+        TableColumn("day", "DATE"),
+    ),
+    rows=(("1", "ana", "10.50", "true", "2026-01-31"), ("2", "", None, "false", None)),
 )
-from src.application.ports.challenge import ExecutorBusy
-from src.infrastructure.execution import sql_executor
-from src.infrastructure.execution.sql_executor import SubprocessSqlExecutor
-from tests.assessment_fakes import CORRECT_SOLUTION, EXPECTED_SOLUTION, HIDDEN, VISIBLE
-
-pytestmark = pytest.mark.anyio
-
-POSIX_LIMITS = pytest.mark.skipif(sys.platform == "win32", reason="operating-system limits are POSIX only")
+ENDLESS = "SELECT count(*) FROM range(1000000000000) a, range(1000) b"
 
 
-DATASET: Dataset = (VISIBLE,)
-
-
-async def run(
-    candidate: str,
+def executor(
     *,
-    datasets: tuple[Dataset, ...] = (DATASET,),
-    expected: str = EXPECTED_SOLUTION,
-    limit: float = 5.0,
-) -> SqlRun:
-    return await SubprocessSqlExecutor(max_concurrent=2).run(
-        datasets=datasets, expected=expected, candidate=candidate, time_limit_seconds=limit
+    timeout_seconds: float = 10,
+    memory_mb: int = 256,
+    max_rows: int = 1000,
+    max_concurrent: int = 2,
+    slot_wait_seconds: float = 5,
+    max_output_bytes: int = 1_000_000,
+) -> DuckDbExecutor:
+    return DuckDbExecutor(
+        timeout_seconds=timeout_seconds,
+        memory_mb=memory_mb,
+        max_rows=max_rows,
+        max_concurrent=max_concurrent,
+        slot_wait_seconds=slot_wait_seconds,
+        max_output_bytes=max_output_bytes,
     )
 
 
-def assert_stopped_or_limited(result: SqlRun) -> None:
-    """Killed (time or operating-system limit) or refused by DuckDB's own memory cap: never rows."""
-    if result.stopped is None:
-        assert candidate_failure(result).kind is ExecutionFailure.RESOURCE_LIMIT
-    else:
-        assert result.stopped in {ExecutionFailure.TIME_LIMIT, ExecutionFailure.RESOURCE_LIMIT}
-        assert result.cases == ()
+def run(
+    query: str, tables: tuple[TableData, ...] = (ORDERS,), using: DuckDbExecutor | None = None
+) -> ExecutionResult:
+    return asyncio.run((using or executor()).run(tables, query))
 
 
-def candidate_failure(result: SqlRun) -> QueryFailed:
-    assert result.stopped is None
-    [case] = result.cases
-    assert isinstance(case.candidate, QueryFailed)
-    return case.candidate
+def test_returns_the_rows_of_the_query_on_the_given_tables() -> None:
+    result = run("SELECT * FROM orders ORDER BY id")
+    assert result.rows == ((1, "ana", 10.5, True, "2026-01-31"), (2, "", None, False, None))
+    assert result.truncated is False
 
 
-async def test_a_query_runs_on_each_dataset_with_the_expected_solution_beside_it() -> None:
-    result = await run(CORRECT_SOLUTION, datasets=(DATASET, (HIDDEN,)))
+def test_an_empty_table_is_created_with_its_columns() -> None:
+    empty = TableData(name="orders", columns=ORDERS.columns, rows=())
+    assert run("SELECT count(*), max(total) FROM orders", (empty,)).rows == ((0, None),)
 
-    assert result.stopped is None
-    visible, hidden = result.cases
-    assert isinstance(visible.candidate, QueryRows)
-    assert visible.candidate.columns == ("customer_id", "total")
-    assert sorted(visible.candidate.rows) == [(1, 10.0), (2, 7.5)]
-    assert isinstance(hidden.expected, QueryRows)
-    assert hidden.expected.rows == ((3, 4.0),)
+
+def test_table_and_column_names_are_quoted_never_run_as_sql() -> None:
+    name = 'o"; DROP TABLE orders; --'
+    odd = TableData(name=name, columns=(TableColumn('a "b"', "INTEGER"),), rows=(("7",),))
+    assert run(
+        'SELECT (SELECT count(*) FROM orders), * FROM "o""; DROP TABLE orders; --"', (ORDERS, odd)
+    ).rows == ((2, 7),)
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        TableData(name="t", columns=(TableColumn("n", "INTEGER"),), rows=(("abc",),)),
+        TableData(name="t", columns=(TableColumn("n", "INTEGER); DROP TABLE t; --"),), rows=()),
+    ],
+)
+def test_tables_that_do_not_load_are_a_dataset_failure_not_a_query_one(broken: TableData) -> None:
+    with pytest.raises(ExecutionFailed) as failed:
+        run("SELECT 1", (broken,))
+    assert failed.value.reason is ExecutionFailure.DATASET
+
+
+def test_rows_beyond_the_cap_are_cut_and_flagged() -> None:
+    result = run("SELECT * FROM range(10)", using=executor(max_rows=3))
+    assert len(result.rows) == 3
+    assert result.truncated is True
 
 
 @pytest.mark.parametrize(
     "query",
     [
-        "SELECT * FROM read_csv('/etc/passwd')",
-        "SELECT * FROM read_text('/etc/hostname')",
-        "SELECT * FROM 'https://example.com/data.csv'",
-        "SELECT * FROM read_json('http://169.254.169.254/latest/meta-data')",
-        "COPY shop_orders TO '/tmp/attest-exfiltrated.csv'",
-        "ATTACH '/tmp/attest-other.db'",
+        "SELECT content FROM read_text('server.txt')",
+        "SELECT content FROM read_text('/proc/self/environ')",
+        "SELECT * FROM read_csv('server.txt')",
+        "SELECT * FROM glob('*')",
+        "SELECT * FROM read_csv('https://example.com/data.csv')",
+        "ATTACH 'stolen.db'",
+        "COPY orders TO 'leak.csv'",
         "INSTALL httpfs",
         "LOAD httpfs",
-        "SET enable_external_access = true",
-        "SET lock_configuration = false",
-        "SET memory_limit = '64GB'",
-    ],
-    ids=[
-        "read-file",
-        "read-text",
-        "url",
-        "metadata-url",
-        "copy-out",
-        "attach",
-        "install",
-        "load",
-        "unlock-access",
-        "unlock-config",
-        "raise-memory",
+        "SELECT getenv('SECRET_KEY')",
     ],
 )
-async def test_br003_files_network_extensions_and_settings_are_refused_with_no_server_detail(
-    query: str,
+def test_br003_files_network_environment_and_extensions_are_refused_without_server_detail(
+    query: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    failure = candidate_failure(await run(query))
-
-    assert failure.kind is ExecutionFailure.FORBIDDEN
-    assert failure.message is None  # DuckDB's own text names server paths and its version
-
-
-async def test_br003_the_child_reads_no_environment_variable(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SECRET_KEY", "parent-secret-value")
-    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pw@db/attest")
-
-    if os.name != "nt":
-        assert sql_executor._child_environment() == {}
-    result = await run("SELECT current_setting('home_directory') AS home")
-    assert result.stopped is None
-    assert "parent-secret-value" not in repr(result)
-    failure = await run("SELECT getenv('SECRET_KEY')")
-    assert isinstance(failure.cases[0].candidate, QueryFailed)
+    # A folder of its own: the file exists, so only the lock refuses it, and a leak stays in here.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "server.txt").write_text("server-file-content")
+    monkeypatch.setenv("SECRET_KEY", "server-secret")
+    with pytest.raises(ExecutionFailed) as refused:
+        run(query)
+    message = str(refused.value)
+    assert refused.value.reason is ExecutionFailure.QUERY
+    for detail in ("server-file-content", "server-secret", str(tmp_path), str(Path.home())):
+        assert detail not in message
+    assert [file.name for file in tmp_path.iterdir()] == ["server.txt"]
 
 
-async def test_br003_a_sql_error_keeps_duckdbs_message_about_the_candidates_own_query() -> None:
-    failure = candidate_failure(await run("SELECT no_such_column FROM shop_orders"))
-
-    assert failure.kind is ExecutionFailure.SQL_ERROR
-    assert failure.message is not None
-    assert "no_such_column" in failure.message
-
-
-async def test_br003_an_endless_recursive_query_is_killed_at_the_time_limit() -> None:
-    endless = "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT count(*) FROM r"
-    started = time.monotonic()
-
-    assert_stopped_or_limited(await run(endless, limit=1.5))
-    assert time.monotonic() - started < 4.0
-
-
-@POSIX_LIMITS
-async def test_br003_an_exploding_cross_join_is_stopped_and_never_passes() -> None:
-    exploding = "SELECT sum(a.range * b.range) FROM range(100000000) a, range(100000000) b"
-
-    assert_stopped_or_limited(await run(exploding, limit=2.0))
-
-
-@POSIX_LIMITS
-async def test_br003_a_query_past_the_memory_limit_fails_as_a_resource_limit() -> None:
-    hungry = "SELECT list(repeat('x', 1000)) FROM range(10000000)"
-
-    assert_stopped_or_limited(await run(hungry, limit=10.0))
-
-
-async def test_br003_two_executions_never_see_each_others_data() -> None:
-    first = await run("CREATE TABLE leaked AS SELECT 42 AS secret; SELECT * FROM leaked")
-    second = await run("SELECT * FROM leaked")
-
-    assert isinstance(first.cases[0].candidate, QueryRows)
-    assert candidate_failure(second).kind is ExecutionFailure.SQL_ERROR
-
-
-async def test_the_candidate_cannot_change_the_expected_solutions_data() -> None:
-    # Each query gets its own copy of the dataset: deleting rows first changes nothing for the other.
-    result = await run("DELETE FROM shop_orders; SELECT * FROM shop_orders")
-
-    [case] = result.cases
-    assert isinstance(case.expected, QueryRows)
-    assert len(case.expected.rows) == 2
-
-
-async def test_adr0002_a_full_executor_refuses_at_once_instead_of_queueing() -> None:
-    executor = SubprocessSqlExecutor(max_concurrent=1)
-    slow = "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT count(*) FROM r"
-    running = asyncio.create_task(
-        executor.run(datasets=(DATASET,), expected=EXPECTED_SOLUTION, candidate=slow, time_limit_seconds=1.0)
-    )
-    await asyncio.sleep(0.05)
-
-    with pytest.raises(ExecutorBusy):
-        await executor.run(
-            datasets=(DATASET,), expected="SELECT 1", candidate="SELECT 1", time_limit_seconds=1
-        )
-    await running
-
-
-def table(name: str, columns: dict[str, str], *rows: tuple[str | None, ...]) -> TableData:
-    return TableData(
-        name=name,
-        columns=tuple(TableColumn(name=column, sql_type=kind) for column, kind in columns.items()),
-        rows=rows,
-    )
-
-
-async def test_br003_tables_are_built_from_data_so_names_and_cells_never_run_as_sql() -> None:
-    hostile = "x\"; COPY (SELECT 1) TO '/tmp/attest-name.csv'; --"
-    dataset = (
-        table(
-            hostile,
-            {'a"b': "VARCHAR", "n": "INTEGER", "d": "DATE"},
-            ("'); DROP TABLE t; --", "7", "2026-01-31"),
-            ("", None, None),
-        ),
-    )
-    quoted = '"' + hostile.replace('"', '""') + '"'
-
-    result = await run(
-        f'SELECT "a""b", n, d FROM {quoted}',  # noqa: S608 (the test's own identifier, quoted)
-        datasets=(dataset,),
-        expected=f"SELECT count(*) FROM {quoted}",  # noqa: S608 (the test's own identifier, quoted)
-    )
-
-    [case] = result.cases
-    assert isinstance(case.candidate, QueryRows)
-    assert case.candidate.rows == (("'); DROP TABLE t; --", 7, "2026-01-31"), ("", None, None))
-    assert isinstance(case.expected, QueryRows)
-    assert case.expected.rows == ((2,),)
-    assert not await anyio.Path("/tmp/attest-name.csv").exists()  # noqa: S108 (the path the name names)
+def test_br003_the_child_gets_no_secret_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SECRET_KEY", "server-secret")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://server")
+    assert set(child_environment()) <= {"SYSTEMROOT"}
 
 
 @pytest.mark.parametrize(
-    "dataset",
+    "query",
     [
-        (table("t", {"n": "INTEGER"}, ("not a number",)),),
-        (table("t", {"n": "INTEGER"}, ("",)),),
-        (table("t", {"n": "INTEGER) ; SELECT 1; --"}, ("1",)),),
-        (table("t", {"n": "INTEGER"}, ("1",)), table("t", {"m": "INTEGER"})),
+        "SET enable_external_access = true",
+        "SET memory_limit = '64GB'",
+        "SET threads = 64",
+        "SET temp_directory = '.'",
     ],
-    ids=["text-in-integer", "empty-integer", "unknown-type", "repeated-table"],
 )
-async def test_a_dataset_that_does_not_load_runs_no_query(dataset: Dataset) -> None:
-    result = await run("SELECT 1", datasets=(dataset,), expected="SELECT 1")
-
-    [case] = result.cases
-    for outcome in (case.expected, case.candidate):
-        assert isinstance(outcome, QueryFailed)
-        assert outcome.kind is ExecutionFailure.INVALID_DATASET
-        assert outcome.message is None
+def test_br003_the_query_cannot_change_the_limits(query: str) -> None:
+    with pytest.raises(ExecutionFailed, match="locked"):
+        run(query)
 
 
-async def test_no_time_left_stops_the_run_before_starting_a_child() -> None:
-    result = await run(CORRECT_SOLUTION, limit=0)
-    assert result == SqlRun(cases=(), stopped=ExecutionFailure.TIME_LIMIT)
+@pytest.mark.parametrize(
+    "query",
+    [
+        ENDLESS,
+        "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT count(*) FROM r",
+    ],
+)
+def test_br003_a_query_past_the_time_limit_is_killed(query: str) -> None:
+    started = time.monotonic()
+    with pytest.raises(ExecutionFailed, match="time limit exceeded") as killed:
+        run(query, using=executor(timeout_seconds=2))
+    assert killed.value.reason is ExecutionFailure.TIME_LIMIT
+    assert time.monotonic() - started < 6
 
 
-async def test_unreadable_child_output_is_a_stopped_run_never_a_pass() -> None:
-    assert sql_executor._parse(b'{"cases": [{"expected": {"ok": true}}]}', 1).stopped is not None
-    assert sql_executor._parse(b"not json", 1).stopped is ExecutionFailure.RESOURCE_LIMIT
+@pytest.mark.parametrize(
+    "query",
+    [
+        "SELECT list(a.range) FROM range(1000000000) a",  # memory
+        "SELECT repeat('x', 5000000)",  # one cell above the output cap
+    ],
+)
+def test_br003_a_query_past_the_memory_or_output_limit_is_refused(query: str) -> None:
+    with pytest.raises(ExecutionFailed, match="resource limit exceeded") as refused:
+        run(query)
+    assert refused.value.reason is ExecutionFailure.RESOURCE_LIMIT
+
+
+def test_br003_two_executions_never_see_each_other_data() -> None:
+    run("CREATE TABLE secret AS SELECT 42 AS answer")
+    with pytest.raises(ExecutionFailed, match="secret"):
+        run("SELECT * FROM secret")
+
+
+@pytest.mark.parametrize("query", ["", "-- only a comment"])
+def test_an_empty_query_is_the_candidates_error(query: str) -> None:
+    with pytest.raises(ExecutionFailed, match="no statement") as failed:
+        run(query)
+    assert failed.value.reason is ExecutionFailure.QUERY
+
+
+def test_a_sql_error_reaches_the_candidate() -> None:
+    with pytest.raises(ExecutionFailed, match="missing_table") as failed:
+        run("SELECT * FROM missing_table")
+    assert failed.value.reason is ExecutionFailure.QUERY
+
+
+def test_adr0002_above_the_concurrency_cap_the_run_is_refused_after_a_bounded_wait() -> None:
+    async def both() -> list[ExecutionResult | BaseException]:
+        one = executor(max_concurrent=1, timeout_seconds=3, slot_wait_seconds=0.2)
+        return await asyncio.gather(one.run((), ENDLESS), one.run((), "SELECT 1"), return_exceptions=True)
+
+    first, second = asyncio.run(both())
+    assert isinstance(first, ExecutionFailed)
+    assert isinstance(second, ExecutionBusy)
+
+
+def test_a_cancelled_run_keeps_its_slot_until_the_child_ends() -> None:
+    async def scenario() -> None:
+        one = executor(max_concurrent=1, timeout_seconds=2, slot_wait_seconds=0.2)
+        abandoned = asyncio.create_task(one.run((), ENDLESS))
+        await asyncio.sleep(0.5)
+        abandoned.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await abandoned
+        with pytest.raises(ExecutionBusy):
+            await one.run((), "SELECT 1")
+        await asyncio.sleep(2.5)
+        assert (await one.run((), "SELECT 1")).rows == ((1,),)
+
+    asyncio.run(scenario())
+
+
+def test_the_api_keeps_answering_while_a_query_runs() -> None:
+    async def ticks_during_a_run() -> int:
+        run_task = asyncio.create_task(executor(timeout_seconds=1).run((), ENDLESS))
+        ticks = 0
+        while not run_task.done():
+            await asyncio.sleep(0.02)
+            ticks += 1
+        with pytest.raises(ExecutionFailed):
+            await run_task
+        return ticks
+
+    assert asyncio.run(ticks_during_a_run()) > 10
+
+
+def test_runs_under_the_selector_loop_that_reload_uses_on_windows() -> None:
+    # `fastapi dev` on Windows gives uvicorn a SelectorEventLoop, which cannot start asyncio subprocesses.
+    with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+        assert runner.run(executor().run((), "SELECT 1")).rows == ((1,),)

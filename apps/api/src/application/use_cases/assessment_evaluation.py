@@ -23,7 +23,7 @@ from src.application.services.feedback import (
     accept_feedback,
     feedback_prompt,
 )
-from src.application.services.grading import GradingProposal, accept_grading, grading_prompt
+from src.application.services.grading import AiScores, GradingProposal, accept_grading, grading_prompt
 from src.application.services.interview import (
     InterviewQuestion,
     QuestionProposal,
@@ -46,15 +46,15 @@ class AssessmentEvaluation:
 
     async def next_question(
         self, assessment_id: str, evidence: EvaluationEvidence, answer_key: AnswerKey
-    ) -> InterviewQuestion | None:
-        """The next question, or None when the AI ends the interview after the 2nd answer (BR-006)."""
+    ) -> InterviewQuestion:
+        """The next AI question about the submitted code (BR-006); how many are asked is the caller's."""
         prompt = interview_prompt(evidence)
         check = regenerating(QuestionProposal, lambda p: accept_question(p, evidence, answer_key))
         proposal = await _structured(self._questions, assessment_id, prompt, QuestionProposal, check)
         return accept_question(proposal, evidence, answer_key)
 
-    async def grade(self, assessment_id: str, evidence: EvaluationEvidence) -> ReportScores:
-        """The three authoritative scores of a finished interview (BR-007). No weight or pass: D-03."""
+    async def grade(self, assessment_id: str, evidence: EvaluationEvidence) -> AiScores:
+        """The reasoning and Independence scores of a finished interview (BR-007); `grade()` weighs them."""
         prompt = grading_prompt(evidence)
         check = regenerating(GradingProposal, lambda p: accept_grading(p, evidence))
         proposal = await _structured(self._grading, assessment_id, prompt, GradingProposal, check)

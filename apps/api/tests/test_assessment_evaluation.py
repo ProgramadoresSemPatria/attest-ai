@@ -13,7 +13,7 @@ import pytest
 
 from src.application.ports.ai import AiOutputRejected, AiUnavailable, ModelsFor, TextModel
 from src.application.services import ai_output
-from src.application.services.grading import GradingProposal
+from src.application.services.grading import AiScores, GradingProposal
 from src.application.use_cases.assessment_evaluation import AssessmentEvaluation, regenerating
 from src.domain.exceptions.evaluation import EvaluationRejected, EvaluationRule
 from src.domain.value_objects.report_scores import ReportScores
@@ -28,7 +28,7 @@ GROUNDED = ["keeps refunds out"]
 
 def grading(score: int = 70, quotes: list[str] = GROUNDED) -> str:
     judgement = {"score": score, "evidence": quotes}
-    return json.dumps({"technical": judgement, "reasoning": judgement, "independence": judgement})
+    return json.dumps({"reasoning": judgement, "independence": judgement})
 
 
 UNGROUNDED = grading(100, ["I benchmarked three window functions"])
@@ -69,7 +69,7 @@ async def test_ungrounded_scores_are_requested_again_and_never_kept() -> None:
 
     scores = await evaluation(model).grade("a-1", evidence())
 
-    assert scores == ReportScores(technical_score=70, reasoning_score=70, independence_score=70)
+    assert scores == AiScores(reasoning=70, independence=70)
     assert len(model.calls) == 2
 
 
@@ -88,7 +88,7 @@ async def test_the_next_provider_answers_when_the_first_stays_ungrounded() -> No
 
     scores = await evaluation(first, second).grade("a-1", evidence())
 
-    assert scores.technical_score == 55
+    assert scores.reasoning == 55
 
 
 @pytest.mark.parametrize("turns", [0, 1, 4])

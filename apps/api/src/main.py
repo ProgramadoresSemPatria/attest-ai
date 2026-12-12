@@ -1,42 +1,46 @@
+import asyncio
 import secrets
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import timedelta
 
-import httpx
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from src.application.dto.challenge import GeneratedChallenge
 from src.application.ports.ai import ModelsFor, TextModel
 from src.application.ports.auth import AttemptCounter, IdentityProviderClient, Mailer
 from src.application.ports.challenge import ChallengeGenerator
+from src.application.ports.execution import CodeExecutor, SqlExecutor
 from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
 from src.application.services.certificate_issuance import CertificateIssuance
+from src.application.services.part_tests import verify_challenge
 from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
-from src.application.use_cases.assessment_lifecycle import AssessmentLifecycle
+from src.application.use_cases.assessments import AssessmentUseCases
 from src.application.use_cases.auth import AuthUseCases
 from src.application.use_cases.candidate_name import CandidateNames
 from src.application.use_cases.certificate_issue import IssueCertificate
 from src.application.use_cases.certificate_verification import CertificateVerification
 from src.application.use_cases.provider_login import ProviderLoginUseCases
 from src.config import Settings, get_settings
+from src.domain.policies.assessment_start import AVAILABLE_TRACKS, CODE_TRACKS
 from src.domain.policies.auth_limits import ACCESS_TOKEN_TTL, OAUTH_ATTEMPT_TTL
 from src.domain.value_objects.identity_provider import IdentityProvider
+from src.domain.value_objects.track import Track
 from src.infrastructure.ai import evaluation_schemas, gemini_challenge
 from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
 from src.infrastructure.ai.gemini_client import PROVIDER as GEMINI
 from src.infrastructure.ai.gemini_client import GeminiTextModel
 from src.infrastructure.ai.groq_client import PROVIDER as GROQ
 from src.infrastructure.ai.groq_client import GroqTextModel
-from src.infrastructure.ai.http import ai_http_client
 from src.infrastructure.cryptography.access_tokens import JwtAccessTokens
 from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHasher
 from src.infrastructure.cryptography.oauth_attempts import JwtOAuthAttemptSealer
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher
 from src.infrastructure.database.account_repository import SqlAccountRepository
 from src.infrastructure.database.assessment_repository import (
-    SqlAssessmentStore,
+    SqlAssessmentRepository,
     SqlCertificateAssessmentReader,
 )
 from src.infrastructure.database.candidate_name_store import SqlCandidateNameStore
@@ -44,7 +48,9 @@ from src.infrastructure.database.certificate_repository import SqlCertificateRep
 from src.infrastructure.database.engine import create_engine, create_session_factory
 from src.infrastructure.email.resend import ResendMailer
 from src.infrastructure.email.senders import ConsoleMailer
-from src.infrastructure.execution.sql_executor import SubprocessSqlExecutor
+from src.infrastructure.execution.code_executor import SandboxCodeExecutor
+from src.infrastructure.execution.duckdb_executor import DuckDbExecutor
+from src.infrastructure.execution.railway_sandbox import RailwaySandbox
 from src.infrastructure.identity.github import GitHubIdentityProvider
 from src.infrastructure.identity.google import GoogleIdentityProvider
 from src.infrastructure.jobs.runner import JobRunner
@@ -145,8 +151,7 @@ def build_certificate_verification(engine: AsyncEngine | None) -> CertificateVer
 
 
 def build_certificate_issue(engine: AsyncEngine | None) -> IssueCertificate | None:
-    """Wire certificate issue over the stored assessments and names; None (the route answers 503) without a
-    database. The eligibility policy decides from what is stored; nothing here decides a pass (D-03)."""
+    """Wire certificate issue (BR-008) on the stored assessments and names; None (503) without a database."""
     if engine is None:
         return None
     sessions = create_session_factory(engine)
@@ -156,6 +161,38 @@ def build_certificate_issue(engine: AsyncEngine | None) -> IssueCertificate | No
         SqlCandidateNameStore(sessions),
         CertificateIssuance(SqlCertificateRepository(sessions, hasher), hasher, utc_now),
     )
+
+
+def build_assessments(
+    settings: Settings,
+    engine: AsyncEngine | None,
+    sql_executor: SqlExecutor,
+    code_executor: CodeExecutor | None,
+    evaluation: AssessmentEvaluation | None,
+) -> AssessmentUseCases | None:
+    """Wire the assessment lifecycle; None (its routes answer 503) without a database. Without an AI
+    provider (`evaluation` None) the interview asks prepared questions and grading waits (BR-018)."""
+    if engine is None:
+        return None
+
+    async def verify(challenge: GeneratedChallenge) -> None:
+        await verify_challenge(sql_executor, code_executor, challenge)
+
+    return AssessmentUseCases(
+        SqlAssessmentRepository(create_session_factory(engine)),
+        wait=timedelta(days=settings.assessment_wait_days),
+        challenge_minutes=settings.challenge_minutes,
+        open_tracks=open_tracks(settings),
+        verify=verify,
+        evaluation=evaluation,
+    )
+
+
+def open_tracks(settings: Settings) -> frozenset[Track]:
+    """Full Stack and AI Engineer open only when asked to and with a sandbox to run their code (BR-001)."""
+    if settings.code_tracks_open and settings.railway_sandbox_token.get_secret_value():
+        return AVAILABLE_TRACKS | CODE_TRACKS
+    return AVAILABLE_TRACKS
 
 
 def ai_limits(settings: Settings, provider: str) -> AiLimits:
@@ -180,7 +217,7 @@ def ai_limits(settings: Settings, provider: str) -> AiLimits:
 type RawModelFactory = Callable[[Mapping[str, object] | None, float | None], TextModel]
 
 
-def ai_providers(settings: Settings, client: httpx.AsyncClient | None = None) -> dict[str, RawModelFactory]:
+def ai_providers(settings: Settings) -> dict[str, RawModelFactory]:
     """The providers that are on, in the generation and grading order of ADR 0001: Gemini first, then Groq.
 
     A provider is on only with both its key and its model id: never another provider's key or a stand-in.
@@ -191,9 +228,7 @@ def ai_providers(settings: Settings, client: httpx.AsyncClient | None = None) ->
         gemini_model = settings.gemini_model
 
         def gemini(schema: Mapping[str, object] | None, temperature: float | None) -> TextModel:
-            return GeminiTextModel(
-                gemini_key, gemini_model, response_schema=schema, temperature=temperature, client=client
-            )
+            return GeminiTextModel(gemini_key, gemini_model, response_schema=schema, temperature=temperature)
 
         providers[GEMINI] = gemini
     groq_key = settings.groq_api_key.get_secret_value()
@@ -202,7 +237,7 @@ def ai_providers(settings: Settings, client: httpx.AsyncClient | None = None) ->
 
         def groq(schema: Mapping[str, object] | None, temperature: float | None) -> TextModel:
             return GroqTextModel(
-                groq_key, groq_model, json_output=schema is not None, temperature=temperature, client=client
+                groq_key, groq_model, json_output=schema is not None, temperature=temperature
             )
 
         providers[GROQ] = groq
@@ -222,11 +257,9 @@ def build_ai(
     None (the AI routes answer 503) with no provider on, and without Redis: it holds the circuits and the
     budgets, so without it every call is refused (fail closed).
     """
-    if not ai_providers(settings) or not settings.redis_url:
+    providers = ai_providers(settings)
+    if not providers or not settings.redis_url:
         return None, None, None, []
-    # One HTTP client, so one connection pool, for every AI provider; closed with the app.
-    http = ai_http_client()
-    providers = ai_providers(settings, http)
     redis = create_redis(settings.redis_url)
     counter = RedisAttemptCounter(redis)
     circuit = RedisCircuitStore(redis)
@@ -259,34 +292,7 @@ def build_ai(
     )
     runner = JobRunner(RedisJobLock(redis))
     runner.add("ai_circuit_probe", settings.ai_probe_interval_seconds, probe.run)
-    return generator, evaluation, runner, [http.aclose, redis.aclose]
-
-
-def build_assessment_lifecycle(
-    settings: Settings,
-    engine: AsyncEngine | None,
-    generator: ChallengeGenerator | None,
-    evaluation: AssessmentEvaluation | None,
-    attempts: AttemptCounter | None,
-) -> AssessmentLifecycle | None:
-    """Wire the assessment flow; None (its routes answer 503) without any piece it needs.
-
-    It needs the database (the assessments), Redis (the BR-010 counts), an AI provider (generation and
-    evaluation) and, in prod, the decided D-11 wait: without it BR-014 cannot be enforced, so nothing starts.
-    """
-    if engine is None or generator is None or evaluation is None or attempts is None:
-        return None
-    wait_days = settings.assessment_retry_wait_days
-    if wait_days is None and settings.is_prod:
-        return None
-    return AssessmentLifecycle(
-        store=SqlAssessmentStore(create_session_factory(engine)),
-        generator=generator,
-        executor=SubprocessSqlExecutor(max_concurrent=settings.sql_max_concurrent_runs),
-        evaluation=evaluation,
-        executions=attempts,
-        retry_wait=timedelta(days=wait_days or 0),
-    )
+    return generator, evaluation, runner, [redis.aclose]
 
 
 def create_app(
@@ -298,19 +304,18 @@ def create_app(
     certificate_verification: CertificateVerification | None = None,
     certificate_issue: IssueCertificate | None = None,
     candidate_names: CandidateNames | None = None,
+    assessments: AssessmentUseCases | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     closers: list[Closer] = []
-    # One engine, so one connection pool, for every use case wired here; created only if one needs it. The
-    # assessment flow needs it only with an AI provider and Redis (`build_assessment_lifecycle`).
+    # One engine, so one connection pool, for every use case wired here; created only if one needs it.
     engine: AsyncEngine | None = None
-    assessments_possible = bool(ai_providers(settings)) and bool(settings.redis_url)
-    if settings.database_url and (
-        auth is None
-        or certificate_verification is None
-        or candidate_names is None
-        or certificate_issue is None
-        or assessments_possible
+    if settings.database_url and None in (
+        auth,
+        certificate_verification,
+        certificate_issue,
+        candidate_names,
+        assessments,
     ):
         engine = create_engine(settings.database_url)
     if auth is None:
@@ -319,25 +324,42 @@ def create_app(
             provider_login = built_provider_login
         if attempts is None:
             attempts = built_attempts
+    sql_executor = DuckDbExecutor(
+        timeout_seconds=settings.execution_timeout_seconds,
+        memory_mb=settings.execution_memory_mb,
+        max_rows=settings.execution_max_rows,
+        max_concurrent=settings.execution_max_concurrent,
+    )
+    sandbox: RailwaySandbox | None = None
+    code_executor: SandboxCodeExecutor | None = None
+    if settings.railway_sandbox_token.get_secret_value():
+        sandbox = RailwaySandbox(settings.railway_sandbox_token)
+        code_executor = SandboxCodeExecutor(sandbox)
     if certificate_verification is None:
         certificate_verification = build_certificate_verification(engine)
-    if candidate_names is None and engine is not None:
-        candidate_names = CandidateNames(SqlCandidateNameStore(create_session_factory(engine)))
     if certificate_issue is None:
         certificate_issue = build_certificate_issue(engine)
+    if candidate_names is None and engine is not None:
+        candidate_names = CandidateNames(SqlCandidateNameStore(create_session_factory(engine)))
+    challenge_generator, evaluation, runner, ai_closers = build_ai(settings)
+    closers.extend(ai_closers)
+    if assessments is None:
+        assessments = build_assessments(settings, engine, sql_executor, code_executor, evaluation)
     if engine is not None:
         closers.append(engine.dispose)
-    challenge_generator, assessment_evaluation, runner, ai_closers = build_ai(settings)
-    closers.extend(ai_closers)
-    assessment_lifecycle = build_assessment_lifecycle(
-        settings, engine, challenge_generator, assessment_evaluation, attempts
-    )
+    if sandbox is not None:
+        closers.append(sandbox.aclose)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        warm = asyncio.create_task(sandbox.warm()) if sandbox is not None else None
         if runner is not None:
             await runner.start()
         yield
+        if warm is not None and not warm.done():
+            warm.cancel()
+            with suppress(asyncio.CancelledError):
+                await warm
         if runner is not None:
             # Before the closers: a running job must not use a closed Redis client.
             await runner.stop()
@@ -357,12 +379,13 @@ def create_app(
     app.state.auth = auth
     app.state.provider_login = provider_login
     app.state.certificate_verification = certificate_verification
-    # None without a database: the issue route answers 503. With one, it reads the stored assessments, so it
-    # issues only what the eligibility policy accepts: nothing until a pass decision is stored (D-03).
-    app.state.certificate_issue = certificate_issue
-    app.state.candidate_names = candidate_names  # None without a database: the name routes answer 503
+    app.state.assessments = assessments
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
-    app.state.assessment_lifecycle = assessment_lifecycle
+    app.state.challenge_generator = challenge_generator
+    app.state.certificate_issue = certificate_issue  # None without a database: the issue route answers 503
+    app.state.candidate_names = candidate_names  # None without a database: the name routes answer 503
+    app.state.sql_executor = sql_executor
+    app.state.code_executor = code_executor  # None without a token: Python and TypeScript parts cannot run
     register_error_handlers(app)
     app.middleware("http")(origin_guard(settings.allowed_origins))
     # Added last, so it wraps every other middleware: no exception reaches the server's own logging.

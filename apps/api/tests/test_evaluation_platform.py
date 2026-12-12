@@ -20,6 +20,7 @@ from src.application.services.ai_operation import (
     independent_ai_operation,
 )
 from src.application.services.ai_resilience import AiLimits, assessment_key, guarded_in_order
+from src.application.services.grading import AiScores
 from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
 from src.domain.value_objects.report_scores import ReportScores
 from src.infrastructure.ai import evaluation_schemas
@@ -35,7 +36,7 @@ pytestmark = pytest.mark.anyio
 
 def grading(score: int, quote: str = "keeps refunds out") -> dict[str, object]:
     judgement = {"score": score, "evidence": [quote]}
-    return {"technical": judgement, "reasoning": judgement, "independence": judgement}
+    return {"reasoning": judgement, "independence": judgement}
 
 
 VALID = grading(70)
@@ -108,7 +109,7 @@ async def test_structural_and_semantic_regeneration_draw_from_one_budget() -> No
     with ai_operation(max_requests=3) as operation:
         scores = await evaluation(plain(gemini(endpoint))).grade("a-1", evidence())
 
-    assert scores == ReportScores(technical_score=70, reasoning_score=70, independence_score=70)
+    assert scores == AiScores(reasoning=70, independence=70)
     assert len(endpoint.requests) == 3
     assert operation.requests_made == 3
 
@@ -132,7 +133,7 @@ async def test_retries_and_fallback_share_the_budget_with_regeneration() -> None
     with ai_operation(max_requests=5) as operation:
         scores = await evaluation(plain(gemini(down), groq(up))).grade("a-1", evidence())
 
-    assert scores.technical_score == 70
+    assert scores.reasoning == 70
     assert (len(down.requests), len(up.requests), operation.requests_made) == (3, 2, 5)
 
 
@@ -243,7 +244,7 @@ async def test_a_background_evaluation_opens_its_own_operation() -> None:
         task = asyncio.create_task(job())
     release.set()
 
-    assert await task == ReportScores(technical_score=70, reasoning_score=70, independence_score=70)
+    assert await task == AiScores(reasoning=70, independence=70)
     assert request.requests_made == 0
 
 
@@ -332,6 +333,6 @@ async def test_semantic_rejections_log_only_their_reason(caplog: pytest.LogCaptu
         await evaluation(plain(gemini(endpoint))).grade("a-1", evidence())
 
     logged = " ".join(record.getMessage() for record in caplog.records)
-    assert "reason=grading_technical__ungrounded_evidence" in logged
+    assert "reason=grading_reasoning__ungrounded_evidence" in logged
     assert "benchmarked" not in logged
     assert "refunds" not in logged

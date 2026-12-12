@@ -15,7 +15,9 @@ const API = "http://fastapi.test";
 const ID = "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c";
 const SESSION = "attest_access=access-1; attest_refresh=refresh-1";
 
-const REPORT = { technicalScore: 81, reasoningScore: 74, independenceScore: 90 };
+// FastAPI answers snake_case; the browser gets camelCase.
+const REPORT_WIRE = { technical_score: 81, reasoning_score: 74, independence_score: 90, final_score: 81, passed: true };
+const REPORT = { technicalScore: 81, reasoningScore: 74, independenceScore: 90, finalScore: 81, passed: true };
 const FEEDBACK = {
   strengths: [{ text: "Usou ROW_NUMBER corretamente.", evidence: "linha 4" }],
   mistakes: [],
@@ -25,34 +27,36 @@ const FEEDBACK = {
 
 // Values the assessment view carries that the results page never needs: they must not reach the browser.
 const PRIVATE = {
-  challenge: { seed: 7, statement: "SENTINEL-STATEMENT", datasetSql: "SENTINEL-DATASET" },
+  deadline: "2026-12-11T11:00:00Z",
+  scenario: "SENTINEL-SCENARIO",
+  parts: [{ statement: "SENTINEL-STATEMENT" }],
   submission: {
-    testsPassed: 3,
-    testsTotal: 5,
+    parts: [{ part: 1, code: "SENTINEL-CODE", answered: true, visible_pass: true, visible_error: null, hidden_passed: 3, hidden_total: 5 }],
     executions: 2,
-    stopped: null,
-    result: null,
-    submittedAt: "2026-12-11T10:05:00Z",
+    submitted_at: "2026-12-11T10:05:00Z",
   },
   turns: [
     {
       turn: 1,
+      part: 1,
       question: "SENTINEL-QUESTION",
-      citation: { lineStart: 1, lineEnd: 2, snippet: "SENTINEL-SNIPPET" },
+      source: "ai",
+      citation: { line_start: 1, line_end: 2, snippet: "SENTINEL-SNIPPET" },
       answer: "SENTINEL-ANSWER",
     },
   ],
+  questions_total: 2,
 };
 
 function view(overrides: Record<string, unknown> = {}) {
   return {
-    assessmentId: ID,
+    id: ID,
     track: "data_engineer",
-    status: "in_progress",
-    createdAt: "2026-12-11T10:00:00.123456Z",
-    endedAt: null,
-    interviewFinished: true,
-    report: REPORT,
+    status: "passed",
+    started_at: "2026-12-11T10:00:00.123456Z",
+    ended_at: "2026-12-11T10:20:00Z",
+    interview_finished: true,
+    report: REPORT_WIRE,
     feedback: FEEDBACK,
     ...PRIVATE,
     ...overrides,
@@ -124,7 +128,7 @@ describe("assessment.getResults", () => {
     assert.deepEqual(results, {
       assessmentId: ID,
       track: "data_engineer",
-      status: "in_progress",
+      status: "passed",
       createdAt: "2026-12-11T10:00:00.123456Z",
       interviewFinished: true,
       report: REPORT,
@@ -138,14 +142,14 @@ describe("assessment.getResults", () => {
   });
 
   it("passes null report and feedback through, for an assessment that has neither yet", async () => {
-    script = [{ status: 200, body: view({ report: null, feedback: null, interviewFinished: false }) }];
+    script = [{ status: 200, body: view({ status: "interviewing", report: null, feedback: null, interview_finished: false }) }];
     const results = await api().assessment.getResults({ sessionId: ID });
     assert.equal(results.report, null);
     assert.equal(results.feedback, null);
     assert.equal(results.interviewFinished, false);
   });
 
-  for (const status of ["in_progress", "passed", "not_passed", "abandoned"]) {
+  for (const status of ["generating", "in_progress", "submitted", "interviewing", "pending", "passed", "not_passed", "abandoned"]) {
     it(`keeps FastAPI's status ${status} as stored`, async () => {
       script = [{ status: 200, body: view({ status }) }];
       assert.equal((await api().assessment.getResults({ sessionId: ID })).status, status);
@@ -168,11 +172,12 @@ describe("assessment.getResults", () => {
   });
 
   for (const [label, body] of [
-    ["an unknown status", view({ status: "pending" })],
-    ["a score above 100", view({ report: { ...REPORT, technicalScore: 101 } })],
-    ["an extra report field", view({ report: { ...REPORT, finalScore: 82 } })],
+    ["an unknown status", view({ status: "finished" })],
+    ["a score above 100", view({ report: { ...REPORT_WIRE, technical_score: 101 } })],
+    ["an extra report field", view({ report: { ...REPORT_WIRE, weights: [30, 45, 25] } })],
+    ["a report missing the pass", view({ report: { ...REPORT_WIRE, passed: undefined } })],
     ["a feedback point with an extra field", view({ feedback: { ...FEEDBACK, mistakes: [{ text: "x", evidence: "y", answerKey: "z" }] } })],
-    ["a missing interviewFinished", { ...view(), interviewFinished: undefined }],
+    ["a missing interview_finished", { ...view(), interview_finished: undefined }],
   ] as const) {
     it(`answers BAD_GATEWAY for ${label}, never a partial result`, async () => {
       script = [{ status: 200, body }];
@@ -182,17 +187,17 @@ describe("assessment.getResults", () => {
 });
 
 describe("assessment.requestReport", () => {
-  it("posts only the assessment id and returns FastAPI's scores", async () => {
-    script = [{ status: 200, body: REPORT }];
+  it("posts to the assessment's report route with no body and returns FastAPI's grade", async () => {
+    script = [{ status: 200, body: REPORT_WIRE }];
     assert.deepEqual(await api().assessment.requestReport({ sessionId: ID }), { status: "ready", report: REPORT });
     const call = at(calls, 0);
     assert.equal(call.method, "POST");
-    assert.equal(call.url, `${API}/api/v1/assessment/report`);
-    assert.deepEqual(JSON.parse(call.body ?? "null"), { assessmentId: ID });
+    assert.equal(call.url, `${API}/api/v1/assessment/${ID}/report`);
+    assert.equal(call.body, null);
     assert.equal(call.headers.get("origin"), "https://attest.example");
   });
 
-  for (const reason of ["interview_not_finished", "finished", "step_running"] as const) {
+  for (const reason of ["interview_not_finished", "report_missing", "step_running"] as const) {
     it(`returns the step conflict ${reason} as an outcome`, async () => {
       script = [{ status: 409, body: errorBody("ASSESSMENT_STEP_CONFLICT", { reason }) }];
       assert.deepEqual(await api().assessment.requestReport({ sessionId: ID }), { status: "conflict", reason });
@@ -200,7 +205,7 @@ describe("assessment.requestReport", () => {
   }
 
   it("answers BAD_GATEWAY for a step conflict reason the report does not document", async () => {
-    script = [{ status: 409, body: errorBody("ASSESSMENT_STEP_CONFLICT", { reason: "report_missing" }) }];
+    script = [{ status: 409, body: errorBody("ASSESSMENT_STEP_CONFLICT", { reason: "finished" }) }];
     await rejectsWith(api().assessment.requestReport({ sessionId: ID }), "BAD_GATEWAY");
   });
 
@@ -215,18 +220,18 @@ describe("assessment.requestReport", () => {
   });
 
   it("answers BAD_GATEWAY for scores outside 0 to 100", async () => {
-    script = [{ status: 200, body: { ...REPORT, reasoningScore: -1 } }];
+    script = [{ status: 200, body: { ...REPORT_WIRE, reasoning_score: -1 } }];
     await rejectsWith(api().assessment.requestReport({ sessionId: ID }), "BAD_GATEWAY");
   });
 });
 
 describe("assessment.requestFeedback", () => {
-  it("posts only the assessment id and returns FastAPI's feedback", async () => {
+  it("posts to the assessment's feedback route with no body and returns FastAPI's feedback", async () => {
     script = [{ status: 200, body: FEEDBACK }];
     assert.deepEqual(await api().assessment.requestFeedback({ sessionId: ID }), { status: "ready", feedback: FEEDBACK });
     const call = at(calls, 0);
-    assert.equal(call.url, `${API}/api/v1/assessment/feedback`);
-    assert.deepEqual(JSON.parse(call.body ?? "null"), { assessmentId: ID });
+    assert.equal(call.url, `${API}/api/v1/assessment/${ID}/feedback`);
+    assert.equal(call.body, null);
   });
 
   for (const reason of ["report_missing", "finished", "step_running"] as const) {

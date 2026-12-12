@@ -27,11 +27,35 @@ VISIBLE = TableData(
     columns=COLUMNS,
     rows=(("1", "1", "10.00", "paid"), ("2", "1", "5.00", "refunded"), ("3", "2", "7.50", "paid")),
 )
-# Edge cases: a NULL amount, a customer with refunds only.
+# Edge cases: a NULL amount, a customer with refunds only, equal totals, a single row, refunds only. Four at
+# least: a part is solved from 3 of 4 hidden tests (BR-007, MIN_HIDDEN_CHECKS_PER_PART).
 HIDDEN = TableData(
     name="shop_orders",
     columns=COLUMNS,
     rows=(("1", "3", None, "paid"), ("2", "3", "4.00", "paid"), ("3", "4", "9.00", "refunded")),
+)
+HIDDEN_CASES: tuple[tuple[str, TableData], ...] = (
+    ("NULL amounts and refunds only", HIDDEN),
+    (
+        "two customers with equal totals",
+        TableData(
+            name="shop_orders",
+            columns=COLUMNS,
+            rows=(("1", "5", "3.00", "paid"), ("2", "6", "3.00", "paid"), ("3", "6", "1.00", "refunded")),
+        ),
+    ),
+    (
+        "a single paid order",
+        TableData(name="shop_orders", columns=COLUMNS, rows=(("1", "7", "2.50", "paid"),)),
+    ),
+    (
+        "refunds only",
+        TableData(
+            name="shop_orders",
+            columns=COLUMNS,
+            rows=(("1", "8", "6.00", "refunded"), ("2", "9", "1.00", "refunded")),
+        ),
+    ),
 )
 SCENARIO = "A shop reviews its paid orders per customer."
 STATEMENT = "For each customer, report the total amount of their paid orders: customer_id and paid_total."
@@ -63,9 +87,10 @@ def _part_output(statement: str, starter: str, expected: str) -> dict[str, objec
         "starter_code": starter,
         "expected_solution": expected,
         "prepared_questions": list(PREPARED),
+        "row_order_matters": False,
         "visible_tables": [_table_output(VISIBLE)],
         "hidden_datasets": [
-            {"edge_case": "NULL amounts and refunds only", "tables": [_table_output(HIDDEN)]}
+            {"edge_case": edge_case, "tables": [_table_output(table)]} for edge_case, table in HIDDEN_CASES
         ],
     }
 
@@ -88,7 +113,10 @@ def sql_part(statement: str, starter: str, expected: str) -> ChallengePart:
         prepared_questions=PREPARED,
         content=SqlPartContent(
             visible_tables=(VISIBLE,),
-            hidden_datasets=(HiddenDataset(edge_case="NULL amounts and refunds only", tables=(HIDDEN,)),),
+            hidden_datasets=tuple(
+                HiddenDataset(edge_case=edge_case, tables=(table,)) for edge_case, table in HIDDEN_CASES
+            ),
+            row_order_matters=False,
         ),
     )
 
@@ -118,8 +146,8 @@ CORRECT_SOLUTION_2 = "SELECT customer_id, count(*) AS n\nFROM shop_orders\nWHERE
 SOLUTIONS = [CORRECT_SOLUTION, CORRECT_SOLUTION_2]
 WRONG_SOLUTIONS = [WRONG_SOLUTION, WRONG_SOLUTION_2]
 
-# The submission as the AI reads it (`submitted_document`): line 1 is "-- Part 1", CORRECT_SOLUTION is lines
-# 2 to 5, "-- Part 2" is line 6. The questions below cite those document lines.
+# The submission as the AI reads it (`submitted_document`): line 1 is "=== Part 1 ===", CORRECT_SOLUTION is
+# lines 2 to 5, "=== Part 2 ===" is line 6. The questions below cite those document lines.
 
 
 def question(text: str, line: int, snippet: str) -> dict[str, object]:
@@ -131,7 +159,6 @@ SECOND_QUESTION = question(
     "What would sum(amount) give if every amount of a customer were NULL?", 2, "sum(amount)"
 )
 THIRD_QUESTION = question("Why GROUP BY customer_id and not by the order id?", 5, "GROUP BY customer_id")
-NO_QUESTION: dict[str, object] = {"question": None}
 
 ANSWERS = (
     "Refunded orders are not revenue, so the WHERE keeps refunds out before the sum.",
@@ -140,9 +167,10 @@ ANSWERS = (
 )
 
 
-def grading(score: int = 70, quote: str = "keeps refunds out") -> dict[str, object]:
+def grading(score: int = 80, quote: str = "keeps refunds out") -> dict[str, object]:
+    """The AI scores reasoning and Independence only; technical comes from the hidden tests (BR-007)."""
     judgement = {"score": score, "evidence": [quote]}
-    return {"technical": judgement, "reasoning": judgement, "independence": judgement}
+    return {"reasoning": judgement, "independence": judgement}
 
 
 def feedback() -> dict[str, object]:

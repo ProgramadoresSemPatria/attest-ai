@@ -15,8 +15,7 @@ export const requestFeedback = protectedProcedure
     try {
       const feedback = await callApi(ctx, {
         method: "POST",
-        path: `${API_PREFIX}/assessment/feedback`,
-        body: { assessmentId: input.sessionId },
+        path: `${API_PREFIX}/assessment/${input.sessionId}/feedback`,
         schema: FeedbackSchema,
       });
       return { status: "ready", feedback };

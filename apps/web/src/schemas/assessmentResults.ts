@@ -3,20 +3,51 @@ import { z } from "zod";
 import { TrackSchema } from "@/schemas/assessment";
 import { ScoreSchema } from "@/schemas/certificateVerification";
 
-// The candidate's own results: FastAPI `GET /api/v1/assessment/{id}`, `POST /assessment/report` and
-// `POST /assessment/feedback` (BR-006, BR-007, BR-015). Owner-only and private: nothing here is public (BR-009).
+// The candidate's own results: FastAPI `GET /api/v1/assessment/{id}`, `POST /assessment/{id}/report` and
+// `POST /assessment/{id}/feedback` (BR-006, BR-007, BR-015, BR-018). Owner-only and private: nothing here is
+// public (BR-009). FastAPI answers these routes in snake_case; the BFF hands the browser camelCase.
 //
 // The contract is `docs/assessment-api.md`; FastAPI's side is `apps/api/src/presentation/schemas/assessment.py`.
 
-/** FastAPI's `AssessmentStatus`: the four values it stores. Whether one passed is FastAPI's (D-03), never ours. */
-export const ResultsStatusSchema = z.enum(["in_progress", "passed", "not_passed", "abandoned"]);
+/** FastAPI's `AssessmentStatus`: the eight values it stores. Whether one passed is FastAPI's (BR-007), never ours. */
+export const ResultsStatusSchema = z.enum([
+  "generating",
+  "in_progress",
+  "submitted",
+  "interviewing",
+  "pending",
+  "passed",
+  "not_passed",
+  "abandoned",
+]);
 
-/** The report's three validated scores (BR-007). No final score, weight or pass: D-03 is open. */
+/** The stored grade (BR-007): the three scores, the weighted final score and FastAPI's pass, as stored. */
 export const ReportScoresSchema = z.strictObject({
   technicalScore: ScoreSchema,
   reasoningScore: ScoreSchema,
   independenceScore: ScoreSchema,
+  finalScore: ScoreSchema,
+  passed: z.boolean(),
 });
+
+/** FastAPI's report as it answers it, renamed for the browser. */
+export const ReportAnswerSchema = z
+  .strictObject({
+    technical_score: ScoreSchema,
+    reasoning_score: ScoreSchema,
+    independence_score: ScoreSchema,
+    final_score: ScoreSchema,
+    passed: z.boolean(),
+  })
+  .transform(
+    (report): ReportScores => ({
+      technicalScore: report.technical_score,
+      reasoningScore: report.reasoning_score,
+      independenceScore: report.independence_score,
+      finalScore: report.final_score,
+      passed: report.passed,
+    }),
+  );
 
 export const FeedbackPointSchema = z.strictObject({ text: z.string().min(1), evidence: z.string() });
 
@@ -36,13 +67,13 @@ const Timestamp = z.iso.datetime({ offset: true });
  * here and they never reach the browser. The parts it does read are strict.
  */
 export const AssessmentViewAnswerSchema = z.object({
-  assessmentId: z.uuid(),
+  id: z.uuid(),
   track: TrackSchema,
   status: ResultsStatusSchema,
-  createdAt: Timestamp,
-  endedAt: Timestamp.nullable(),
-  interviewFinished: z.boolean(),
-  report: ReportScoresSchema.nullable(),
+  started_at: Timestamp,
+  ended_at: Timestamp.nullable(),
+  interview_finished: z.boolean(),
+  report: ReportAnswerSchema.nullable(),
   feedback: FeedbackSchema.nullable(),
 });
 
@@ -64,7 +95,7 @@ export const ResultsInputSchema = z.object({ sessionId: z.uuid() });
  * request can meet. `step_running`: another request holds this step (a second tab, a retry); asking again
  * shortly reads what it stored.
  */
-export const ReportConflictSchema = z.enum(["interview_not_finished", "finished", "step_running"]);
+export const ReportConflictSchema = z.enum(["interview_not_finished", "report_missing", "step_running"]);
 export const FeedbackConflictSchema = z.enum(["report_missing", "finished", "step_running"]);
 
 /** Asking for the report: FastAPI's scores, or the step the assessment is not at. An outage is an error. */

@@ -20,11 +20,11 @@ export const getResults = protectedProcedure
       schema: AssessmentViewAnswerSchema,
     });
     return {
-      assessmentId: view.assessmentId,
+      assessmentId: view.id,
       track: view.track,
       status: view.status,
-      createdAt: view.createdAt,
-      interviewFinished: view.interviewFinished,
+      createdAt: view.started_at,
+      interviewFinished: view.interview_finished,
       report: view.report,
       feedback: view.feedback,
     };

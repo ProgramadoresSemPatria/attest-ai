@@ -1,34 +1,42 @@
-"""A synchronous AI route answers before the BFF gives up: its AI work gets one 8 s operation."""
+"""The AI work of a route fits in the BFF's wait, and the slow routes get a longer wait of their own.
+
+An interview step runs its AI inside one route operation of `SYNC_AI_ROUTE_SECONDS`; when the provider stalls,
+the candidate gets a prepared question within the budget instead of a timeout (BR-006). Generation and the
+submission's tests run outside that operation, and the BFF waits longer for those two routes only.
+"""
 
 import asyncio
 import re
 import time
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import pytest
-from fakeredis import FakeServer
 from fastapi import FastAPI
 from httpx import AsyncClient
-from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from src.application.dto.challenge import GeneratedChallenge
-from src.application.services.ai_operation import DEFAULT_MAX_REQUESTS, AiOperation, current_ai_operation
-from src.application.services.ai_output import validated_any
+from src.application.services.ai_operation import AiOperation, current_ai_operation
+from src.domain.policies.challenge_time import GENERATION_LIMIT
 from src.domain.value_objects.track import Track
 from src.infrastructure.ai.gemini_client import GeminiTextModel
 from src.presentation.api import ai_deadline
-from src.presentation.api.ai_deadline import BFF_REQUEST_TIMEOUT_SECONDS, SYNC_AI_ROUTE_SECONDS
-from tests.assessment_support import install_lifecycle
+from src.presentation.api.ai_deadline import (
+    BFF_GENERATE_TIMEOUT_SECONDS,
+    BFF_REQUEST_TIMEOUT_SECONDS,
+    BFF_SUBMIT_TIMEOUT_SECONDS,
+    SYNC_AI_ROUTE_SECONDS,
+)
+from tests.assessment_support import GENERATE, SUBMIT, Recording, install_assessments
 from tests.conftest import Outbox
-from tests.support import AUTH, create_verified_account, creds, error_code
-from tests.test_challenge_generation import challenge
+from tests.support import AUTH, create_verified_account, creds
+from tests.test_challenge_generation import PART
 
 pytestmark = pytest.mark.anyio
 
-GENERATE = "/api/v1/challenge/generate"
 EMAIL = "candidate@example.com"
 WEB_FASTAPI_CONFIG = Path(__file__).resolve().parents[2] / "web/src/server/utils/fastapi/config.ts"
 
@@ -38,16 +46,6 @@ async def login(client: AsyncClient, outbox: Outbox) -> None:
     assert (await client.post(f"{AUTH}/login", json=creds(EMAIL))).status_code == 200
 
 
-class RecordingGenerator:
-    def __init__(self) -> None:
-        self.seen: list[tuple[AiOperation | None, float]] = []
-
-    async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
-        operation = current_ai_operation()
-        self.seen.append((operation, operation.remaining_seconds() if operation else 0.0))
-        return challenge()
-
-
 class Drip(httpx.AsyncByteStream):
     async def __aiter__(self) -> AsyncIterator[bytes]:
         while True:
@@ -55,64 +53,96 @@ class Drip(httpx.AsyncByteStream):
             yield b" "
 
 
-class Payload(BaseModel):
-    statement: str
+def stalled_gemini() -> GeminiTextModel:
+    """The real Gemini client against a provider that never finishes its answer."""
+    return GeminiTextModel(
+        "g-key", "m", transport=httpx.MockTransport(lambda r: httpx.Response(200, stream=Drip()))
+    )
 
 
-class StalledGemini:
-    """The real Gemini client and validation, against a provider that never finishes its answer."""
+class RecordingGenerator:
+    def __init__(self) -> None:
+        self.seen: list[AiOperation | None] = []
 
     async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
-        model = GeminiTextModel(
-            "g-key", "m", transport=httpx.MockTransport(lambda r: httpx.Response(200, stream=Drip()))
-        )
-        await validated_any([model], "s", "u", Payload)
-        return challenge()
+        self.seen.append(current_ai_operation())
+        return GeneratedChallenge(track=track, seed=1, scenario="Orders per day", parts=(PART, PART))
+
+
+def web_timeouts() -> dict[str, int]:
+    source = WEB_FASTAPI_CONFIG.read_text(encoding="utf-8")
+    found = {"default": re.search(r"REQUEST_TIMEOUT_MS\s*=\s*([\d_]+)", source)}
+    for route in ("/challenge/generate", "/challenge/submit"):
+        found[route] = re.search(rf'"POST {re.escape(route)}":\s*([\d_]+)', source)
+    values: dict[str, int] = {}
+    for name, match in found.items():
+        assert match, f"{name} timeout not found in the web's FastAPI config"
+        values[name] = int(match.group(1).replace("_", ""))
+    return values
 
 
 def test_the_route_budget_leaves_response_overhead_under_the_bff_limit() -> None:
     assert BFF_REQUEST_TIMEOUT_SECONDS - SYNC_AI_ROUTE_SECONDS >= 2.0
 
 
-def test_the_mirrored_bff_limit_matches_the_web() -> None:
-    match = re.search(r"REQUEST_TIMEOUT_MS\s*=\s*([\d_]+)", WEB_FASTAPI_CONFIG.read_text(encoding="utf-8"))
-    assert match is not None
-    assert int(match.group(1).replace("_", "")) / 1000 == BFF_REQUEST_TIMEOUT_SECONDS
+def test_the_mirrored_bff_limits_match_the_web() -> None:
+    assert web_timeouts() == {
+        "default": BFF_REQUEST_TIMEOUT_SECONDS * 1000,
+        "/challenge/generate": BFF_GENERATE_TIMEOUT_SECONDS * 1000,
+        "/challenge/submit": BFF_SUBMIT_TIMEOUT_SECONDS * 1000,
+    }
 
 
-async def test_the_ai_work_runs_in_one_route_operation_closed_after_the_answer(
-    app: FastAPI, db_engine: AsyncEngine, redis_server: FakeServer, client: AsyncClient, outbox: Outbox
+def test_generation_fits_in_its_wait_and_ends_before_it_counts_as_stuck() -> None:
+    # Up to about 100 s of generation (3 attempts of 15 s on each of 2 providers) plus the answer-key check.
+    assert 100 < BFF_GENERATE_TIMEOUT_SECONDS < GENERATION_LIMIT.total_seconds()
+    # The submission's first question has its own 8 s; the tests get the rest.
+    assert BFF_SUBMIT_TIMEOUT_SECONDS - SYNC_AI_ROUTE_SECONDS >= 30
+
+
+async def test_generation_runs_outside_the_route_operation(
+    app: FastAPI, db_engine: AsyncEngine, client: AsyncClient, outbox: Outbox
 ) -> None:
     generator = RecordingGenerator()
-    install_lifecycle(app, db_engine, redis_server, generator=generator)
+    app.state.challenge_generator = generator
+    install_assessments(
+        app,
+        db_engine,
+        lambda: datetime.now(UTC),
+        questions=Recording(),
+        grading=Recording(),
+        feedback=Recording(),
+    )
     await login(client, outbox)
 
     response = await client.post(GENERATE, json={"track": "data_engineer"})
 
     assert response.status_code == 201
-    [(operation, remaining)] = generator.seen
-    assert operation is not None
-    assert SYNC_AI_ROUTE_SECONDS - 1 < remaining <= SYNC_AI_ROUTE_SECONDS
-    assert operation.max_requests == DEFAULT_MAX_REQUESTS
-    assert operation.closed
+    assert generator.seen == [None]
 
 
-async def test_a_stalled_provider_ends_in_503_within_the_route_budget(
-    app: FastAPI,
-    db_engine: AsyncEngine,
-    redis_server: FakeServer,
-    client: AsyncClient,
-    outbox: Outbox,
-    monkeypatch: pytest.MonkeyPatch,
+async def test_a_stalled_provider_gives_a_prepared_question_within_the_route_budget(
+    app: FastAPI, db_engine: AsyncEngine, client: AsyncClient, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # The same mechanism at 0.5 s instead of 8, so the test does not wait 8 s.
     monkeypatch.setattr(ai_deadline, "SYNC_AI_ROUTE_SECONDS", 0.5)
-    install_lifecycle(app, db_engine, redis_server, generator=StalledGemini())
+    app.state.challenge_generator = RecordingGenerator()
+    install_assessments(
+        app,
+        db_engine,
+        lambda: datetime.now(UTC),
+        questions=Recording(stalled_gemini()),
+        grading=Recording(),
+        feedback=Recording(),
+    )
     await login(client, outbox)
+    started = (await client.post(GENERATE, json={"track": "data_engineer"})).json()["id"]
 
-    started = time.monotonic()
-    response = await client.post(GENERATE, json={"track": "data_engineer"})
+    before = time.monotonic()
+    response = await client.post(
+        SUBMIT, json={"assessment_id": started, "parts": [PART.expected_solution, ""]}
+    )
 
-    assert response.status_code == 503
-    assert error_code(response) == "SERVICE_UNAVAILABLE"
-    assert time.monotonic() - started < 2.0
+    assert response.status_code == 200, response.text
+    assert response.json()["question"]["source"] == "prepared"
+    assert time.monotonic() - before < 3.0

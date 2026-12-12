@@ -8,6 +8,7 @@ import {
   isSessionCookie,
   parseCookieHeader,
   REQUEST_TIMEOUT_MS,
+  requestTimeoutMs,
   refreshCookieValue,
 } from "./config";
 import {
@@ -84,7 +85,7 @@ async function send<T>(ctx: ApiCallContext, call: ApiCall<T>): Promise<Response>
       method: call.method,
       headers,
       body: call.body === undefined ? undefined : JSON.stringify(call.body),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(requestTimeoutMs(call.method, call.path)),
       cache: "no-store",
       redirect: "manual",
     });
