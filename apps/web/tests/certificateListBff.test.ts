@@ -129,7 +129,7 @@ describe("certificate.listMine", () => {
     assert.equal(calls[0]?.url, `${API}/api/v1/account/certificates`);
   });
 
-  for (const input of [{ limit: 0 }, { limit: 51 }, { limit: 1.5 }, { cursor: "" }, { cursor: "x".repeat(513) }]) {
+  for (const input of [{ limit: 0 }, { limit: 51 }, { limit: 1.5 }, { cursor: "" }, { cursor: "x".repeat(257) }]) {
     it(`refuses ${JSON.stringify(input).slice(0, 40)} before asking FastAPI`, async () => {
       await rejectsWith(list(input), "BAD_REQUEST");
       assert.equal(calls.length, 0);

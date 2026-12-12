@@ -10,13 +10,16 @@ import { isCertificateId } from "@/utils/certificateVerification";
 /** Bounds of a page, as FastAPI accepts them (out of range answers 422). */
 export const CERTIFICATE_PAGE_MAX = 50;
 
+/** FastAPI refuses a longer cursor with 422; its own are 64 hex characters, but the contract keeps them opaque. */
+export const CURSOR_MAX = 256;
+
 /**
  * One page request. `cursor` is FastAPI's `nextCursor`, passed back as it came: opaque, never built here.
  * The name matches tRPC's infinite query input, so `useInfiniteQuery` can page through it.
  */
 export const CertificateListInputSchema = z.object({
   limit: z.int().min(1).max(CERTIFICATE_PAGE_MAX).optional(),
-  cursor: z.string().min(1).max(512).nullish(),
+  cursor: z.string().min(1).max(CURSOR_MAX).nullish(),
 });
 
 const CertificateHashSchema = z.string().refine(isCertificateId);
