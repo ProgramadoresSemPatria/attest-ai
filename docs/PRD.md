@@ -249,7 +249,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Login with Google and GitHub: accounts linked by the provider's id, one account per e-mail, each provider off without its credentials (BR-016, ADR 0007)
 - [x] Tests for BR-016, with the providers faked
 - [ ] Logged-in password change and account deletion
-- [ ] First migration (accounts), run against a real PostgreSQL
+- [x] First migration (accounts), run against a real PostgreSQL: `0001_accounts`, checked in CI against PostgreSQL 16 (upgrade a fresh database, `alembic check`, upgrade again, downgrade and back) and applied by Railway's pre-deploy command, never by the app; not yet run on the Railway database
 
 ### Step 2: Data Engineer track
 
