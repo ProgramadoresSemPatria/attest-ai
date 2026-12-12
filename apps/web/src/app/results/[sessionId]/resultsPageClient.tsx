@@ -125,7 +125,20 @@ export function ResultsPageClient({ sessionId }: ResultsPageClientProps) {
         )}
         <ReportScores finalScore={data.finalScore} scores={data.scores} />
         <ReportFeedback feedback={data.feedback} />
-        {data.status === "passed" && <CertificateBlock certificate={data.certificate} />}
+        {data.status === "passed" &&
+          (data.certificate ? (
+            <CertificateBlock certificate={data.certificate} />
+          ) : (
+            <Alert>
+              <AlertTitle>Aprovado · certificado em emissão.</AlertTitle>
+              <AlertDescription className="flex flex-col items-start gap-3">
+                Volte em alguns minutos.
+                <Button variant="outline" onClick={() => report.refetch()} className="h-11 sm:h-9">
+                  Atualizar
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ))}
       </main>
     </>
   );

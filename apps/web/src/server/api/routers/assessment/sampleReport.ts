@@ -3,8 +3,9 @@ import type { Report, ReportFeedback } from "@/schemas/assessment";
 /**
  * Sample report until FastAPI serves one (docs/frontend-plan.md, "Sample data for mockups"). The first
  * GRADING_MS after an assessment is first asked about read as "generating"; then the id's last character
- * picks the outcome, so every state can be tried: 0 not passed, 1 pending, anything else passed. Kept in
- * this server's memory: it resets on restart and is not shared between instances.
+ * picks the outcome, so every state can be tried: 0 not passed, 1 pending, 2 passed with the certificate not
+ * issued yet, anything else passed. Kept in this server's memory: it resets on restart and is not shared
+ * between instances.
  */
 const GRADING_MS = 3_000;
 const RETRY_WAIT_DAYS = 7;
@@ -53,6 +54,6 @@ export function sampleReport(sessionId: string): Report {
     finalScore: 82,
     scores: { technical: 88, reasoning: 80, independence: 76 },
     feedback: SAMPLE_FEEDBACK,
-    certificate: { id: SAMPLE_CERTIFICATE_ID, verificationUrl: null },
+    certificate: outcome === "2" ? null : { id: SAMPLE_CERTIFICATE_ID, verificationUrl: null },
   };
 }

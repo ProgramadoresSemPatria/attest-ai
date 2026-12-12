@@ -72,7 +72,12 @@ const FinishedReportFields = {
 export const ReportSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("generating"), track: TrackSchema }),
   z.object({ status: z.literal("pending"), track: TrackSchema }),
-  z.object({ status: z.literal("passed"), ...FinishedReportFields, certificate: ReportCertificateSchema }),
+  z.object({
+    status: z.literal("passed"),
+    ...FinishedReportFields,
+    /** Null while the certificate is not issued yet (e.g. the candidate has not given the name it carries). */
+    certificate: ReportCertificateSchema.nullable(),
+  }),
   z.object({
     status: z.literal("not_passed"),
     ...FinishedReportFields,

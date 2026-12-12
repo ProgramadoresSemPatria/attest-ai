@@ -19,7 +19,7 @@ export const getReport = protectedProcedure
   .output(ReportSchema)
   .query(({ input }) => {
     const report = sampleReport(input.sessionId);
-    if (report.status !== "passed") return report;
+    if (report.status !== "passed" || report.certificate === null) return report;
     const { id } = report.certificate;
     return { ...report, certificate: { id, verificationUrl: verificationUrl(id) } };
   });
