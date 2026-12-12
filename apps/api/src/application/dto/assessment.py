@@ -18,19 +18,39 @@ from src.domain.value_objects.track import Track
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class Submission:
-    """The solution and what the server's own execution of it gave (BR-004)."""
+class PartSubmission:
+    """One part's solution and what the server's own execution of it gave (BR-004)."""
 
     code: str = field(repr=False)
-    # Malformed telemetry was discarded at the door (BR-005).
-    telemetry: TelemetryEvidence | None = field(repr=False)
     tests: TestOutcome
-    # The executions the assessment spent (BR-007, BR-010). Only the submission runs code until D-05.
-    executions: int
-    # The candidate's own result on the visible dataset, cut to what is shown; None when the run stopped.
+    # The candidate's own result on the part's visible tables, cut to what is shown; None when the run
+    # stopped.
     visible: QueryOutcome | None = field(repr=False)
     stopped: ExecutionFailure | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Submission:
+    """The whole challenge's solution, one entry per part in the challenge's order (BR-004)."""
+
+    parts: tuple[PartSubmission, ...]
+    # Malformed telemetry was discarded at the door (BR-005).
+    telemetry: TelemetryEvidence | None = field(repr=False)
+    # The executions the assessment spent (BR-007, BR-010). Only the submission runs code until D-05.
+    executions: int
     submitted_at: datetime
+
+    @property
+    def codes(self) -> tuple[str, ...]:
+        return tuple(part.code for part in self.parts)
+
+    @property
+    def tests(self) -> TestOutcome:
+        """Every part's tests together: a count, not a score."""
+        return TestOutcome(
+            passed=sum(part.tests.passed for part in self.parts),
+            total=sum(part.tests.total for part in self.parts),
+        )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

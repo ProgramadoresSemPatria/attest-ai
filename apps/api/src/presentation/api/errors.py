@@ -87,7 +87,7 @@ def assessment_refusal_response(exc: AssessmentRefused) -> JSONResponse:
         case TrackWaitingPeriod(opens_at=opens_at):
             return error_response(ErrorCode.TRACK_WAITING_PERIOD, opensAt=opens_at.isoformat())
         case TrackUnavailable():
-            return error_response(ErrorCode.TRACK_UNAVAILABLE)
+            return error_response(ErrorCode.CHALLENGE_TRACK_UNAVAILABLE)
         case InterviewOver():
             return error_response(ErrorCode.INTERVIEW_OVER)
         case AssessmentStepConflict(conflict=conflict):

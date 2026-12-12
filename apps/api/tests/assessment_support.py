@@ -17,6 +17,7 @@ from src.application.ports.challenge import ChallengeGenerator, SqlExecutor
 from src.application.services import ai_output
 from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
 from src.application.use_cases.assessment_lifecycle import AssessmentLifecycle
+from src.domain.value_objects.track import Track
 from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
 from src.infrastructure.database.assessment_repository import SqlAssessmentStore
 from src.infrastructure.database.engine import create_session_factory
@@ -65,7 +66,10 @@ def install_lifecycle(
     nothing = scripted()
     lifecycle = AssessmentLifecycle(
         store=SqlAssessmentStore(create_session_factory(engine)),
-        generator=generator or GeminiChallengeService(challenge or nothing),
+        generator=generator
+        or GeminiChallengeService(
+            {Track.DATA_ENGINEER: challenge or nothing, Track.FULL_STACK_ENGINEER: challenge or nothing}
+        ),
         executor=executor or SubprocessSqlExecutor(max_concurrent=4),
         evaluation=AssessmentEvaluation(
             questions=questions or nothing, grading=grading or nothing, feedback=feedback or nothing

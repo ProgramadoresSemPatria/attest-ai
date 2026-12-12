@@ -17,8 +17,11 @@ from src.domain.policies.certificate_record import SCORE_MAX, SCORE_MIN
 from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.track import Track
 from src.presentation.schemas.auth import ApiModel
+from src.presentation.schemas.challenge import ChallengeOut
 
 CODE_MAX_CHARS = 20000
+# More than any track's parts (`PARTS_PER_TRACK`); the exact count is the stored challenge's, checked later.
+SOLUTIONS_MAX = 5
 ANSWER_MAX_CHARS = 4000
 SNIPPET_MAX_CHARS = 2000
 SNIPPETS_MAX = 20
@@ -40,14 +43,14 @@ class AssessmentRequest(ApiModel):
 
 
 class SubmitRequest(ApiModel):
-    """Only the id, the code and the telemetry are read. Any other field, a test result or a score the
-    browser claims included, is ignored rather than refused (BR-004: such a submission is graded as the server
-    finds it)."""
+    """Only the id, the solutions (one query per part, in order) and the telemetry are read. Any other field,
+    a test result or a score the browser claims included, is ignored rather than refused (BR-004: such a
+    submission is graded as the server finds it)."""
 
     model_config = ConfigDict(extra="ignore")
 
     assessment_id: UUID
-    code: _Code
+    solutions: Annotated[tuple[_Code, ...], Field(min_length=1, max_length=SOLUTIONS_MAX)]
     # Any JSON: parsed by `TelemetryIn`, and dropped when it does not fit (BR-005).
     telemetry: JsonValue = None
 
@@ -73,14 +76,8 @@ class TelemetryIn(ApiModel):
 # Responses
 
 
-class ChallengeOut(ApiModel):
-    seed: int
-    statement: str
-    dataset_sql: str
-
-
 class QueryResultOut(ApiModel):
-    """The candidate's own result on the visible dataset, or why it gave none."""
+    """The candidate's own result on the part's visible tables, or why it gave none."""
 
     outcome: Literal["rows", "failed"]
     columns: tuple[str, ...] = ()
@@ -91,18 +88,34 @@ class QueryResultOut(ApiModel):
     message: str | None = None
 
 
+class PartSubmissionOut(ApiModel):
+    part: int
+    tests_passed: int
+    tests_total: int
+    stopped: ExecutionFailure | None
+    result: QueryResultOut | None
+
+
 class SubmissionOut(ApiModel):
+    """Every part's tests together, then each part's; counts only, never a hidden dataset's rows."""
+
     tests_passed: int
     tests_total: int
     executions: int
-    stopped: ExecutionFailure | None
-    result: QueryResultOut | None
+    parts: tuple[PartSubmissionOut, ...]
     submitted_at: datetime
 
 
 class CitationOut(ApiModel):
-    line_start: int
-    line_end: int
+    """The lines a question is about. `part`, `line_start` and `line_end` point into that part's own code;
+    `document_line_start` and `document_line_end` into the whole submission as the AI read it (each part
+    under a `-- Part N` line). `part` is None only when a citation spans two parts."""
+
+    part: int | None
+    line_start: int | None
+    line_end: int | None
+    document_line_start: int
+    document_line_end: int
     snippet: str
 
 

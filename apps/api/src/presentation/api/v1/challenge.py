@@ -33,8 +33,10 @@ async def generate_challenge(
 ) -> AssessmentOut:
     """Start an assessment for the logged-in candidate with a new challenge (BR-002).
 
-    BR-014 is checked first (one in progress, the track's waiting period), then the BR-010 limit is counted,
-    so a refused start spends neither the IP's assessments nor an AI call. The answer key stays on the server.
+    The track is checked first (only Data Engineer runs until the D-01 sandbox exists: the others answer
+    `CHALLENGE_TRACK_UNAVAILABLE`), then BR-014 (one in progress, the track's waiting period), then the
+    BR-010 limit is counted, so a refused start spends neither the IP's assessments nor an AI call. The
+    answer key stays on the server.
     """
     await lifecycle.check_can_start(account.id, payload.track)
     await admit_new_assessment(request)
@@ -49,13 +51,14 @@ async def submit_solution(
 ) -> InterviewStepOut:
     """Run the solution in the isolated executor and answer with the server's result and the first question.
 
-    Any result the browser sends is ignored: only the code and the telemetry are read (BR-004). Sending the
+    `solutions` holds one query per part, in the challenge's order. Any result the browser sends is ignored:
+    only the code and the telemetry are read (BR-004). Sending the
     same solution again returns what is stored; when no AI provider answered, it asks the first question again
     (BR-006).
     """
     with route_ai_operation():
         record, question = await lifecycle.submit(
-            account.id, payload.assessment_id, payload.code, _telemetry(payload.telemetry)
+            account.id, payload.assessment_id, tuple(payload.solutions), _telemetry(payload.telemetry)
         )
     return step_out(record, question)
 

@@ -11,26 +11,41 @@ parse fails loudly instead of becoming evidence.
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import ColumnElement, exists, func, insert, literal, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from src.application.dto.assessment import AssessmentRecord, NewAssessment, StoredTurn, Submission
+from src.application.dto.assessment import (
+    AssessmentRecord,
+    NewAssessment,
+    PartSubmission,
+    StoredTurn,
+    Submission,
+)
 from src.application.dto.challenge import (
     Cell,
+    ChallengePart,
     ExecutionFailure,
     GeneratedChallenge,
+    HiddenDataset,
     QueryFailed,
     QueryOutcome,
     QueryRows,
+    SourceFile,
+    SqlPartContent,
+    TableColumn,
+    TableData,
+    TypeScriptPartContent,
 )
 from src.application.dto.evaluation import TelemetryEvidence, TestOutcome
+from src.application.ports.certificate_issue import AssessmentForCertificate
 from src.application.services.feedback import CandidateFeedback, FeedbackProposal
 from src.domain.exceptions.assessment import AssessmentInProgress
+from src.domain.policies.certificate_eligibility import FinalScores
 from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.code_citation import CodeCitation
 from src.domain.value_objects.report_scores import ReportScores
@@ -46,8 +61,50 @@ class _Stored(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", frozen=True)
 
 
-class _HiddenCases(_Stored):
-    cases: tuple[str, ...]
+class _Column(_Stored):
+    name: str
+    sql_type: str
+
+
+class _Table(_Stored):
+    name: str
+    columns: tuple[_Column, ...]
+    rows: tuple[tuple[str | None, ...], ...]
+
+
+class _Hidden(_Stored):
+    edge_case: str
+    tables: tuple[_Table, ...]
+
+
+class _SqlContent(_Stored):
+    kind: Literal["sql"]
+    visible_tables: tuple[_Table, ...]
+    hidden_datasets: tuple[_Hidden, ...]
+
+
+class _File(_Stored):
+    path: str
+    content: str
+
+
+class _TsContent(_Stored):
+    kind: Literal["typescript"]
+    files: tuple[_File, ...]
+    visible_tests: tuple[_File, ...]
+    hidden_tests: tuple[_File, ...]
+
+
+class _Part(_Stored):
+    statement: str
+    starter_code: str
+    expected_solution: str
+    prepared_questions: tuple[str, ...]
+    content: Annotated[_SqlContent | _TsContent, Field(discriminator="kind")]
+
+
+class _Parts(_Stored):
+    parts: tuple[_Part, ...]
 
 
 class _Telemetry(_Stored):
@@ -70,8 +127,16 @@ class _Failed(_Stored):
     message: str | None
 
 
-class _Visible(_Stored):
-    result: _Rows | _Failed
+class _PartSubmission(_Stored):
+    code: str
+    passed: int
+    total: int
+    visible: Annotated[_Rows | _Failed, Field(discriminator="outcome")] | None
+    stopped: ExecutionFailure | None
+
+
+class _Submission(_Stored):
+    parts: tuple[_PartSubmission, ...]
 
 
 class SqlAssessmentStore:
@@ -88,10 +153,8 @@ class SqlAssessmentStore:
             created_at=assessment.created_at,
             ended_at=None,
             seed=challenge.seed,
-            statement=challenge.statement,
-            dataset_sql=challenge.dataset_sql,
-            expected_solution=challenge.expected_solution,
-            hidden_cases=_HiddenCases(cases=challenge.hidden_cases).model_dump_json(),
+            scenario=challenge.scenario,
+            challenge_parts=_parts_json(challenge.parts),
         )
         try:
             async with self._sessions.begin() as session:
@@ -147,15 +210,29 @@ class SqlAssessmentStore:
         return await self._update(
             assessment_id,
             [AssessmentRow.submitted_at.is_(None)],
-            submitted_code=submission.code,
+            submission_parts=_submission_json(submission),
             telemetry=None if submission.telemetry is None else _telemetry_json(submission.telemetry),
             tests_passed=submission.tests.passed,
             tests_total=submission.tests.total,
             executions=submission.executions,
-            visible_result=None if submission.visible is None else _visible_json(submission.visible),
-            execution_stopped=None if submission.stopped is None else submission.stopped.value,
             submitted_at=submission.submitted_at,
         )
+
+    async def acquire_step(self, assessment_id: UUID, lease: UUID, now: datetime, until: datetime) -> bool:
+        # One conditional UPDATE: of two concurrent requests, the database lets one take a free or expired
+        # lease; the other changes no row.
+        free = (AssessmentRow.step_lease.is_(None)) | (AssessmentRow.step_lease_expires_at <= now)
+        return await self._update(assessment_id, [free], step_lease=lease, step_lease_expires_at=until)
+
+    async def release_step(self, assessment_id: UUID, lease: UUID) -> None:
+        # Only the holder's own lease, and whatever the status: an abandon during the step must not keep it.
+        statement = (
+            update(AssessmentRow)
+            .where(AssessmentRow.id == assessment_id, AssessmentRow.step_lease == lease)
+            .values(step_lease=None, step_lease_expires_at=None)
+        )
+        async with self._sessions.begin() as session:
+            await session.execute(statement)
 
     async def add_turn(self, assessment_id: UUID, turn: StoredTurn, at: datetime) -> bool:
         # INSERT ... SELECT: the question is stored only while the interview is open on an assessment in
@@ -267,27 +344,37 @@ def _telemetry_json(telemetry: TelemetryEvidence) -> str:
     ).model_dump_json()
 
 
-def _visible_json(outcome: QueryOutcome) -> str:
+def _outcome_json(outcome: QueryOutcome) -> _Rows | _Failed:
     if isinstance(outcome, QueryRows):
-        result: _Rows | _Failed = _Rows(
-            outcome="rows", columns=outcome.columns, rows=outcome.rows, truncated=outcome.truncated
+        return _Rows(outcome="rows", columns=outcome.columns, rows=outcome.rows, truncated=outcome.truncated)
+    return _Failed(outcome="failed", kind=outcome.kind, message=outcome.message)
+
+
+def _outcome(stored: _Rows | _Failed) -> QueryOutcome:
+    if isinstance(stored, _Rows):
+        return QueryRows(columns=stored.columns, rows=stored.rows, truncated=stored.truncated)
+    return QueryFailed(kind=stored.kind, message=stored.message)
+
+
+def _submission_json(submission: Submission) -> str:
+    return _Submission(
+        parts=tuple(
+            _PartSubmission(
+                code=part.code,
+                passed=part.tests.passed,
+                total=part.tests.total,
+                visible=None if part.visible is None else _outcome_json(part.visible),
+                stopped=part.stopped,
+            )
+            for part in submission.parts
         )
-    else:
-        result = _Failed(outcome="failed", kind=outcome.kind, message=outcome.message)
-    return _Visible(result=result).model_dump_json()
-
-
-def _visible(text: str) -> QueryOutcome:
-    result = _Visible.model_validate_json(text).result
-    if isinstance(result, _Rows):
-        return QueryRows(columns=result.columns, rows=result.rows, truncated=result.truncated)
-    return QueryFailed(kind=result.kind, message=result.message)
+    ).model_dump_json()
 
 
 def _submission(row: AssessmentRow) -> Submission | None:
-    if row.submitted_at is None or row.submitted_code is None:
+    if row.submitted_at is None or row.submission_parts is None:
         return None
-    if row.tests_passed is None or row.tests_total is None or row.executions is None:
+    if row.executions is None:
         raise ValueError("stored submission is incomplete")
     telemetry = None
     if row.telemetry is not None:
@@ -298,14 +385,98 @@ def _submission(row: AssessmentRow) -> Submission | None:
             tab_switches=parsed.tab_switches,
             time_spent_seconds=parsed.time_spent_seconds,
         )
+    stored = _Submission.model_validate_json(row.submission_parts)
     return Submission(
-        code=row.submitted_code,
+        parts=tuple(
+            PartSubmission(
+                code=part.code,
+                tests=TestOutcome(passed=part.passed, total=part.total),
+                visible=None if part.visible is None else _outcome(part.visible),
+                stopped=part.stopped,
+            )
+            for part in stored.parts
+        ),
         telemetry=telemetry,
-        tests=TestOutcome(passed=row.tests_passed, total=row.tests_total),
         executions=row.executions,
-        visible=None if row.visible_result is None else _visible(row.visible_result),
-        stopped=None if row.execution_stopped is None else ExecutionFailure(row.execution_stopped),
         submitted_at=as_utc(row.submitted_at),
+    )
+
+
+def _table_json(table: TableData) -> _Table:
+    return _Table(
+        name=table.name,
+        columns=tuple(_Column(name=column.name, sql_type=column.sql_type) for column in table.columns),
+        rows=table.rows,
+    )
+
+
+def _table(stored: _Table) -> TableData:
+    return TableData(
+        name=stored.name,
+        columns=tuple(TableColumn(name=column.name, sql_type=column.sql_type) for column in stored.columns),
+        rows=stored.rows,
+    )
+
+
+def _content_json(content: SqlPartContent | TypeScriptPartContent) -> _SqlContent | _TsContent:
+    if isinstance(content, SqlPartContent):
+        return _SqlContent(
+            kind="sql",
+            visible_tables=tuple(_table_json(table) for table in content.visible_tables),
+            hidden_datasets=tuple(
+                _Hidden(edge_case=dataset.edge_case, tables=tuple(_table_json(t) for t in dataset.tables))
+                for dataset in content.hidden_datasets
+            ),
+        )
+    return _TsContent(
+        kind="typescript",
+        files=tuple(_File(path=f.path, content=f.content) for f in content.files),
+        visible_tests=tuple(_File(path=f.path, content=f.content) for f in content.visible_tests),
+        hidden_tests=tuple(_File(path=f.path, content=f.content) for f in content.hidden_tests),
+    )
+
+
+def _content(stored: _SqlContent | _TsContent) -> SqlPartContent | TypeScriptPartContent:
+    if isinstance(stored, _SqlContent):
+        return SqlPartContent(
+            visible_tables=tuple(_table(table) for table in stored.visible_tables),
+            hidden_datasets=tuple(
+                HiddenDataset(edge_case=dataset.edge_case, tables=tuple(_table(t) for t in dataset.tables))
+                for dataset in stored.hidden_datasets
+            ),
+        )
+    return TypeScriptPartContent(
+        files=tuple(SourceFile(path=f.path, content=f.content) for f in stored.files),
+        visible_tests=tuple(SourceFile(path=f.path, content=f.content) for f in stored.visible_tests),
+        hidden_tests=tuple(SourceFile(path=f.path, content=f.content) for f in stored.hidden_tests),
+    )
+
+
+def _parts_json(parts: tuple[ChallengePart, ...]) -> str:
+    return _Parts(
+        parts=tuple(
+            _Part(
+                statement=part.statement,
+                starter_code=part.starter_code,
+                expected_solution=part.expected_solution,
+                prepared_questions=part.prepared_questions,
+                content=_content_json(part.content),
+            )
+            for part in parts
+        )
+    ).model_dump_json()
+
+
+def _parts(text: str) -> tuple[ChallengePart, ...]:
+    return tuple(
+        ChallengePart(
+            statement=part.statement,
+            starter_code=part.starter_code,
+            expected_solution=part.expected_solution,
+            prepared_questions=part.prepared_questions,
+            content=_content(part.content),
+        )
+        for part in _Parts.model_validate_json(text).parts
     )
 
 
@@ -340,11 +511,10 @@ def _record(row: AssessmentRow, turns: Sequence[InterviewTurnRow]) -> Assessment
         created_at=as_utc(row.created_at),
         ended_at=None if row.ended_at is None else as_utc(row.ended_at),
         challenge=GeneratedChallenge(
+            track=Track(row.track),
             seed=row.seed,
-            statement=row.statement,
-            dataset_sql=row.dataset_sql,
-            expected_solution=row.expected_solution,
-            hidden_cases=_HiddenCases.model_validate_json(row.hidden_cases).cases,
+            scenario=row.scenario,
+            parts=_parts(row.challenge_parts),
         ),
         submission=_submission(row),
         turns=tuple(
@@ -362,3 +532,48 @@ def _record(row: AssessmentRow, turns: Sequence[InterviewTurnRow]) -> Assessment
         report=_report(row),
         feedback=_feedback(row),
     )
+
+
+class SqlCertificateAssessmentReader:
+    """The certificate issue's `AssessmentReader` over the same `assessments` table (BR-008).
+
+    Reads only the facts a certificate needs, scoped to the account in the query itself, so another account's
+    assessment and an unknown id both answer None. The status is the stored one: nothing here decides a pass
+    (D-03). Until a pass decision is stored, every assessment answers as in progress or not passed, and the
+    eligibility policy refuses it.
+    """
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = sessions
+
+    async def get_owned(self, assessment_id: UUID, account_id: UUID) -> AssessmentForCertificate | None:
+        async with self._sessions() as session:
+            row = (
+                await session.execute(
+                    select(
+                        AssessmentRow.track,
+                        AssessmentRow.status,
+                        AssessmentRow.interview_ended_at,
+                        AssessmentRow.technical_score,
+                        AssessmentRow.reasoning_score,
+                        AssessmentRow.independence_score,
+                    ).where(AssessmentRow.id == assessment_id, AssessmentRow.account_id == account_id)
+                )
+            ).one_or_none()
+        if row is None:
+            return None
+        scores = None
+        if None not in (row.technical_score, row.reasoning_score, row.independence_score):
+            scores = FinalScores(
+                technical=row.technical_score,
+                reasoning=row.reasoning_score,
+                independence=row.independence_score,
+            )
+        return AssessmentForCertificate(
+            assessment_id=assessment_id,
+            account_id=account_id,
+            track=Track(row.track),
+            status=AssessmentStatus(row.status),
+            interview_finished=row.interview_ended_at is not None,
+            final_scores=scores,
+        )

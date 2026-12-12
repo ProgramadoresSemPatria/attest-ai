@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends
 from src.application.dto.assessment import AssessmentRecord, StoredTurn
 from src.application.dto.challenge import QueryOutcome, QueryRows
 from src.application.services.feedback import CandidateFeedback, FeedbackPoint
+from src.application.services.submission_document import locate
 from src.domain.value_objects.report_scores import ReportScores
 from src.presentation.api.ai_deadline import route_ai_operation
 from src.presentation.dependencies.auth import CurrentAccountDep
@@ -20,16 +21,17 @@ from src.presentation.dependencies.challenge import AssessmentLifecycleDep, no_s
 from src.presentation.schemas.assessment import (
     AssessmentOut,
     AssessmentRequest,
-    ChallengeOut,
     CitationOut,
     FeedbackOut,
     FeedbackPointOut,
     InterviewStepOut,
+    PartSubmissionOut,
     QueryResultOut,
     ReportOut,
     SubmissionOut,
     TurnOut,
 )
+from src.presentation.schemas.challenge import challenge_out
 
 router = APIRouter(prefix="/assessment", tags=["Assessment"], dependencies=[Depends(no_store)])
 
@@ -72,28 +74,33 @@ async def abandon(
 def assessment_out(record: AssessmentRecord) -> AssessmentOut:
     """The candidate's view, field by field: the challenge without its answer key (BR-002)."""
     submission = record.submission
+    codes = () if submission is None else submission.codes
     return AssessmentOut(
         assessment_id=record.id,
         track=record.track,
         status=record.status,
         created_at=record.created_at,
         ended_at=record.ended_at,
-        challenge=ChallengeOut(
-            seed=record.challenge.seed,
-            statement=record.challenge.statement,
-            dataset_sql=record.challenge.dataset_sql,
-        ),
+        challenge=challenge_out(record.challenge),
         submission=None
         if submission is None
         else SubmissionOut(
             tests_passed=submission.tests.passed,
             tests_total=submission.tests.total,
             executions=submission.executions,
-            stopped=submission.stopped,
-            result=None if submission.visible is None else _result_out(submission.visible),
+            parts=tuple(
+                PartSubmissionOut(
+                    part=position,
+                    tests_passed=part.tests.passed,
+                    tests_total=part.tests.total,
+                    stopped=part.stopped,
+                    result=None if part.visible is None else _result_out(part.visible),
+                )
+                for position, part in enumerate(submission.parts, start=1)
+            ),
             submitted_at=submission.submitted_at,
         ),
-        turns=tuple(turn_out(turn) for turn in record.turns),
+        turns=tuple(turn_out(turn, codes) for turn in record.turns),
         interview_finished=record.interview_ended_at is not None,
         report=None if record.report is None else report_out(record.report),
         feedback=None if record.feedback is None else feedback_out(record.feedback),
@@ -103,18 +110,24 @@ def assessment_out(record: AssessmentRecord) -> AssessmentOut:
 def step_out(record: AssessmentRecord, question: StoredTurn | None) -> InterviewStepOut:
     return InterviewStepOut(
         assessment=assessment_out(record),
-        question=None if question is None else turn_out(question),
+        question=None
+        if question is None or record.submission is None
+        else turn_out(question, record.submission.codes),
         interview_finished=record.interview_ended_at is not None,
     )
 
 
-def turn_out(turn: StoredTurn) -> TurnOut:
+def turn_out(turn: StoredTurn, codes: tuple[str, ...]) -> TurnOut:
+    located = locate(turn.citation, codes)
     return TurnOut(
         turn=turn.position,
         question=turn.question,
         citation=CitationOut(
-            line_start=turn.citation.line_start,
-            line_end=turn.citation.line_end,
+            part=None if located is None else located.part,
+            line_start=None if located is None else located.line_start,
+            line_end=None if located is None else located.line_end,
+            document_line_start=turn.citation.line_start,
+            document_line_end=turn.citation.line_end,
             snippet=turn.citation.snippet,
         ),
         answer=turn.answer,

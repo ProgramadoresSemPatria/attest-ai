@@ -7,13 +7,16 @@ the parent's time-limit kill applies), and each query gets a new in-memory DuckD
 access, extension loading and spilling to disk are off and whose configuration is locked, so the SQL cannot
 turn any of them back on.
 
-Input (one JSON object): `datasets` (setup SQL, one per case), `queries` (name to SQL), `max_rows`,
-`memory_mb`, `cpu_seconds`. Output (one JSON object): `cases`, one per dataset, each mapping a query name to
-`{"ok": true, "columns": [...], "rows": [[...]], "truncated": bool}` or `{"ok": false, "kind": "sql_error"
-| "forbidden" | "resource_limit", "message": str | null}`; a forbidden operation (a file, the network, an
-extension, the configuration) carries no message, since DuckDB's names server paths and its own version.
-Each query runs on a fresh copy of its case: two queries, two cases or two executions never see each other's
-data.
+Input (one JSON object): `datasets` (one per case, each a list of tables `{"name", "columns": [{"name",
+"sql_type"}], "rows": [[text or null]]}`), `queries` (name to SQL), `max_rows`, `memory_mb`, `cpu_seconds`.
+Tables are created from data, never from SQL text: quoted identifiers, a column type from `SQL_COLUMN_TYPES`
+only, and every cell bound as a parameter and cast to its column's type. Output (one JSON object): `cases`,
+one per dataset, each mapping a query name to `{"ok": true, "columns": [...], "rows": [[...]], "truncated":
+bool}` or `{"ok": false, "kind": "sql_error" | "forbidden" | "resource_limit" | "invalid_dataset",
+"message": str | null}`; a forbidden operation (a file, the network, an extension, the configuration)
+carries no message, since DuckDB's names server paths and its own version, and neither does a dataset that
+does not load. Each query runs on a fresh copy of its case: two queries, two cases or two executions never
+see each other's data.
 """
 
 import datetime
@@ -29,6 +32,47 @@ MAX_MESSAGE_CHARS = 500
 _LOCKED = "the configuration has been locked"
 
 type Cell = str | int | float | bool | None
+
+# The same list as the API's `domain/policies/challenge_shape.py`, repeated: this file imports nothing of the
+# API. A type outside it is refused, so no text from the dataset ever reaches the SQL as code.
+SQL_COLUMN_TYPES = frozenset(
+    ("INTEGER", "BIGINT", "DOUBLE", "DECIMAL(18,2)", "VARCHAR", "BOOLEAN", "DATE", "TIMESTAMP")
+)
+
+
+class InvalidDatasetError(Exception):
+    """A table that cannot be created or a cell that does not cast to its column type."""
+
+
+def _identifier(name: object) -> str:
+    if not isinstance(name, str) or not name or "\x00" in name:
+        raise InvalidDatasetError
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _load(connection: duckdb.DuckDBPyConnection, tables: list[dict[str, object]]) -> None:
+    for table in tables:
+        columns = table["columns"]
+        rows = table["rows"]
+        if not isinstance(columns, list) or not columns or not isinstance(rows, list):
+            raise InvalidDatasetError
+        types: list[str] = []
+        names: list[str] = []
+        for column in columns:
+            if not isinstance(column, dict) or column.get("sql_type") not in SQL_COLUMN_TYPES:
+                raise InvalidDatasetError
+            names.append(_identifier(column.get("name")))
+            types.append(str(column["sql_type"]))
+        name = _identifier(table["name"])
+        try:
+            connection.execute(
+                f"CREATE TABLE {name} ({', '.join(f'{n} {t}' for n, t in zip(names, types, strict=True))})"
+            )
+            if rows:
+                casts = ", ".join(f"CAST(? AS {t})" for t in types)
+                connection.executemany(f"INSERT INTO {name} VALUES ({casts})", rows)  # noqa: S608
+        except duckdb.Error as error:
+            raise InvalidDatasetError from error
 
 
 def _limit_resources(memory_mb: int, cpu_seconds: int) -> None:
@@ -81,14 +125,16 @@ def _message(error: BaseException) -> str:
     return str(error)[:MAX_MESSAGE_CHARS]
 
 
-def _run(setup: str, query: str, *, memory_mb: int, max_rows: int) -> dict[str, object]:
+def _run(tables: list[dict[str, object]], query: str, *, memory_mb: int, max_rows: int) -> dict[str, object]:
     try:
         connection = _connect(memory_mb)
     except duckdb.Error:
         return {"ok": False, "kind": "resource_limit", "message": None}
     try:
-        if setup.strip():
-            connection.execute(setup)
+        try:
+            _load(connection, tables)
+        except InvalidDatasetError, KeyError, TypeError, ValueError:
+            return {"ok": False, "kind": "invalid_dataset", "message": None}
         cursor = connection.execute(query)
         if not cursor.description:
             return {"ok": True, "columns": [], "rows": [], "truncated": False}
@@ -117,8 +163,8 @@ def main() -> None:
     _limit_resources(memory_mb, int(request["cpu_seconds"]))
     queries: dict[str, str] = request["queries"]
     cases = [
-        {name: _run(setup, sql, memory_mb=memory_mb, max_rows=max_rows) for name, sql in queries.items()}
-        for setup in request["datasets"]
+        {name: _run(tables, sql, memory_mb=memory_mb, max_rows=max_rows) for name, sql in queries.items()}
+        for tables in request["datasets"]
     ]
     sys.stdout.write(json.dumps({"cases": cases}))
 

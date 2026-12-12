@@ -1,6 +1,7 @@
 """How the server decides the tests of a SQL execution (BR-004): only from what it ran itself.
 
-A test is one dataset: the visible one and each hidden case. It passes when the candidate's query returns
+A test is one dataset of one part: the visible tables, and each hidden dataset (its tables replacing the
+visible tables of the same name, the others kept). It passes when the candidate's query returns
 the same result as the expected solution on that dataset, both run by the server in the same execution.
 
 "The same result" is the comparison rule here, a mechanical one and not a score: the same number of columns,
@@ -12,7 +13,7 @@ the executor returns) never matches. A stopped run passes nothing (ADR 0002).
 
 from collections import Counter
 
-from src.application.dto.challenge import Cell, QueryRows, SqlRun
+from src.application.dto.challenge import Cell, Dataset, QueryRows, SqlPartContent, SqlRun
 from src.application.dto.evaluation import TestOutcome
 
 DECIMAL_PLACES = 6
@@ -67,3 +68,15 @@ def answer_key_runs(run: SqlRun, total: int) -> bool:
         if position == 0 and not case.expected.rows:
             return False
     return True
+
+
+def part_datasets(content: SqlPartContent) -> tuple[Dataset, ...]:
+    """The datasets a part's queries run on: the visible tables first, then one per hidden dataset."""
+    visible = content.visible_tables
+    hidden = tuple(
+        tuple(
+            next((table for table in dataset.tables if table.name == shown.name), shown) for shown in visible
+        )
+        for dataset in content.hidden_datasets
+    )
+    return (visible, *hidden)

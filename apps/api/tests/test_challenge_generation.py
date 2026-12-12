@@ -8,11 +8,27 @@ from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from src.application.dto.challenge import CaseRun, GeneratedChallenge, QueryRows, SqlRun
+from src.application.dto.challenge import (
+    CaseRun,
+    Dataset,
+    ExecutionFailure,
+    GeneratedChallenge,
+    QueryFailed,
+    QueryRows,
+    SqlRun,
+)
 from src.application.ports.ai import AiUnavailable
 from src.domain.policies.assessment_limits import ASSESSMENTS_PER_IP_PER_HOUR
 from src.domain.value_objects.track import Track
-from tests.assessment_fakes import DATASET_SQL, EXPECTED_SOLUTION, HIDDEN_CASE, STATEMENT
+from tests.assessment_fakes import (
+    EXPECTED_SOLUTION,
+    EXPECTED_SOLUTION_2,
+    PREPARED,
+    SCENARIO,
+    STATEMENT,
+    WRONG_SOLUTION,
+    challenge,
+)
 from tests.assessment_support import ASSESSMENTS, GENERATE, install_lifecycle, login
 from tests.conftest import Outbox
 from tests.support import error_code
@@ -20,16 +36,6 @@ from tests.support import error_code
 pytestmark = pytest.mark.anyio
 
 SENTINEL = "provider said: key=leaked-detail"
-
-
-def challenge() -> GeneratedChallenge:
-    return GeneratedChallenge(
-        seed=12345,
-        statement=STATEMENT,
-        dataset_sql=DATASET_SQL,
-        expected_solution=EXPECTED_SOLUTION,
-        hidden_cases=(HIDDEN_CASE,),
-    )
 
 
 class FakeGenerator:
@@ -52,13 +58,15 @@ class UnavailableGenerator:
 
 
 class AnswerKeyRuns:
-    """Stands in for the executor where only the count of starts matters: every dataset gives one row."""
+    """Stands in for the executor where only the count of starts matters: the expected solution gives one row
+    on every dataset and the starter code fails, so every generated challenge is kept."""
 
     async def run(
-        self, *, datasets: Sequence[str], expected: str, candidate: str, time_limit_seconds: float
+        self, *, datasets: Sequence[Dataset], expected: str, candidate: str, time_limit_seconds: float
     ) -> SqlRun:
         rows = QueryRows(columns=("a",), rows=((1,),), truncated=False)
-        return SqlRun(cases=tuple(CaseRun(expected=rows, candidate=rows) for _ in datasets))
+        failed = QueryFailed(kind=ExecutionFailure.SQL_ERROR, message="no")
+        return SqlRun(cases=tuple(CaseRun(expected=rows, candidate=failed) for _ in datasets))
 
 
 @pytest.fixture
@@ -94,8 +102,8 @@ async def test_br003_tracks_without_the_sandbox_stay_off(
 
     response = await client.post(GENERATE, json={"track": track})
 
-    assert response.status_code == 409
-    assert error_code(response) == "TRACK_UNAVAILABLE"
+    assert response.status_code == 422
+    assert error_code(response) == "CHALLENGE_TRACK_UNAVAILABLE"
     assert generator.calls == []
 
 
@@ -111,16 +119,27 @@ async def test_br002_generate_stores_the_challenge_and_never_returns_its_answer_
     body = response.json()
     assert body["track"] == "data_engineer"
     assert body["status"] == "in_progress"
-    assert body["challenge"] == {"seed": 12345, "statement": STATEMENT, "datasetSql": DATASET_SQL}
-    assert EXPECTED_SOLUTION not in response.text
-    assert HIDDEN_CASE.split("VALUES")[1] not in response.text
+    shown = body["challenge"]
+    assert shown["seed"] == 12345
+    assert shown["scenario"] == SCENARIO
+    assert [part["kind"] for part in shown["parts"]] == ["sql", "sql"]
+    first = shown["parts"][0]
+    assert set(first) == {"kind", "statement", "starterCode", "tables"}
+    assert first["statement"] == STATEMENT
+    assert first["starterCode"] == WRONG_SOLUTION
+    assert first["tables"][0]["name"] == "shop_orders"
+    assert first["tables"][0]["columns"][2] == {"name": "amount", "sqlType": "DECIMAL(18,2)"}
+    assert first["tables"][0]["rows"][1] == ["2", "1", "5.00", "refunded"]
+    secrets = (EXPECTED_SOLUTION, EXPECTED_SOLUTION_2, *PREPARED, "NULL amounts and refunds only", "9.00")
+    for secret in secrets:
+        assert secret not in response.text
     # The generator counted its AI calls toward the new assessment (ADR 0001 cap), the stored one.
     [(track, assessment_id)] = generator.calls
     assert track is Track.DATA_ENGINEER
     assert assessment_id == body["assessmentId"]
     stored = await client.get(f"{ASSESSMENTS}/{assessment_id}")
     assert stored.status_code == 200
-    assert stored.json()["challenge"]["statement"] == STATEMENT
+    assert stored.json()["challenge"] == shown
 
 
 async def test_br014_a_second_start_names_the_assessment_in_progress_and_spends_nothing(

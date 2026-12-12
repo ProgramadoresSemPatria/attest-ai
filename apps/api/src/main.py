@@ -12,9 +12,12 @@ from src.application.ports.auth import AttemptCounter, IdentityProviderClient, M
 from src.application.ports.challenge import ChallengeGenerator
 from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
+from src.application.services.certificate_issuance import CertificateIssuance
 from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
 from src.application.use_cases.assessment_lifecycle import AssessmentLifecycle
 from src.application.use_cases.auth import AuthUseCases
+from src.application.use_cases.candidate_name import CandidateNames
+from src.application.use_cases.certificate_issue import IssueCertificate
 from src.application.use_cases.certificate_verification import CertificateVerification
 from src.application.use_cases.provider_login import ProviderLoginUseCases
 from src.config import Settings, get_settings
@@ -32,7 +35,11 @@ from src.infrastructure.cryptography.certificate_hash import Sha256CertificateHa
 from src.infrastructure.cryptography.oauth_attempts import JwtOAuthAttemptSealer
 from src.infrastructure.cryptography.passwords import BcryptPasswordHasher
 from src.infrastructure.database.account_repository import SqlAccountRepository
-from src.infrastructure.database.assessment_repository import SqlAssessmentStore
+from src.infrastructure.database.assessment_repository import (
+    SqlAssessmentStore,
+    SqlCertificateAssessmentReader,
+)
+from src.infrastructure.database.candidate_name_store import SqlCandidateNameStore
 from src.infrastructure.database.certificate_repository import SqlCertificateRepository
 from src.infrastructure.database.engine import create_engine, create_session_factory
 from src.infrastructure.email.resend import ResendMailer
@@ -51,6 +58,7 @@ from src.presentation.api.errors import register_error_handlers
 from src.presentation.api.v1.router import router as v1_router
 from src.presentation.middleware.origin import origin_guard
 from src.presentation.middleware.unhandled_errors import UnhandledErrors
+from src.utils.time import utc_now
 
 Closer = Callable[[], Awaitable[None]]
 
@@ -136,6 +144,20 @@ def build_certificate_verification(engine: AsyncEngine | None) -> CertificateVer
     return CertificateVerification(SqlCertificateRepository(create_session_factory(engine), hasher), hasher)
 
 
+def build_certificate_issue(engine: AsyncEngine | None) -> IssueCertificate | None:
+    """Wire certificate issue over the stored assessments and names; None (the route answers 503) without a
+    database. The eligibility policy decides from what is stored; nothing here decides a pass (D-03)."""
+    if engine is None:
+        return None
+    sessions = create_session_factory(engine)
+    hasher = Sha256CertificateHasher()
+    return IssueCertificate(
+        SqlCertificateAssessmentReader(sessions),
+        SqlCandidateNameStore(sessions),
+        CertificateIssuance(SqlCertificateRepository(sessions, hasher), hasher, utc_now),
+    )
+
+
 def ai_limits(settings: Settings, provider: str) -> AiLimits:
     """The ADR 0001 limits of one provider: the circuit numbers are shared, the per-minute budget is not."""
     calls_per_minute = {
@@ -216,7 +238,10 @@ def build_ai(
         return guarded_in_order(raw, counter=counter, circuit=circuit, limits_by_provider=limits)
 
     generator = GeminiChallengeService(
-        models_for(gemini_challenge.RESPONSE_SCHEMA, gemini_challenge.TEMPERATURE)
+        {
+            track: models_for(schema, gemini_challenge.TEMPERATURE)
+            for track, schema in gemini_challenge.RESPONSE_SCHEMAS.items()
+        }
     )
     # ADR 0001: Groq asks the interview questions, Gemini grades; each falls back to the other.
     temperature = evaluation_schemas.TEMPERATURE
@@ -271,6 +296,8 @@ def create_app(
     provider_login: ProviderLoginUseCases | None = None,
     attempts: AttemptCounter | None = None,
     certificate_verification: CertificateVerification | None = None,
+    certificate_issue: IssueCertificate | None = None,
+    candidate_names: CandidateNames | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     closers: list[Closer] = []
@@ -278,7 +305,13 @@ def create_app(
     # assessment flow needs it only with an AI provider and Redis (`build_assessment_lifecycle`).
     engine: AsyncEngine | None = None
     assessments_possible = bool(ai_providers(settings)) and bool(settings.redis_url)
-    if settings.database_url and (auth is None or certificate_verification is None or assessments_possible):
+    if settings.database_url and (
+        auth is None
+        or certificate_verification is None
+        or candidate_names is None
+        or certificate_issue is None
+        or assessments_possible
+    ):
         engine = create_engine(settings.database_url)
     if auth is None:
         auth, built_provider_login, built_attempts, closers = build_auth(settings, engine)
@@ -288,6 +321,10 @@ def create_app(
             attempts = built_attempts
     if certificate_verification is None:
         certificate_verification = build_certificate_verification(engine)
+    if candidate_names is None and engine is not None:
+        candidate_names = CandidateNames(SqlCandidateNameStore(create_session_factory(engine)))
+    if certificate_issue is None:
+        certificate_issue = build_certificate_issue(engine)
     if engine is not None:
         closers.append(engine.dispose)
     challenge_generator, assessment_evaluation, runner, ai_closers = build_ai(settings)
@@ -320,6 +357,10 @@ def create_app(
     app.state.auth = auth
     app.state.provider_login = provider_login
     app.state.certificate_verification = certificate_verification
+    # None without a database: the issue route answers 503. With one, it reads the stored assessments, so it
+    # issues only what the eligibility policy accepts: nothing until a pass decision is stored (D-03).
+    app.state.certificate_issue = certificate_issue
+    app.state.candidate_names = candidate_names  # None without a database: the name routes answer 503
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
     app.state.assessment_lifecycle = assessment_lifecycle
     register_error_handlers(app)

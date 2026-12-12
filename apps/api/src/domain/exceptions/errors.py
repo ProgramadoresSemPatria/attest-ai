@@ -22,9 +22,13 @@ class ErrorCode(StrEnum):
     PROVIDER_LOGIN_FAILED = "PROVIDER_LOGIN_FAILED"
     ASSESSMENT_IN_PROGRESS = "ASSESSMENT_IN_PROGRESS"
     TRACK_WAITING_PERIOD = "TRACK_WAITING_PERIOD"
-    TRACK_UNAVAILABLE = "TRACK_UNAVAILABLE"
     INTERVIEW_OVER = "INTERVIEW_OVER"
     ASSESSMENT_STEP_CONFLICT = "ASSESSMENT_STEP_CONFLICT"
+    CERTIFICATE_NOT_ELIGIBLE = "CERTIFICATE_NOT_ELIGIBLE"
+    CANDIDATE_NAME_REQUIRED = "CANDIDATE_NAME_REQUIRED"
+    INVALID_CANDIDATE_NAME = "INVALID_CANDIDATE_NAME"
+    CANDIDATE_NAME_NOT_CERTIFIABLE = "CANDIDATE_NAME_NOT_CERTIFIABLE"
+    CHALLENGE_TRACK_UNAVAILABLE = "CHALLENGE_TRACK_UNAVAILABLE"
 
 
 class ErrorInfo(NamedTuple):
@@ -74,12 +78,28 @@ ERROR_CATALOG: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.TRACK_WAITING_PERIOD: ErrorInfo(
         HTTPStatus.CONFLICT, "A new assessment on this track opens later; other tracks are open now."
     ),
-    ErrorCode.TRACK_UNAVAILABLE: ErrorInfo(HTTPStatus.CONFLICT, "This track is not available yet."),
     ErrorCode.INTERVIEW_OVER: ErrorInfo(
         HTTPStatus.CONFLICT, "The interview is over: no more answers are taken."
     ),
     ErrorCode.ASSESSMENT_STEP_CONFLICT: ErrorInfo(
         HTTPStatus.CONFLICT, "This assessment is not at that step; reload it and try again."
+    ),
+    ErrorCode.CERTIFICATE_NOT_ELIGIBLE: ErrorInfo(
+        HTTPStatus.CONFLICT,
+        "This assessment cannot be certified yet: it must end as passed, with its report.",
+    ),
+    ErrorCode.CANDIDATE_NAME_REQUIRED: ErrorInfo(
+        HTTPStatus.CONFLICT, "Add your name to your account before requesting the certificate."
+    ),
+    ErrorCode.INVALID_CANDIDATE_NAME: ErrorInfo(
+        HTTPStatus.UNPROCESSABLE_CONTENT,
+        "This name cannot appear on a certificate; check the rule and try again.",
+    ),
+    ErrorCode.CANDIDATE_NAME_NOT_CERTIFIABLE: ErrorInfo(
+        HTTPStatus.CONFLICT, "Your saved name cannot appear on a certificate. Save it again, then retry."
+    ),
+    ErrorCode.CHALLENGE_TRACK_UNAVAILABLE: ErrorInfo(
+        HTTPStatus.UNPROCESSABLE_CONTENT, "This track has no challenge available yet."
     ),
 }
 

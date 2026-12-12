@@ -546,12 +546,29 @@ def test_injected_use_cases_create_no_engine(engines: EngineSpy) -> None:
         make_settings(database_url=UNREACHABLE_DB, redis_url=REDIS),
         auth=object(),  # type: ignore[arg-type]  # any stand-in: only its presence matters here
         certificate_verification=_unused_verification(),
+        candidate_names=object(),  # type: ignore[arg-type]
+        certificate_issue=object(),  # type: ignore[arg-type]
     )
     with TestClient(app):
         pass
 
     assert engines.created == []
     assert engines.disposed == []
+
+
+def test_candidate_names_alone_still_get_one_engine(engines: EngineSpy) -> None:
+    app = create_app(
+        make_settings(database_url=UNREACHABLE_DB, redis_url=REDIS),
+        auth=object(),  # type: ignore[arg-type]
+        certificate_verification=_unused_verification(),
+    )
+    with TestClient(app):
+        assert app.state.candidate_names is not None
+        # The same engine serves certificate issue, over the stored assessments.
+        assert app.state.certificate_issue is not None
+        assert len(engines.created) == 1
+
+    assert engines.disposed_once_each()
 
 
 def test_injected_verification_leaves_one_engine_for_auth_only(engines: EngineSpy) -> None:

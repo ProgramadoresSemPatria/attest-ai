@@ -1,6 +1,6 @@
 # Checks every push and pull request to main. API, web and docs run as parallel jobs; each step is one check, so the
 # Actions page shows which one failed. No secrets and no .env.
-# Not here yet: web tests, PostgreSQL tests, pip-audit and pnpm audit (see the PRD Tasks).
+# Not here yet: PostgreSQL tests, the opt-in live suites, pip-audit and pnpm audit (see the PRD Tasks).
 name: ci
 
 on:
@@ -9,6 +9,7 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -114,6 +115,48 @@ jobs:
 
       - name: Types (next typegen + tsc)
         run: pnpm typecheck
+
+  # The web tests (`pnpm test`: node --test over tests/**/*.test.{ts,tsx}): no service, secret or .env. A job of its
+  # own, like the API tests. NODE_OPTIONS adds two reporters to the package script without restating it: spec, so
+  # the log shows every result, and .github/scripts/node_test_record.mjs, which records each result and the run's
+  # summary. node's exit code alone passes a run with no test file, a file that registers no test or ends early
+  # with process.exit(0), and a run where every test is skipped, so web_test_report.ts fails the job unless the
+  # step succeeded, the run reached its end, every test file reported a test of its own and at least one test ran.
+  # It puts the counts on the run page and lists every skipped test with its reason: the opt-in suites that need
+  # PostgreSQL or a browser show there as not run, never as executed.
+  web-tests:
+    name: web (node --test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-web
+
+      - name: Tests (node --test)
+        id: tests
+        env:
+          NODE_OPTIONS: >-
+            --test-reporter=spec --test-reporter-destination=stdout
+            --test-reporter=${{ github.workspace }}/.github/scripts/node_test_record.mjs
+            --test-reporter-destination=${{ runner.temp }}/web-tests.jsonl
+        run: pnpm test
+
+      # Runs after a failure too, so a failed run still gets its counts. It exits 1 on any problem, including a
+      # failed test step; it can never turn a failed step into a success.
+      - name: Test report (completion, counts, summary)
+        if: ${{ !cancelled() }}
+        env:
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+        run: >-
+          node "$GITHUB_WORKSPACE/.github/scripts/web_test_report.ts"
+          --record "$RUNNER_TEMP/web-tests.jsonl"
+          --root .
+          --outcome "$TESTS_OUTCOME"
+          >> "$GITHUB_STEP_SUMMARY"
 
   # React Doctor (lint, dead code, design) over the whole web app. The app has no findings today, so any warning
   # fails the job: it can only start clean. A false positive is silenced inline, with the reason, in the PR diff.

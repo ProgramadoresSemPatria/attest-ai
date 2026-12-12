@@ -24,7 +24,6 @@ from src.infrastructure.ai.groq_client import GroqTextModel
 from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
 from src.infrastructure.redis.circuit_store import RedisCircuitStore
 from src.main import ai_providers, build_ai
-from tests.assessment_fakes import CHALLENGE_OUTPUT
 from tests.conftest import make_settings
 from tests.evaluation_fakes import evidence
 
@@ -47,6 +46,17 @@ LIMITS = AiLimits(
     calls_per_assessment=100,
 )
 BOTH = {"gemini": LIMITS, "groq": LIMITS}
+ORDERS = {"name": "orders", "columns": [{"name": "id", "sql_type": "INTEGER"}], "rows": [["1"], ["2"]]}
+SQL_PART = {
+    "statement": "Count the orders per day",
+    "starter_code": "SELECT 1",
+    "expected_solution": "SELECT count(*) FROM orders",
+    "prepared_questions": ["Why count(*)?", "What if a day has no orders?"],
+    "visible_tables": [ORDERS],
+    "hidden_datasets": [{"edge_case": "no orders", "tables": [{**ORDERS, "rows": []}]}],
+}
+# A valid Data Engineer challenge: 2 parts with 2 prepared questions each.
+CHALLENGE = {"scenario": "Orders per day", "parts": [SQL_PART, SQL_PART]}
 
 
 def groq_reply(output: dict[str, object] | None) -> httpx.Response:
@@ -237,14 +247,14 @@ def test_adr0001_configured_providers_in_generation_and_grading_order(
 async def test_adr0001_groq_only_generates_the_challenge(
     counter: RedisAttemptCounter, circuit: RedisCircuitStore
 ) -> None:
-    provider = Provider(groq_reply(CHALLENGE_OUTPUT))
+    provider = Provider(groq_reply(CHALLENGE))
+    models_for = in_order({"groq": groq(provider)}, counter, circuit)
 
     generated = await GeminiChallengeService(
-        in_order({"groq": groq(provider)}, counter, circuit)
+        {Track.DATA_ENGINEER: models_for, Track.FULL_STACK_ENGINEER: models_for}
     ).generate_challenge(Track.DATA_ENGINEER)
 
-    assert generated.statement == CHALLENGE_OUTPUT["statement"]
-    assert generated.hidden_cases == tuple(CHALLENGE_OUTPUT["hidden_cases"])  # type: ignore[arg-type]
+    assert generated.scenario == "Orders per day"
     assert len(provider.requests) == 1
 
 
@@ -320,13 +330,15 @@ async def test_adr0001_challenge_generation_passes_the_assessment_id_to_the_guar
 
     class Answers:
         async def complete(self, system: str, user: str) -> str:
-            return json.dumps(CHALLENGE_OUTPUT)
+            return json.dumps(CHALLENGE)
 
     def models_for(assessment_id: str | None) -> list[TextModel]:
         seen.append(assessment_id)
         return [Answers()]
 
-    await GeminiChallengeService(models_for).generate_challenge(Track.DATA_ENGINEER, assessment_id="a-1")
+    await GeminiChallengeService(
+        {Track.DATA_ENGINEER: models_for, Track.FULL_STACK_ENGINEER: models_for}
+    ).generate_challenge(Track.DATA_ENGINEER, assessment_id="a-1")
 
     assert seen == ["a-1"]
 

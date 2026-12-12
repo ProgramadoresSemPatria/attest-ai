@@ -11,6 +11,9 @@ Contract for implementers (the lifecycle relies on every point):
   its position once. A request that lost a race, or a retry, reads what the winner stored instead of writing
   again. Writes after an assessment has finished change nothing (BR-008: its status, track and scores never
   change once finished).
+- The step lease is taken by one conditional write: of two requests for a free or expired lease, one gets it.
+  It is released only by its holder's token, and expires on its own at `until`, so a holder that died
+  blocks the step for at most the lease.
 """
 
 from datetime import datetime
@@ -37,6 +40,15 @@ class AssessmentStore(Protocol):
     async def get_owned(self, assessment_id: UUID, account_id: UUID) -> AssessmentRecord | None: ...
 
     async def record_submission(self, assessment_id: UUID, submission: Submission) -> bool: ...
+
+    async def acquire_step(self, assessment_id: UUID, lease: UUID, now: datetime, until: datetime) -> bool:
+        """Take the assessment's step lease until `until`; False when another holds it or it is not in
+        progress."""
+        ...
+
+    async def release_step(self, assessment_id: UUID, lease: UUID) -> None:
+        """Give back the lease `lease`; nothing when it is no longer held by that token."""
+        ...
 
     async def add_turn(self, assessment_id: UUID, turn: StoredTurn, at: datetime) -> bool:
         """Store a question at its position; False when a question is already stored there."""

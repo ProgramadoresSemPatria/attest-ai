@@ -11,24 +11,29 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import delete, event, select
 from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from src.application.dto.assessment import NewAssessment, StoredTurn, Submission
-from src.application.dto.challenge import ExecutionFailure, GeneratedChallenge, QueryRows
+from src.application.dto.assessment import NewAssessment, PartSubmission, StoredTurn, Submission
+from src.application.dto.challenge import ExecutionFailure, QueryRows
 from src.application.dto.evaluation import TelemetryEvidence, TestOutcome
 from src.application.services.feedback import CandidateFeedback, FeedbackPoint
 from src.domain.exceptions.assessment import AssessmentInProgress
+from src.domain.policies.certificate_eligibility import FinalScores
 from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.code_citation import CodeCitation
 from src.domain.value_objects.report_scores import ReportScores
 from src.domain.value_objects.track import Track
-from src.infrastructure.database.assessment_repository import SqlAssessmentStore
+from src.infrastructure.database.assessment_repository import (
+    SqlAssessmentStore,
+    SqlCertificateAssessmentReader,
+)
 from src.infrastructure.database.engine import create_engine, create_session_factory
-from src.infrastructure.database.models import AccountRow, Base
-from tests.assessment_fakes import CORRECT_SOLUTION, DATASET_SQL, EXPECTED_SOLUTION, HIDDEN_CASE, STATEMENT
+from src.infrastructure.database.models import AccountRow, AssessmentRow, Base, CertificateRow
+from tests.assessment_fakes import CORRECT_SOLUTION, CORRECT_SOLUTION_2, challenge
 from tests.disposable_postgres import disposable_database
 
 pytestmark = pytest.mark.anyio
@@ -38,13 +43,7 @@ POSTGRES = pytest.param(
     "postgres", marks=pytest.mark.skipif(not POSTGRES_URL, reason="ATTEST_TEST_POSTGRES_URL is not set")
 )
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
-CHALLENGE = GeneratedChallenge(
-    seed=4242,
-    statement=STATEMENT,
-    dataset_sql=DATASET_SQL,
-    expected_solution=EXPECTED_SOLUTION,
-    hidden_cases=(HIDDEN_CASE,),
-)
+CHALLENGE = challenge(seed=4242)
 SCORES = ReportScores(technical_score=70, reasoning_score=65, independence_score=80)
 POINT = FeedbackPoint(text="The filter is placed before the sum.", evidence="keeps refunds out")
 FEEDBACK = CandidateFeedback(
@@ -54,14 +53,26 @@ FEEDBACK = CandidateFeedback(
 
 def submission(code: str = CORRECT_SOLUTION) -> Submission:
     return Submission(
-        code=code,
+        parts=(
+            PartSubmission(
+                code=code,
+                tests=TestOutcome(passed=2, total=2),
+                visible=QueryRows(
+                    columns=("customer_id", "total"), rows=((1, 10.0), (2, 7.5)), truncated=False
+                ),
+                stopped=None,
+            ),
+            PartSubmission(
+                code=CORRECT_SOLUTION_2,
+                tests=TestOutcome(passed=1, total=2),
+                visible=QueryRows(columns=("customer_id", "n"), rows=((1, 1), (2, 1)), truncated=False),
+                stopped=None,
+            ),
+        ),
         telemetry=TelemetryEvidence(
             paste_count=1, pasted_snippets=("sum(amount)",), tab_switches=2, time_spent_seconds=600
         ),
-        tests=TestOutcome(passed=2, total=2),
         executions=1,
-        visible=QueryRows(columns=("customer_id", "total"), rows=((1, 10.0), (2, 7.5)), truncated=False),
-        stopped=None,
         submitted_at=NOW,
     )
 
@@ -225,15 +236,13 @@ async def test_each_step_is_written_once_and_read_back(
 async def test_a_stopped_run_is_stored_with_no_result(engine: AsyncEngine, store: SqlAssessmentStore) -> None:
     account_id = await new_account(engine)
     assessment_id = await started(store, account_id)
-    stopped = Submission(
+    stopped_part = PartSubmission(
         code="SELECT 1",
-        telemetry=None,
         tests=TestOutcome(passed=0, total=2),
-        executions=1,
         visible=None,
         stopped=ExecutionFailure.TIME_LIMIT,
-        submitted_at=NOW,
     )
+    stopped = Submission(parts=(stopped_part, stopped_part), telemetry=None, executions=1, submitted_at=NOW)
 
     await store.record_submission(assessment_id, stopped)
 
@@ -263,3 +272,113 @@ async def test_br014_an_abandoned_assessment_never_changes_again(
     assert await store.in_progress(account_id) is None
     assert await store.last_not_passed_end(account_id, Track.DATA_ENGINEER) == NOW
     assert await store.last_not_passed_end(account_id, Track.AI_ENGINEER) is None
+
+
+async def test_the_step_lease_is_held_by_one_request_until_released_or_expired(
+    engine: AsyncEngine, store: SqlAssessmentStore
+) -> None:
+    account_id = await new_account(engine)
+    assessment_id = await started(store, account_id)
+    first, second = uuid4(), uuid4()
+    until = NOW + timedelta(seconds=30)
+
+    assert await store.acquire_step(assessment_id, first, NOW, until)
+    assert not await store.acquire_step(assessment_id, second, NOW, until)
+    await store.release_step(assessment_id, second)  # not its lease: nothing changes
+    assert not await store.acquire_step(assessment_id, second, NOW + timedelta(seconds=29), until)
+    # Expired: a holder that died blocks the step for at most the lease.
+    assert await store.acquire_step(assessment_id, second, until, until + timedelta(seconds=30))
+    await store.release_step(assessment_id, first)  # the first's lease is gone: nothing changes
+    assert not await store.acquire_step(assessment_id, first, until, until + timedelta(seconds=30))
+    await store.release_step(assessment_id, second)
+    assert await store.acquire_step(assessment_id, first, until, until + timedelta(seconds=30))
+
+
+async def test_no_lease_on_a_finished_assessment_and_an_abandon_frees_nothing_it_needs(
+    engine: AsyncEngine, store: SqlAssessmentStore
+) -> None:
+    account_id = await new_account(engine)
+    assessment_id = await started(store, account_id)
+    lease = uuid4()
+    assert await store.acquire_step(assessment_id, lease, NOW, NOW + timedelta(seconds=30))
+
+    assert await store.abandon(assessment_id, NOW)  # an abandon never waits for the lease
+    await store.release_step(assessment_id, lease)  # released whatever the status
+
+    assert not await store.acquire_step(assessment_id, uuid4(), NOW, NOW + timedelta(seconds=30))
+    async with create_session_factory(engine)() as session:
+        row = await session.scalar(select(AssessmentRow).where(AssessmentRow.id == assessment_id))
+    assert row is not None
+    assert (row.step_lease, row.step_lease_expires_at) == (None, None)
+
+
+async def test_many_concurrent_requests_one_lease(engine: AsyncEngine, store: SqlAssessmentStore) -> None:
+    account_id = await new_account(engine)
+    assessment_id = await started(store, account_id)
+
+    taken = await asyncio.gather(
+        *(store.acquire_step(assessment_id, uuid4(), NOW, NOW + timedelta(seconds=30)) for _ in range(12))
+    )
+
+    assert taken.count(True) == 1
+
+
+async def test_the_certificate_reader_answers_stored_facts_only_for_the_owner(
+    engine: AsyncEngine, store: SqlAssessmentStore
+) -> None:
+    reader = SqlCertificateAssessmentReader(create_session_factory(engine))
+    owner, other = await new_account(engine), await new_account(engine)
+    assessment_id = await started(store, owner)
+
+    fresh = await reader.get_owned(assessment_id, owner)
+    assert fresh is not None
+    assert (fresh.status, fresh.interview_finished, fresh.final_scores) == (
+        AssessmentStatus.IN_PROGRESS,
+        False,
+        None,
+    )
+    assert fresh.track is Track.DATA_ENGINEER
+    assert await reader.get_owned(assessment_id, other) is None
+    assert await reader.get_owned(uuid4(), owner) is None
+
+    await store.record_submission(assessment_id, submission())
+    await store.end_interview(assessment_id, NOW)
+    await store.record_report(assessment_id, SCORES, NOW)
+    reported = await reader.get_owned(assessment_id, owner)
+
+    assert reported is not None
+    # Nothing stores a pass yet (D-03): the status stays in progress, so the eligibility policy refuses it.
+    assert reported.status is AssessmentStatus.IN_PROGRESS
+    assert reported.interview_finished is True
+    assert reported.final_scores == FinalScores(technical=70, reasoning=65, independence=80)
+
+
+async def test_a_certificate_must_name_a_stored_assessment_which_then_cannot_be_deleted(
+    engine: AsyncEngine, store: SqlAssessmentStore
+) -> None:
+    account_id = await new_account(engine)
+    assessment_id = await started(store, account_id)
+
+    def certificate(of: UUID, certificate_hash: str) -> CertificateRow:
+        return CertificateRow(
+            certificate_hash=certificate_hash,
+            assessment_id=of,
+            format="attest.certificate.v1",
+            candidate_name="Ada Lovelace",
+            track="data_engineer",
+            technical_score=70,
+            reasoning_score=65,
+            independence_score=80,
+            issued_at=NOW,
+            salt=bytes(32),
+        )
+
+    sessions = create_session_factory(engine)
+    with pytest.raises(IntegrityError):
+        async with sessions.begin() as session:
+            session.add(certificate(uuid4(), "a" * 64))
+    async with sessions.begin() as session:
+        session.add(certificate(assessment_id, "b" * 64))
+    with pytest.raises(IntegrityError):
+        async with sessions.begin() as session:
+            await session.execute(delete(AssessmentRow).where(AssessmentRow.id == assessment_id))

@@ -2,10 +2,10 @@
 
 The API process never runs candidate SQL. Each execution starts `sql_child.py` with `python -I` (no user site,
 no `PYTHON*` variables, no current folder on the path) and an environment with no variable of the API's in it,
-so no database or Redis URL, AI key or `SECRET_KEY` reaches it. The datasets and queries go in on stdin; the
-child lowers its own memory, CPU and file limits before any SQL, and the parent kills it when the wall-clock
-limit passes. Each instance runs at most `max_concurrent` executions; above that it refuses at once
-(`ExecutorBusy`), never queues.
+so no database or Redis URL, AI key or `SECRET_KEY` reaches it. The datasets (tables as data, never SQL) and
+the queries go in on stdin; the child lowers its own memory, CPU and file limits before any SQL, and the
+parent kills it when the wall-clock limit passes. Each instance runs at most `max_concurrent` executions;
+above that it refuses at once (`ExecutorBusy`), never queues.
 
 What the child writes is parsed strictly: anything else, a crash or a kill counts as a stopped run, never as a
 passing one.
@@ -24,11 +24,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from src.application.dto.challenge import (
     CaseRun,
     Cell,
+    Dataset,
     ExecutionFailure,
     QueryFailed,
     QueryOutcome,
     QueryRows,
     SqlRun,
+    TableData,
 )
 from src.application.ports.challenge import ExecutorBusy
 
@@ -58,7 +60,7 @@ class _Rows(_Strict):
 
 class _Failed(_Strict):
     ok: Literal[False]
-    kind: Literal["sql_error", "forbidden", "resource_limit"]
+    kind: Literal["sql_error", "forbidden", "resource_limit", "invalid_dataset"]
     message: str | None
 
 
@@ -93,7 +95,7 @@ class SubprocessSqlExecutor:
         self._python = python
 
     async def run(
-        self, *, datasets: Sequence[str], expected: str, candidate: str, time_limit_seconds: float
+        self, *, datasets: Sequence[Dataset], expected: str, candidate: str, time_limit_seconds: float
     ) -> SqlRun:
         if self._slots.locked():
             raise ExecutorBusy
@@ -101,7 +103,7 @@ class SubprocessSqlExecutor:
             return await self._run(datasets, expected, candidate, time_limit_seconds)
 
     async def _run(
-        self, datasets: Sequence[str], expected: str, candidate: str, time_limit_seconds: float
+        self, datasets: Sequence[Dataset], expected: str, candidate: str, time_limit_seconds: float
     ) -> SqlRun:
         if time_limit_seconds <= 0:
             return SqlRun(cases=(), stopped=ExecutionFailure.TIME_LIMIT)
@@ -131,9 +133,9 @@ class SubprocessSqlExecutor:
         return _parse(stdout, len(datasets))
 
 
-def _request(datasets: Sequence[str], expected: str, candidate: str, time_limit_seconds: float) -> bytes:
+def _request(datasets: Sequence[Dataset], expected: str, candidate: str, time_limit_seconds: float) -> bytes:
     payload = _Request(
-        datasets=list(datasets),
+        datasets=[[_table(table) for table in dataset] for dataset in datasets],
         queries={"expected": expected, "candidate": candidate},
         max_rows=MAX_ROWS,
         memory_mb=MEMORY_MB,
@@ -143,8 +145,27 @@ def _request(datasets: Sequence[str], expected: str, candidate: str, time_limit_
     return payload.model_dump_json().encode()
 
 
+class _Column(_Strict):
+    name: str
+    sql_type: str
+
+
+class _Table(_Strict):
+    name: str
+    columns: list[_Column]
+    rows: list[list[str | None]]
+
+
+def _table(table: TableData) -> _Table:
+    return _Table(
+        name=table.name,
+        columns=[_Column(name=column.name, sql_type=column.sql_type) for column in table.columns],
+        rows=[list(row) for row in table.rows],
+    )
+
+
 class _Request(_Strict):
-    datasets: list[str]
+    datasets: list[list[_Table]]
     queries: dict[str, str]
     max_rows: int
     memory_mb: int

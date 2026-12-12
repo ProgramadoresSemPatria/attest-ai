@@ -5,7 +5,9 @@ key out), BR-004 (server-side tests), BR-005 (telemetry), BR-006 (2 to 3 questio
 BR-007 (report once), BR-010 (executions), BR-014 (ownership, abandon, waiting period) and BR-015 (feedback).
 """
 
-from collections.abc import Callable
+import asyncio
+import copy
+from collections.abc import Callable, Sequence
 from datetime import timedelta
 from uuid import UUID
 
@@ -13,25 +15,35 @@ import pytest
 from fakeredis import FakeAsyncRedis, FakeServer
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from src.application.dto.challenge import SqlRun
+from src.application.dto.challenge import Dataset, SqlRun
 from src.application.ports.ai import AiUnavailable
 from src.application.ports.challenge import ExecutorBusy
 from src.application.use_cases.assessment_lifecycle import AssessmentLifecycle
+from src.application.use_cases.candidate_name import CandidateNames
 from src.domain.policies.assessment_limits import EXECUTIONS_PER_ASSESSMENT
+from src.infrastructure.database.candidate_name_store import SqlCandidateNameStore
+from src.infrastructure.database.engine import create_session_factory
+from src.infrastructure.database.models import AssessmentRow
+from src.infrastructure.execution.sql_executor import SubprocessSqlExecutor
 from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
+from src.main import build_certificate_issue, build_certificate_verification
 from tests.assessment_fakes import (
     ANSWERS,
     CHALLENGE_OUTPUT,
     CORRECT_SOLUTION,
+    CORRECT_SOLUTION_2,
     EXPECTED_SOLUTION,
+    EXPECTED_SOLUTION_2,
     FIRST_QUESTION,
-    HIDDEN_CASE,
     NO_QUESTION,
+    PREPARED,
     SECOND_QUESTION,
+    SOLUTIONS,
     THIRD_QUESTION,
-    WRONG_SOLUTION,
+    WRONG_SOLUTIONS,
     as_text,
     feedback,
     grading,
@@ -91,8 +103,10 @@ class Flow:
         assessment_id: str = response.json()["assessmentId"]
         return assessment_id
 
-    async def submit(self, assessment_id: str, code: str = CORRECT_SOLUTION, **extra: object) -> Response:
-        return await self.post(SUBMIT, {"assessmentId": assessment_id, "code": code, **extra})
+    async def submit(
+        self, assessment_id: str, solutions: Sequence[str] = SOLUTIONS, **extra: object
+    ) -> Response:
+        return await self.post(SUBMIT, {"assessmentId": assessment_id, "solutions": list(solutions), **extra})
 
     async def respond(self, assessment_id: str, turn: int, answer: str | None = None) -> Response:
         text = answer if answer is not None else ANSWERS[turn - 1]
@@ -106,10 +120,10 @@ class Flow:
         return body
 
     def answer_key_never_left(self) -> None:
-        hidden_rows = HIDDEN_CASE.split("VALUES")[1]
+        secrets = (EXPECTED_SOLUTION, EXPECTED_SOLUTION_2, *PREPARED, "NULL amounts and refunds only", "9.00")
         for response in self.responses:
-            assert EXPECTED_SOLUTION not in response.text
-            assert hidden_rows not in response.text
+            for secret in secrets:
+                assert secret not in response.text
             assert "expected" not in response.text.lower()
 
 
@@ -135,11 +149,25 @@ async def test_a_whole_assessment_with_three_questions(flow: Flow, outbox: Outbo
     assert submitted.headers["cache-control"] == "no-store"
     step = submitted.json()
     submission = step["assessment"]["submission"]
-    assert (submission["testsPassed"], submission["testsTotal"]) == (2, 2)
+    # Two parts, each run on its visible tables and its hidden dataset: 4 tests, one execution.
+    assert (submission["testsPassed"], submission["testsTotal"]) == (4, 4)
     assert submission["executions"] == 1
-    assert submission["result"]["outcome"] == "rows"
+    assert [(part["part"], part["testsPassed"], part["testsTotal"]) for part in submission["parts"]] == [
+        (1, 2, 2),
+        (2, 2, 2),
+    ]
+    assert submission["parts"][0]["result"]["outcome"] == "rows"
+    assert submission["parts"][1]["result"]["columns"] == ["customer_id", "n"]
     assert step["question"]["turn"] == 1
-    assert step["question"]["citation"] == {"lineStart": 3, "lineEnd": 3, "snippet": "status = 'paid'"}
+    # Line 4 of the submission as the AI read it is line 3 of part 1's own query.
+    assert step["question"]["citation"] == {
+        "part": 1,
+        "lineStart": 3,
+        "lineEnd": 3,
+        "documentLineStart": 4,
+        "documentLineEnd": 4,
+        "snippet": "status = 'paid'",
+    }
 
     second = (await flow.respond(assessment_id, 1)).json()
     assert second["question"]["turn"] == 2
@@ -203,11 +231,11 @@ async def test_br004_a_result_claimed_by_the_browser_is_ignored(flow: Flow, outb
     await login(flow.client, outbox)
     assessment_id = await flow.start()
 
-    response = await flow.submit(assessment_id, WRONG_SOLUTION, passed=True, testsPassed=2, score=100)
+    response = await flow.submit(assessment_id, WRONG_SOLUTIONS, passed=True, testsPassed=4, score=100)
 
     assert response.status_code == 200, response.text
     submission = response.json()["assessment"]["submission"]
-    assert (submission["testsPassed"], submission["testsTotal"]) == (0, 2)
+    assert (submission["testsPassed"], submission["testsTotal"]) == (0, 4)
 
 
 async def test_br003_a_forbidden_query_is_a_failed_execution_with_no_server_detail(
@@ -218,11 +246,12 @@ async def test_br003_a_forbidden_query_is_a_failed_execution_with_no_server_deta
     await login(flow.client, outbox)
     assessment_id = await flow.start()
 
-    response = await flow.submit(assessment_id, "SELECT * FROM read_csv('/etc/passwd')")
+    response = await flow.submit(assessment_id, ["SELECT * FROM read_csv('/etc/passwd')", CORRECT_SOLUTION_2])
 
     submission = response.json()["assessment"]["submission"]
-    assert submission["testsPassed"] == 0
-    assert submission["result"] == {
+    assert submission["testsPassed"] == 2  # part 2 only
+    assert submission["parts"][0]["testsPassed"] == 0
+    assert submission["parts"][0]["result"] == {
         "outcome": "failed",
         "columns": [],
         "rows": [],
@@ -236,8 +265,8 @@ def question_on_line_one() -> dict[str, object]:
     return {
         "question": {
             "text": "Why read from a file here?",
-            "line_start": 1,
-            "line_end": 1,
+            "line_start": 2,
+            "line_end": 2,
             "snippet": "read_csv",
         }
     }
@@ -264,7 +293,7 @@ async def test_br006_provider_down_keeps_the_submission_and_the_same_request_res
     # The solution ran once: the retry read what was stored.
     assert resumed.json()["assessment"]["submission"]["executions"] == 1
 
-    other_code = await flow.submit(assessment_id, WRONG_SOLUTION)
+    other_code = await flow.submit(assessment_id, WRONG_SOLUTIONS)
     assert other_code.status_code == 409
     assert other_code.json()["error"]["reason"] == "already_submitted"
 
@@ -351,7 +380,7 @@ async def test_br005_malformed_telemetry_is_dropped_and_the_submission_goes_on(
 async def test_br005_the_second_question_covers_a_pasted_snippet_still_in_the_code(
     flow: Flow, outbox: Outbox
 ) -> None:
-    # The 2nd question first cites line 4, which no paste covers: refused and asked again (BR-005).
+    # The 2nd question first cites document line 5, which no paste covers: refused and asked again (BR-005).
     flow.questions = scripted(as_text(FIRST_QUESTION), as_text(THIRD_QUESTION), as_text(SECOND_QUESTION))
     flow.reinstall()
     await login(flow.client, outbox)
@@ -455,7 +484,8 @@ async def test_adr0002_a_busy_executor_answers_503_stores_nothing_and_spends_no_
 
 
 async def test_a_generated_challenge_whose_answer_key_fails_is_discarded(flow: Flow, outbox: Outbox) -> None:
-    broken = dict(CHALLENGE_OUTPUT, expected_solution="SELECT no_such_column FROM shop_orders")
+    broken = copy.deepcopy(CHALLENGE_OUTPUT)
+    broken["parts"][1]["expected_solution"] = "SELECT no_such_column FROM shop_orders"  # type: ignore[index]
     flow.reinstall(challenge=scripted(as_text(broken)))
     await login(flow.client, outbox)
 
@@ -469,3 +499,163 @@ async def test_a_generated_challenge_whose_answer_key_fails_is_discarded(flow: F
 async def account_id(flow: Flow) -> UUID:
     me = await flow.client.get("/api/v1/auth/session")
     return UUID(me.json()["id"])
+
+
+async def test_a_generated_challenge_whose_starter_code_already_passes_is_discarded(
+    flow: Flow, outbox: Outbox
+) -> None:
+    trivial = copy.deepcopy(CHALLENGE_OUTPUT)
+    trivial["parts"][0]["starter_code"] = EXPECTED_SOLUTION  # type: ignore[index]
+    flow.reinstall(challenge=scripted(as_text(trivial)))
+    await login(flow.client, outbox)
+
+    response = await flow.post(GENERATE, {"track": "data_engineer"})
+
+    assert response.status_code == 503
+
+
+@pytest.mark.parametrize("solutions", [[CORRECT_SOLUTION], [*SOLUTIONS, CORRECT_SOLUTION]], ids=["1", "3"])
+async def test_a_submission_needs_one_query_per_part(
+    flow: Flow, outbox: Outbox, solutions: list[str]
+) -> None:
+    await login(flow.client, outbox)
+    assessment_id = await flow.start()
+
+    response = await flow.submit(assessment_id, solutions)
+
+    assert response.status_code == 422
+    assert error_code(response) == "VALIDATION_ERROR"
+    assert (await flow.view(assessment_id))["submission"] is None
+
+
+class GatedExecutor:
+    """The real executor, held at a gate: the test decides when the first run may finish."""
+
+    def __init__(self) -> None:
+        self.runs = 0
+        self.entered = asyncio.Event()
+        self.gate = asyncio.Event()
+        self._real = SubprocessSqlExecutor(max_concurrent=4)
+
+    async def run(
+        self, *, datasets: Sequence[Dataset], expected: str, candidate: str, time_limit_seconds: float
+    ) -> SqlRun:
+        self.runs += 1
+        self.entered.set()
+        await self.gate.wait()
+        return await self._real.run(
+            datasets=datasets, expected=expected, candidate=candidate, time_limit_seconds=time_limit_seconds
+        )
+
+
+async def test_two_concurrent_submissions_run_the_solution_once(flow: Flow, outbox: Outbox) -> None:
+    await login(flow.client, outbox)
+    assessment_id = await flow.start()
+    gated = GatedExecutor()
+    flow.reinstall(executor=gated)
+
+    first = asyncio.create_task(flow.submit(assessment_id))
+    await gated.entered.wait()
+    second = await flow.submit(assessment_id)  # while the first holds the step
+    gated.gate.set()
+    done = await first
+    retry = await flow.submit(assessment_id)
+
+    assert second.status_code == 409
+    assert second.json()["error"]["reason"] == "step_running"
+    assert done.status_code == 200, done.text
+    assert retry.json() == done.json()  # the retry reads what the first stored
+    assert gated.runs == 2  # the two parts of one submission, nothing more
+    assert done.json()["assessment"]["submission"]["executions"] == 1
+
+
+class GatedModel:
+    """A grading model held at a gate, answering a valid grading once released."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+        self.entered = asyncio.Event()
+        self.gate = asyncio.Event()
+
+    async def complete(self, system: str, user: str) -> str:
+        self.calls += 1
+        self.entered.set()
+        await self.gate.wait()
+        return as_text(grading())
+
+
+async def test_two_concurrent_report_requests_grade_once(flow: Flow, outbox: Outbox) -> None:
+    gated = GatedModel()
+    flow.reinstall(grading=lambda _assessment_id: [gated])
+    await login(flow.client, outbox)
+    assessment_id = await flow.start()
+    await flow.submit(assessment_id)
+    for turn in (1, 2, 3):
+        await flow.respond(assessment_id, turn)
+
+    first = asyncio.create_task(flow.post(f"{ASSESSMENTS}/report", {"assessmentId": assessment_id}))
+    await gated.entered.wait()
+    second = await flow.post(f"{ASSESSMENTS}/report", {"assessmentId": assessment_id})
+    gated.gate.set()
+    done = await first
+    retry = await flow.post(f"{ASSESSMENTS}/report", {"assessmentId": assessment_id})
+
+    assert second.status_code == 409
+    assert second.json()["error"]["reason"] == "step_running"
+    assert done.status_code == 200, done.text
+    assert retry.json() == done.json()
+    assert gated.calls == 1
+
+
+async def test_br008_a_stored_assessment_reaches_certificate_issue_only_through_the_eligibility_policy(
+    app: FastAPI, db_engine: AsyncEngine, flow: Flow, outbox: Outbox
+) -> None:
+    sessions = create_session_factory(db_engine)
+    app.state.certificate_issue = build_certificate_issue(db_engine)
+    app.state.certificate_verification = build_certificate_verification(db_engine)
+    app.state.candidate_names = CandidateNames(SqlCandidateNameStore(sessions))
+    await login(flow.client, outbox)
+    assert (await flow.client.put("/api/v1/account/name", json={"name": "Ana Souza"})).status_code == 200
+    assessment_id = await flow.start()
+    await flow.submit(assessment_id)
+    for turn in (1, 2, 3):
+        await flow.respond(assessment_id, turn)
+    report = await flow.post(f"{ASSESSMENTS}/report", {"assessmentId": assessment_id})
+    issue = "/api/v1/certificate/generate"
+
+    # Reported, but nothing stores a pass yet (D-03): the eligibility policy refuses, nothing is issued.
+    refused = await flow.post(issue, {"assessmentId": assessment_id})
+    assert refused.status_code == 409
+    assert error_code(refused) == "CERTIFICATE_NOT_ELIGIBLE"
+    assert refused.json()["error"]["reason"] == "not_finished"
+
+    # Stands in for the pass decision D-03 will store; the test decides nothing about a pass.
+    async with sessions.begin() as session:
+        await session.execute(
+            update(AssessmentRow)
+            .where(AssessmentRow.id == UUID(assessment_id))
+            .values(status="passed", ended_at=AssessmentRow.reported_at)
+        )
+    issued = await flow.post(issue, {"assessmentId": assessment_id})
+    again = await flow.post(issue, {"assessmentId": assessment_id})
+
+    assert issued.status_code == 201, issued.text
+    certificate = issued.json()["certificate"]
+    assert certificate["candidateName"] == "Ana Souza"
+    assert certificate["track"] == "data_engineer"
+    scores = (certificate["technicalScore"], certificate["reasoningScore"], certificate["independenceScore"])
+    assert scores == tuple(report.json().values())  # copied from the stored report
+    assert again.status_code == 200
+    assert again.json() == issued.json()
+    verified = await flow.client.get(f"/api/v1/certificate/{issued.json()['certificateHash']}")
+    assert verified.status_code == 200
+    assert verified.json()["certificate"] == certificate  # valid: the stored record recomputes to the hash
+    # BR-008: a finished assessment never changes again, so the certificate's facts stay true.
+    abandoned = await flow.post(f"{ASSESSMENTS}/abandon", {"assessmentId": assessment_id})
+    assert abandoned.status_code == 409
+    assert abandoned.json()["error"]["reason"] == "finished"
+
+    await login(flow.client, outbox, "someone-else@example.com")
+    stranger = await flow.post(issue, {"assessmentId": assessment_id})
+    assert stranger.status_code == 404
+    assert error_code(stranger) == "NOT_FOUND"

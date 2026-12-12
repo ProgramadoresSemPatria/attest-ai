@@ -9,22 +9,40 @@ import os
 import sys
 import time
 
+import anyio
 import pytest
 
-from src.application.dto.challenge import ExecutionFailure, QueryFailed, QueryRows, SqlRun
+from src.application.dto.challenge import (
+    Dataset,
+    ExecutionFailure,
+    QueryFailed,
+    QueryRows,
+    SqlRun,
+    TableColumn,
+    TableData,
+)
 from src.application.ports.challenge import ExecutorBusy
 from src.infrastructure.execution import sql_executor
 from src.infrastructure.execution.sql_executor import SubprocessSqlExecutor
-from tests.assessment_fakes import CORRECT_SOLUTION, DATASET_SQL, EXPECTED_SOLUTION, HIDDEN_CASE
+from tests.assessment_fakes import CORRECT_SOLUTION, EXPECTED_SOLUTION, HIDDEN, VISIBLE
 
 pytestmark = pytest.mark.anyio
 
 POSIX_LIMITS = pytest.mark.skipif(sys.platform == "win32", reason="operating-system limits are POSIX only")
 
 
-async def run(candidate: str, *, datasets: tuple[str, ...] = (DATASET_SQL,), limit: float = 5.0) -> SqlRun:
+DATASET: Dataset = (VISIBLE,)
+
+
+async def run(
+    candidate: str,
+    *,
+    datasets: tuple[Dataset, ...] = (DATASET,),
+    expected: str = EXPECTED_SOLUTION,
+    limit: float = 5.0,
+) -> SqlRun:
     return await SubprocessSqlExecutor(max_concurrent=2).run(
-        datasets=datasets, expected=EXPECTED_SOLUTION, candidate=candidate, time_limit_seconds=limit
+        datasets=datasets, expected=expected, candidate=candidate, time_limit_seconds=limit
     )
 
 
@@ -45,7 +63,7 @@ def candidate_failure(result: SqlRun) -> QueryFailed:
 
 
 async def test_a_query_runs_on_each_dataset_with_the_expected_solution_beside_it() -> None:
-    result = await run(CORRECT_SOLUTION, datasets=(DATASET_SQL, HIDDEN_CASE))
+    result = await run(CORRECT_SOLUTION, datasets=(DATASET, (HIDDEN,)))
 
     assert result.stopped is None
     visible, hidden = result.cases
@@ -158,17 +176,69 @@ async def test_adr0002_a_full_executor_refuses_at_once_instead_of_queueing() -> 
     executor = SubprocessSqlExecutor(max_concurrent=1)
     slow = "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT count(*) FROM r"
     running = asyncio.create_task(
-        executor.run(
-            datasets=(DATASET_SQL,), expected=EXPECTED_SOLUTION, candidate=slow, time_limit_seconds=1.0
-        )
+        executor.run(datasets=(DATASET,), expected=EXPECTED_SOLUTION, candidate=slow, time_limit_seconds=1.0)
     )
     await asyncio.sleep(0.05)
 
     with pytest.raises(ExecutorBusy):
         await executor.run(
-            datasets=(DATASET_SQL,), expected="SELECT 1", candidate="SELECT 1", time_limit_seconds=1
+            datasets=(DATASET,), expected="SELECT 1", candidate="SELECT 1", time_limit_seconds=1
         )
     await running
+
+
+def table(name: str, columns: dict[str, str], *rows: tuple[str | None, ...]) -> TableData:
+    return TableData(
+        name=name,
+        columns=tuple(TableColumn(name=column, sql_type=kind) for column, kind in columns.items()),
+        rows=rows,
+    )
+
+
+async def test_br003_tables_are_built_from_data_so_names_and_cells_never_run_as_sql() -> None:
+    hostile = "x\"; COPY (SELECT 1) TO '/tmp/attest-name.csv'; --"
+    dataset = (
+        table(
+            hostile,
+            {'a"b': "VARCHAR", "n": "INTEGER", "d": "DATE"},
+            ("'); DROP TABLE t; --", "7", "2026-01-31"),
+            ("", None, None),
+        ),
+    )
+    quoted = '"' + hostile.replace('"', '""') + '"'
+
+    result = await run(
+        f'SELECT "a""b", n, d FROM {quoted}',  # noqa: S608 (the test's own identifier, quoted)
+        datasets=(dataset,),
+        expected=f"SELECT count(*) FROM {quoted}",  # noqa: S608 (the test's own identifier, quoted)
+    )
+
+    [case] = result.cases
+    assert isinstance(case.candidate, QueryRows)
+    assert case.candidate.rows == (("'); DROP TABLE t; --", 7, "2026-01-31"), ("", None, None))
+    assert isinstance(case.expected, QueryRows)
+    assert case.expected.rows == ((2,),)
+    assert not await anyio.Path("/tmp/attest-name.csv").exists()  # noqa: S108 (the path the name names)
+
+
+@pytest.mark.parametrize(
+    "dataset",
+    [
+        (table("t", {"n": "INTEGER"}, ("not a number",)),),
+        (table("t", {"n": "INTEGER"}, ("",)),),
+        (table("t", {"n": "INTEGER) ; SELECT 1; --"}, ("1",)),),
+        (table("t", {"n": "INTEGER"}, ("1",)), table("t", {"m": "INTEGER"})),
+    ],
+    ids=["text-in-integer", "empty-integer", "unknown-type", "repeated-table"],
+)
+async def test_a_dataset_that_does_not_load_runs_no_query(dataset: Dataset) -> None:
+    result = await run("SELECT 1", datasets=(dataset,), expected="SELECT 1")
+
+    [case] = result.cases
+    for outcome in (case.expected, case.candidate):
+        assert isinstance(outcome, QueryFailed)
+        assert outcome.kind is ExecutionFailure.INVALID_DATASET
+        assert outcome.message is None
 
 
 async def test_no_time_left_stops_the_run_before_starting_a_child() -> None:

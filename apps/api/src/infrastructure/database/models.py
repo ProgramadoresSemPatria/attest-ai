@@ -37,6 +37,9 @@ class AccountRow(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     email: Mapped[str] = mapped_column(String(320))
+    # The candidate's name, copied into a certificate at issue (ADR 0004); None until the candidate gives one.
+    # Same column as `feat/heberty/data-engineer-assessment-api`. No migration yet: none exists (AGENTS.md).
+    name: Mapped[str | None] = mapped_column(String(120))
     password_hash: Mapped[str | None] = mapped_column(String(100))
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -49,8 +52,10 @@ class CertificateRow(Base):
     """One issued certificate (ADR 0004), written once and never updated.
 
     The hash is the key. The assessment id is unique, so an assessment has one certificate even under
-    concurrent requests (BR-008). Its foreign key to `assessments` waits for that table; the account is
-    reached through the assessment, so there is no account column. The CHECKs use only `length` and
+    concurrent requests (BR-008). Its foreign key to `assessments` (no cascade: an assessment with a
+    certificate cannot be deleted) makes every certificate name a stored assessment; the account is reached
+    through the assessment, so there is no account column. The foreign key adds nothing to the sealed record
+    (ADR 0004): the hash, the record and its format are unchanged. The CHECKs use only `length` and
     `BETWEEN`, which SQLite and PostgreSQL both run.
     """
 
@@ -65,7 +70,9 @@ class CertificateRow(Base):
     )
 
     certificate_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
-    assessment_id: Mapped[uuid.UUID] = mapped_column(Uuid)
+    assessment_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("assessments.id", name="fk_certificates_assessment_id")
+    )
     format: Mapped[str] = mapped_column(String(64))
     # PostgreSQL counts varchar length in characters: the 120 code points of ADR 0004.
     candidate_name: Mapped[str] = mapped_column(String(120))
@@ -81,8 +88,9 @@ class CertificateRow(Base):
 class AssessmentRow(Base):
     """One assessment (BR-001, BR-002, BR-004, BR-007, BR-014, BR-015), from its challenge to its feedback.
 
-    The answer key (`expected_solution`, `hidden_cases`) lives here and is read only by the server: no
-    response lists it (BR-002). Each later step fills its columns once, through a conditional UPDATE, and
+    The challenge, answer key included (each part's expected solution, hidden datasets and prepared
+    questions), lives here as JSON and is read only by the server: no response lists it (BR-002). Each later
+    step fills its columns once, through a conditional UPDATE, and
     never replaces them. At most one assessment per account is in progress: the partial unique index enforces
     it in the database itself, so two concurrent starts create one (BR-014). The JSON columns hold text the
     server wrote, parsed back with strict schemas.
@@ -119,10 +127,18 @@ class AssessmentRow(Base):
         CheckConstraint("reasoning_score BETWEEN 0 AND 100", name="ck_assessments_reasoning_score"),
         CheckConstraint("independence_score BETWEEN 0 AND 100", name="ck_assessments_independence_score"),
         CheckConstraint("tests_passed BETWEEN 0 AND tests_total", name="ck_assessments_tests_passed"),
+        CheckConstraint(
+            "(submitted_at IS NULL) = (submission_parts IS NULL)", name="ck_assessments_submission_whole"
+        ),
+        CheckConstraint(
+            "(step_lease IS NULL) = (step_lease_expires_at IS NULL)", name="ck_assessments_step_lease"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
-    account_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("accounts.id"))
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("accounts.id", name="fk_assessments_account_id")
+    )
     # Plain text, not a database enum, as in `certificates`.
     track: Mapped[str] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(16))
@@ -130,18 +146,15 @@ class AssessmentRow(Base):
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The challenge (BR-002), kept for audit.
     seed: Mapped[int] = mapped_column(BigInteger)
-    statement: Mapped[str] = mapped_column(Text)
-    dataset_sql: Mapped[str] = mapped_column(Text)
-    expected_solution: Mapped[str] = mapped_column(Text)
-    hidden_cases: Mapped[str] = mapped_column(Text)
-    # The submission and the server's own execution of it (BR-004).
-    submitted_code: Mapped[str | None] = mapped_column(Text)
+    scenario: Mapped[str] = mapped_column(Text)
+    challenge_parts: Mapped[str] = mapped_column(Text)
+    # The submission, one entry per part, and the server's own execution of it (BR-004); the test counts are
+    # every part's together, kept as columns so the CHECK below holds them.
+    submission_parts: Mapped[str | None] = mapped_column(Text)
     telemetry: Mapped[str | None] = mapped_column(Text)
     tests_passed: Mapped[int | None] = mapped_column(SmallInteger)
     tests_total: Mapped[int | None] = mapped_column(SmallInteger)
     executions: Mapped[int | None] = mapped_column(Integer)
-    visible_result: Mapped[str | None] = mapped_column(Text)
-    execution_stopped: Mapped[str | None] = mapped_column(String(32))
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     interview_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The report (BR-007): three validated whole numbers, no weights and no pass (D-03).
@@ -152,6 +165,10 @@ class AssessmentRow(Base):
     # The private feedback (BR-015).
     feedback: Mapped[str | None] = mapped_column(Text)
     feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The step lease: one request at a time runs the solution or waits on the AI for this assessment, so two
+    # concurrent requests never execute or grade twice. It expires on its own if its holder dies.
+    step_lease: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    step_lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class InterviewTurnRow(Base):
@@ -167,7 +184,9 @@ class InterviewTurnRow(Base):
         CheckConstraint("line_start >= 1 AND line_end >= line_start", name="ck_interview_turns_lines"),
     )
 
-    assessment_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("assessments.id"), primary_key=True)
+    assessment_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("assessments.id", name="fk_interview_turns_assessment_id"), primary_key=True
+    )
     position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
     question: Mapped[str] = mapped_column(Text)
     line_start: Mapped[int] = mapped_column(Integer)

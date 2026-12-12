@@ -1,31 +1,110 @@
 """A generated challenge on real DuckDB SQL, and the model answers that drive one assessment end to end.
 
-The challenge is what a model would return in `gemini_challenge.RESPONSE_SCHEMA`; the questions, grading and
-feedback quote `CORRECT_SOLUTION`, so they are grounded in the code the candidate submits.
+The challenge is what a model would return in `gemini_challenge.RESPONSE_SCHEMAS`, two Data Engineer parts;
+the questions, grading and feedback quote `CORRECT_SOLUTION`, so they are grounded in the submitted code.
 """
 
 import json
 
-DATASET_SQL = (
-    "CREATE TABLE shop_orders (id INTEGER, customer_id INTEGER, amount DECIMAL(10, 2), status VARCHAR);\n"
-    "INSERT INTO shop_orders VALUES (1, 1, 10.00, 'paid'), (2, 1, 5.00, 'refunded'), (3, 2, 7.50, 'paid');"
+from src.application.dto.challenge import (
+    ChallengePart,
+    GeneratedChallenge,
+    HiddenDataset,
+    SqlPartContent,
+    TableColumn,
+    TableData,
 )
-HIDDEN_CASE = (
-    "CREATE TABLE shop_orders (id INTEGER, customer_id INTEGER, amount DECIMAL(10, 2), status VARCHAR);\n"
-    "INSERT INTO shop_orders VALUES (1, 3, NULL, 'paid'), (2, 3, 4.00, 'paid'), (3, 4, 9.00, 'refunded');"
+from src.domain.value_objects.track import Track
+
+COLUMNS = (
+    TableColumn(name="id", sql_type="INTEGER"),
+    TableColumn(name="customer_id", sql_type="INTEGER"),
+    TableColumn(name="amount", sql_type="DECIMAL(18,2)"),
+    TableColumn(name="status", sql_type="VARCHAR"),
 )
+VISIBLE = TableData(
+    name="shop_orders",
+    columns=COLUMNS,
+    rows=(("1", "1", "10.00", "paid"), ("2", "1", "5.00", "refunded"), ("3", "2", "7.50", "paid")),
+)
+# Edge cases: a NULL amount, a customer with refunds only.
+HIDDEN = TableData(
+    name="shop_orders",
+    columns=COLUMNS,
+    rows=(("1", "3", None, "paid"), ("2", "3", "4.00", "paid"), ("3", "4", "9.00", "refunded")),
+)
+SCENARIO = "A shop reviews its paid orders per customer."
+STATEMENT = "For each customer, report the total amount of their paid orders: customer_id and paid_total."
+STATEMENT_2 = "For each customer, count their paid orders: customer_id and paid_orders."
 EXPECTED_SOLUTION = (
     "SELECT customer_id, SUM(amount) AS paid_total FROM shop_orders\n"
     "WHERE status = 'paid' GROUP BY customer_id"
 )
-STATEMENT = "For each customer, report the total amount of their paid orders: customer_id and paid_total."
+EXPECTED_SOLUTION_2 = (
+    "SELECT customer_id, COUNT(*) AS paid_orders FROM shop_orders\nWHERE status = 'paid' GROUP BY customer_id"
+)
+# Counts refunds: right on no visible dataset, so each starter fails its part's tests.
+WRONG_SOLUTION = "SELECT customer_id, sum(amount) AS total\nFROM shop_orders\nGROUP BY customer_id"
+WRONG_SOLUTION_2 = "SELECT customer_id, count(*) AS n\nFROM shop_orders\nGROUP BY customer_id"
+PREPARED = ("Why filter before grouping?", "What does a NULL amount do to the total?")
 
+
+def _table_output(table: TableData) -> dict[str, object]:
+    return {
+        "name": table.name,
+        "columns": [{"name": column.name, "sql_type": column.sql_type} for column in table.columns],
+        "rows": [list(row) for row in table.rows],
+    }
+
+
+def _part_output(statement: str, starter: str, expected: str) -> dict[str, object]:
+    return {
+        "statement": statement,
+        "starter_code": starter,
+        "expected_solution": expected,
+        "prepared_questions": list(PREPARED),
+        "visible_tables": [_table_output(VISIBLE)],
+        "hidden_datasets": [
+            {"edge_case": "NULL amounts and refunds only", "tables": [_table_output(HIDDEN)]}
+        ],
+    }
+
+
+# What a model returns in `gemini_challenge.RESPONSE_SCHEMAS[Track.DATA_ENGINEER]`.
 CHALLENGE_OUTPUT: dict[str, object] = {
-    "statement": STATEMENT,
-    "dataset_sql": DATASET_SQL,
-    "expected_solution": EXPECTED_SOLUTION,
-    "hidden_cases": [HIDDEN_CASE],
+    "scenario": SCENARIO,
+    "parts": [
+        _part_output(STATEMENT, WRONG_SOLUTION, EXPECTED_SOLUTION),
+        _part_output(STATEMENT_2, WRONG_SOLUTION_2, EXPECTED_SOLUTION_2),
+    ],
 }
+
+
+def sql_part(statement: str, starter: str, expected: str) -> ChallengePart:
+    return ChallengePart(
+        statement=statement,
+        starter_code=starter,
+        expected_solution=expected,
+        prepared_questions=PREPARED,
+        content=SqlPartContent(
+            visible_tables=(VISIBLE,),
+            hidden_datasets=(HiddenDataset(edge_case="NULL amounts and refunds only", tables=(HIDDEN,)),),
+        ),
+    )
+
+
+def challenge(seed: int = 12345) -> GeneratedChallenge:
+    """`CHALLENGE_OUTPUT` as the generator returns it."""
+    return GeneratedChallenge(
+        track=Track.DATA_ENGINEER,
+        seed=seed,
+        scenario=SCENARIO,
+        parts=(
+            sql_part(STATEMENT, WRONG_SOLUTION, EXPECTED_SOLUTION),
+            sql_part(STATEMENT_2, WRONG_SOLUTION_2, EXPECTED_SOLUTION_2),
+        ),
+    )
+
 
 # Another alias and another order: the comparison ignores both.
 CORRECT_SOLUTION = (
@@ -34,19 +113,24 @@ CORRECT_SOLUTION = (
     "WHERE status = 'paid' -- keeps refunds out\n"
     "GROUP BY customer_id ORDER BY customer_id DESC"
 )
-# Counts refunds: right on no dataset.
-WRONG_SOLUTION = "SELECT customer_id, sum(amount) AS total\nFROM shop_orders\nGROUP BY customer_id"
+CORRECT_SOLUTION_2 = "SELECT customer_id, count(*) AS n\nFROM shop_orders\nWHERE status = 'paid'\nGROUP BY 1"
+# One query per part, as `POST /challenge/submit` takes them.
+SOLUTIONS = [CORRECT_SOLUTION, CORRECT_SOLUTION_2]
+WRONG_SOLUTIONS = [WRONG_SOLUTION, WRONG_SOLUTION_2]
+
+# The submission as the AI reads it (`submitted_document`): line 1 is "-- Part 1", CORRECT_SOLUTION is lines
+# 2 to 5, "-- Part 2" is line 6. The questions below cite those document lines.
 
 
 def question(text: str, line: int, snippet: str) -> dict[str, object]:
     return {"question": {"text": text, "line_start": line, "line_end": line, "snippet": snippet}}
 
 
-FIRST_QUESTION = question("Why do you filter on status before grouping here?", 3, "status = 'paid'")
+FIRST_QUESTION = question("Why do you filter on status before grouping here?", 4, "status = 'paid'")
 SECOND_QUESTION = question(
-    "What would sum(amount) give if every amount of a customer were NULL?", 1, "sum(amount)"
+    "What would sum(amount) give if every amount of a customer were NULL?", 2, "sum(amount)"
 )
-THIRD_QUESTION = question("Why GROUP BY customer_id and not by the order id?", 4, "GROUP BY customer_id")
+THIRD_QUESTION = question("Why GROUP BY customer_id and not by the order id?", 5, "GROUP BY customer_id")
 NO_QUESTION: dict[str, object] = {"question": None}
 
 ANSWERS = (

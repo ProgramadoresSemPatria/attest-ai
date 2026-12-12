@@ -7,7 +7,7 @@ This file is the shared vocabulary for docs, code, screens and conversations. Ea
 ## Language
 
 **Candidate**:
-The person taking the assessment. Code: `candidate`.
+The person taking the assessment. Code: `candidate`. Their name is kept on the account (`accounts.name`, `CandidateNames`) and copied into each certificate at issue (`candidate_name`).
 _Avoid_: user, student (there is no course).
 
 **Recruiter**:
@@ -51,8 +51,16 @@ One pass of a candidate through one track, from challenge generation to certific
 _Avoid_: session (clashes with a login session), attempt, exam, test.
 
 **Challenge**:
-The statement and dataset/schema generated for an assessment from a seed, with its **Answer key** (BR-002). Stored with the assessment, not on its own. Code: `challenge`, `GeneratedChallenge`; the dataset is `dataset_sql`.
+The scenario generated for an assessment from a seed, split into **Parts**, each with its statement, and its **Answer key** (BR-002). Stored with the assessment, not on its own. Code: `challenge`, `GeneratedChallenge`; stored in `assessments.challenge_parts`.
 _Avoid_: question, exercise, problem.
+
+**Part**:
+One step of a challenge's scenario, solved in order: a statement, the starter code the candidate edits, the visible tables or files and tests, and, kept on the server, the expected solution, the hidden checks and the **Prepared questions** (BR-002). Code: `ChallengePart`, `parts`.
+_Avoid_: step, stage, task, section, exercise.
+
+**Prepared question**:
+A question about one **Part**, written by the AI together with the challenge and kept on the server, that the **Interview** asks after the **Submission** (BR-002, BR-006). Code: `prepared_questions`.
+_Avoid_: question bank, quiz, follow-up.
 
 **Seed**:
 The value given to the AI with the request for a challenge, so each challenge differs; stored with the challenge for audit. Code: `seed`.
@@ -99,12 +107,16 @@ What the server stored about an assessment and hands to the AI to question, grad
 _Avoid_: context, input, transcript (the transcript is only the turns).
 
 **Answer key**:
-The challenge's expected solution and hidden tests (BR-002). Never sent to the AI for the interview or the feedback, never in a response; the server runs it beside the candidate's solution to decide the tests (BR-004) and checks that AI output does not reveal it (BR-015). Code: `AnswerKey`, columns `expected_solution` and `hidden_cases`.
+Each **Part**'s expected solution and hidden datasets (BR-002). Never sent to the AI for the interview or the feedback, never in a response; the server runs it beside the candidate's solution to decide the tests (BR-004) and checks that AI output does not reveal it (BR-015). Code: `AnswerKey`, `expected_solution`, `hidden_datasets`, stored in `assessments.challenge_parts`.
 _Avoid_: solution (alone), gabarito, expected output.
 
-**Hidden case**:
-One more dataset for the challenge's tables, with other rows, never shown to the candidate. Each hidden case is one hidden test: it passes when the candidate's query returns on it what the expected solution returns (BR-004). Part of the **Answer key**. Code: `hidden_cases`.
-_Avoid_: test case (alone), fixture, edge case (that is what a hidden case covers, not what it is).
+**Hidden dataset**:
+Other rows for some of a **Part**'s tables, never shown to the candidate; the part's other tables keep their visible rows. Each hidden dataset is one hidden test, and so are the visible tables: a test passes when the candidate's query returns on that dataset what the expected solution returns (BR-004). Part of the **Answer key**. Code: `HiddenDataset`, `hidden_datasets`, `part_datasets`.
+_Avoid_: hidden case, test case (alone), fixture, edge case (that is what a hidden dataset covers, not what it is).
+
+**Step lease**:
+The hold one request takes on an assessment before it runs the solution or waits on the AI, so two concurrent requests never execute or grade twice; the other is refused with `step_running` and retries. It expires on its own after 30 seconds. Code: `step_lease`, `acquire_step`, `StepConflict.STEP_RUNNING`.
+_Avoid_: lock (it expires and is not exclusive for reads), mutex, claim.
 
 **Abandon**:
 The candidate ending an assessment in progress on their own; it counts as not passed (BR-014). Code: `abandon`, status `abandoned`.
@@ -155,6 +167,7 @@ _Avoid_: AI call (one operation can make several), session, request budget (the 
 - A **Candidate** has one **Account**, which has many **Login sessions**.
 - An **Account** has at most one Google and one GitHub **Linked provider**; each provider account is linked to one **Account**.
 - An **Assessment** belongs to one **Candidate** and one **Track**, and has one **Challenge**.
+- A **Challenge** has the **Parts** its **Track** sets; each **Part** has its **Prepared questions**.
 - An **Assessment** has many **Executions**, one **Submission**, one **Interview** with 2 to 3 **Questions**, one **Report** and at most one **Certificate**.
 - A **Certificate** is found by its **Certificate hash** on the **Verification page**.
 

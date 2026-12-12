@@ -20,6 +20,9 @@ class StepConflict(StrEnum):
     INTERVIEW_NOT_FINISHED = "interview_not_finished"
     REPORT_MISSING = "report_missing"
     FINISHED = "finished"  # passed, not passed or abandoned: nothing changes any more
+    # Another request holds this assessment's step (running the solution or waiting on the AI): retry shortly,
+    # and the retry reads what it stored.
+    STEP_RUNNING = "step_running"
 
 
 class AssessmentRefused(Exception):
