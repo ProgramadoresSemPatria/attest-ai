@@ -27,16 +27,16 @@ export const startAssessment = protectedProcedure
         body: { track: input.track },
         schema: StartedAnswerSchema,
       });
-      return { status: "started", assessmentId: started.assessmentId };
+      return { status: "started", assessmentId: started.id };
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 409) throw error;
       if (error.code === ERROR_CODES.ASSESSMENT_IN_PROGRESS) {
-        const id = AssessmentIdSchema.safeParse(error.details.assessmentId);
+        const id = AssessmentIdSchema.safeParse(error.details.assessment_id);
         if (!id.success) throw BAD_RESPONSE();
         return { status: "in_progress", assessmentId: id.data };
       }
-      if (error.code === ERROR_CODES.TRACK_WAITING_PERIOD) {
-        const opensAt = OpensAtSchema.safeParse(error.details.opensAt);
+      if (error.code === ERROR_CODES.ASSESSMENT_WAITING_PERIOD) {
+        const opensAt = OpensAtSchema.safeParse(error.details.opens_at);
         if (!opensAt.success) throw BAD_RESPONSE();
         return { status: "waiting_period", opensAt: opensAt.data };
       }

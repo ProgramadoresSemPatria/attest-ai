@@ -82,8 +82,8 @@ export type ChallengeViewAnswer = z.infer<typeof ChallengeViewAnswerSchema>;
 
 export const StartAssessmentInputSchema = z.object({ track: TrackSchema });
 
-/** `AssessmentOut` after generation: only its id is read; the challenge is read on its own screen. */
-export const StartedAnswerSchema = z.object({ assessmentId: z.uuid() });
+/** The assessment FastAPI answers after generation: only its id is read; the challenge is read on its own screen. */
+export const StartedAnswerSchema = z.object({ id: z.uuid() });
 
 /**
  * The start's answer. `in_progress`: the account already has an assessment open, which is the one to go
@@ -97,13 +97,14 @@ export type StartOutcome =
 
 export const AbandonInputSchema = z.object({ sessionId: z.uuid() });
 
-/** `AssessmentOut` after abandoning: its status, `abandoned`. */
+/** The assessment FastAPI answers after abandoning: only its status is read, `abandoned`. */
 export const AbandonedAnswerSchema = z.object({ status: z.literal("abandoned") });
 
-/** Abandon refused because the assessment already ended (passed or not passed): it keeps its result. */
-export const AbandonConflictSchema = z.enum(["finished"]);
-
-export type AbandonOutcome = { status: "abandoned" } | { status: "conflict"; reason: z.infer<typeof AbandonConflictSchema> };
+/**
+ * The abandon's answer. `conflict`: FastAPI's `ASSESSMENT_FINISHED`, the assessment already ended (passed, not
+ * passed or abandoned before) and keeps its result.
+ */
+export type AbandonOutcome = { status: "abandoned" } | { status: "conflict"; reason: "finished" };
 
 export type TurnAnswer = z.infer<typeof TurnAnswerSchema>;
 export type InterviewViewAnswer = z.infer<typeof InterviewViewAnswerSchema>;

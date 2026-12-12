@@ -261,7 +261,7 @@ describe("assessment.askQuestion", () => {
 
 describe("assessment.startAssessment", () => {
   it("starts an assessment on the track and returns only its id", async () => {
-    script = [{ status: 201, body: view({ submission: null, turns: [] }) }];
+    script = [{ status: 201, body: { id: ID, track: "data_engineer", status: "in_progress", parts: [] } }];
     assert.deepEqual(await api().assessment.startAssessment({ track: "data_engineer" }), { status: "started", assessmentId: ID });
     const call = at(calls, 0);
     assert.equal(call.method, "POST");
@@ -270,20 +270,20 @@ describe("assessment.startAssessment", () => {
   });
 
   it("answers the assessment already open as an outcome, to go to it (BR-014)", async () => {
-    script = [{ status: 409, body: errorBody("ASSESSMENT_IN_PROGRESS", { assessmentId: OTHER_ID }) }];
+    script = [{ status: 409, body: errorBody("ASSESSMENT_IN_PROGRESS", { assessment_id: OTHER_ID }) }];
     assert.deepEqual(await api().assessment.startAssessment({ track: "data_engineer" }), { status: "in_progress", assessmentId: OTHER_ID });
   });
 
   it("answers the track's waiting period as an outcome with when it opens (BR-014)", async () => {
-    script = [{ status: 409, body: errorBody("TRACK_WAITING_PERIOD", { opensAt: "2026-12-25T10:00:00+00:00" }) }];
+    script = [{ status: 409, body: errorBody("ASSESSMENT_WAITING_PERIOD", { opens_at: "2026-12-25T10:00:00.123456+00:00" }) }];
     assert.deepEqual(await api().assessment.startAssessment({ track: "data_engineer" }), {
       status: "waiting_period",
-      opensAt: "2026-12-25T10:00:00+00:00",
+      opensAt: "2026-12-25T10:00:00.123456+00:00",
     });
   });
 
   it("refuses a refusal whose detail is outside the contract as a bad gateway", async () => {
-    script = [{ status: 409, body: errorBody("ASSESSMENT_IN_PROGRESS", { assessmentId: "not-a-uuid" }) }];
+    script = [{ status: 409, body: errorBody("ASSESSMENT_IN_PROGRESS", { assessment_id: "not-a-uuid" }) }];
     await rejectsWith(api().assessment.startAssessment({ track: "data_engineer" }), "BAD_GATEWAY", "BAD_UPSTREAM_RESPONSE");
   });
 
@@ -301,20 +301,26 @@ describe("assessment.startAssessment", () => {
 
 describe("assessment.abandonAssessment", () => {
   it("abandons the session's own assessment", async () => {
-    script = [{ status: 200, body: view({ status: "abandoned", endedAt: "2026-12-11T10:20:00Z" }) }];
+    script = [{ status: 200, body: { id: ID, status: "abandoned", ended_at: "2026-12-11T10:20:00Z" } }];
     assert.deepEqual(await api().assessment.abandonAssessment({ sessionId: ID }), { status: "abandoned" });
     const call = at(calls, 0);
-    assert.equal(call.url, `${API}/api/v1/assessment/abandon`);
-    assert.deepEqual(body(call), { assessmentId: ID });
+    assert.equal(call.method, "POST");
+    assert.equal(call.url, `${API}/api/v1/assessment/${ID}/abandon`);
+    assert.equal(call.body, null);
   });
 
   it("answers an assessment that already ended as a conflict outcome: it keeps its result", async () => {
-    script = [{ status: 409, body: errorBody("ASSESSMENT_STEP_CONFLICT", { reason: "finished" }) }];
+    script = [{ status: 409, body: errorBody("ASSESSMENT_FINISHED") }];
     assert.deepEqual(await api().assessment.abandonAssessment({ sessionId: ID }), { status: "conflict", reason: "finished" });
   });
 
+  it("keeps any other conflict an error", async () => {
+    script = [{ status: 409, body: errorBody("ASSESSMENT_STEP_CONFLICT", { reason: "step_running" }) }];
+    await rejectsWith(api().assessment.abandonAssessment({ sessionId: ID }), "CONFLICT", "ASSESSMENT_STEP_CONFLICT");
+  });
+
   it("refuses a status other than abandoned as a bad gateway", async () => {
-    script = [{ status: 200, body: view({ status: "in_progress" }) }];
+    script = [{ status: 200, body: { id: ID, status: "in_progress" } }];
     await rejectsWith(api().assessment.abandonAssessment({ sessionId: ID }), "BAD_GATEWAY");
   });
 
