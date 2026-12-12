@@ -202,7 +202,7 @@ jobs:
           tests/test_certificate_verification_api.py tests/test_disposable_postgres.py
           tests/test_certificate_issue.py tests/test_candidate_name.py tests/test_assessment_progress.py
           tests/test_certificate_verification_bff.py tests/test_assessment_results_bff.py
-          tests/test_assessment_journey_bff.py
+          tests/test_assessment_journey_bff.py tests/test_certificate_list_bff.py
 
       - name: Test report (completion, counts, no skip for a missing service)
         if: ${{ !cancelled() }}
