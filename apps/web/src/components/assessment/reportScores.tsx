@@ -22,7 +22,7 @@ export function ReportScores({ finalScore, scores }: ReportScoresProps) {
       </p>
       <div className="flex flex-col gap-4">
         {SCORE_LABELS.map(([key, label]) => (
-          <Progress key={key} value={scores[key]}>
+          <Progress key={key} value={scores[key]} getAriaValueText={() => `${scores[key]} de 100`}>
             <ProgressLabel>{label}</ProgressLabel>
             <ProgressValue>{(_formatted, value) => value}</ProgressValue>
           </Progress>
