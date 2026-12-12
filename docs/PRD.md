@@ -306,7 +306,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 
 - [x] Decide D-05 (the 6th route): run without submitting, as `POST /challenge/execute` on the visible data or tests only (BR-019)
 - [x] `POST /challenge/execute`: run one part on the visible data or visible test files, capped at 100 rows for SQL and 30 runs per assessment (BR-010, BR-019). No screen calls it yet
-- [ ] Track picker and candidate name screen (BR-001)
+- [x] New assessment screen: the track picker (a closed track shown as coming soon, refused by the server too) and the rules to read before generating the challenge (BR-001); the web answers a sample assessment id until it calls the API's start
+- [ ] Candidate name for the certificate (BR-001, BR-009)
 - [x] `POST /challenge/generate`: Gemini creates scenario, tables and data from the seed; the expected solution stays on the server; one call writes every part; the whole challenge is stored in the assessment (BR-002). Never run against the real model
 - [x] Assessment lifecycle in the API: start, open and abandon; one in progress per account enforced by a database constraint, not only by a read before the insert; the wait before repeating a track (BR-014); the challenge time, ended on the next read (BR-017). No screen uses it yet
 - [x] Isolated SQL executor on DuckDB: a child process per execution with no secrets, memory and CPU limits, a time limit and a cap on concurrent runs (BR-003, ADR 0002). No route uses it yet

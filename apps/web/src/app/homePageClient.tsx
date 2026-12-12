@@ -1,12 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { AppHeader } from "@/components/header/appHeader";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { ROUTES } from "@/constants/routes";
 import { useSession } from "@/hooks/useSession";
+import { cn } from "@/lib/utils";
 
 export function HomePageClient() {
   const session = useSession();
@@ -28,9 +30,14 @@ export function HomePageClient() {
     );
   } else if (account) {
     content = (
-      <p className="text-sm">
-        Você entrou como <strong className="font-medium wrap-anywhere">{account.email}</strong>
-      </p>
+      <div className="flex flex-col items-start gap-4">
+        <p className="text-sm">
+          Você entrou como <strong className="font-medium wrap-anywhere">{account.email}</strong>
+        </p>
+        <Link href={`${ROUTES.ASSESSMENT}/new`} className={cn(buttonVariants(), "h-11 sm:h-9")}>
+          Iniciar avaliação
+        </Link>
+      </div>
     );
   } else {
     content = (
