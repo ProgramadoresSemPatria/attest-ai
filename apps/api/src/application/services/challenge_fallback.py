@@ -65,6 +65,7 @@ class BlueprintFallback:
             challenge = fill_challenge(self._catalog, track, seed)
             await self._verify(challenge)
         except (BlueprintCatalogError, InvalidFilledPart, ChallengeDefect) as error:
-            logger.error("no filled challenge for %s, seed %d: %s", track.value, seed, type(error).__name__)
+            # The message is the server's own text: no model wrote a filled challenge, and no data is in it.
+            logger.error("no filled challenge for %s, seed %d: %s", track.value, seed, error)
             raise AppError(ErrorCode.SERVICE_UNAVAILABLE) from None
         return challenge

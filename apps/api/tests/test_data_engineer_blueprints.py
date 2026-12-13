@@ -264,6 +264,29 @@ def test_br004_another_right_query_passes(number: int, query: str) -> None:
 # --- As the app runs it ---------------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize("part", [0, 1])
+def test_br003_the_queries_run_within_the_limits_of_the_child_process(part: int) -> None:
+    """The tests above run in this process: only here do the operating-system limits (Linux) apply."""
+    sql = DuckDbExecutor(timeout_seconds=10, memory_mb=256, max_rows=1000, max_concurrent=2)
+    challenge_part = filled(1).parts[part]
+    content = sql_content(challenge_part)
+
+    async def failures() -> list[str]:
+        found = []
+        for name, tables in (
+            ("visible", content.visible_tables),
+            *((hidden.edge_case, hidden.tables) for hidden in content.hidden_datasets),
+        ):
+            for code in (challenge_part.expected_solution, challenge_part.starter_code):
+                try:
+                    await sql.run(tables, code)
+                except ExecutionFailed as error:
+                    found.append(f"{name}: {error.reason}: {error}")
+        return found
+
+    assert asyncio.run(failures()) == []
+
+
 def test_br002_with_no_ai_the_app_gives_a_data_engineer_challenge() -> None:
     sql = DuckDbExecutor(timeout_seconds=10, memory_mb=256, max_rows=1000, max_concurrent=2)
 
