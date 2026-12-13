@@ -10,7 +10,8 @@ import { ApiError } from "@/server/utils/fastapi/errors";
 import { protectedProcedure } from "../../trpc";
 
 /**
- * Sends the candidate's codes, one per part in part order, blank ones included: `POST /challenge/submit`.
+ * Sends the candidate's codes, one per part in part order, blank ones included, and the browser's telemetry
+ * when there is any (BR-005): `POST /challenge/submit`.
  * FastAPI runs them in isolation and keeps every result and test count (BR-003, BR-004); a blank part, or one
  * left as its starter code, is unanswered. The browser learns only where the assessment went, never a score:
  * the interview, or the results when the submission ended it (no part answered). Sending the same codes again
@@ -24,11 +25,23 @@ import { protectedProcedure } from "../../trpc";
 export const submitSolution = protectedProcedure
   .input(SubmitSolutionInputSchema)
   .mutation(async ({ ctx, input }): Promise<SubmitOutcome> => {
+    const { telemetry } = input;
     try {
       const step = await callApi(ctx, {
         method: "POST",
         path: `${API_PREFIX}/challenge/submit`,
-        body: { assessment_id: input.sessionId, parts: input.solutions },
+        body: {
+          assessment_id: input.sessionId,
+          parts: input.solutions,
+          ...(telemetry && {
+            telemetry: {
+              paste_count: telemetry.pasteCount,
+              pasted_snippets: telemetry.pastedSnippets,
+              tab_switches: telemetry.tabSwitches,
+              time_spent_seconds: telemetry.timeSpentSeconds,
+            },
+          }),
+        },
         schema: InterviewStepAnswerSchema,
       });
       return { status: step.interview_finished ? "finished" : "submitted" };

@@ -214,6 +214,14 @@ function BeforeStartStep({ track, generating, notice, camera, onBack, onGenerate
             ou deixar o tempo acabar conta como não passar. O resultado mostra o motivo e as datas.
           </dd>
         </div>
+        <div className="grid gap-2 py-5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-6">
+          <dt className="font-semibold">O que registramos</dt>
+          <dd className="text-pretty text-muted-foreground">
+            Enquanto você resolve, o navegador registra quando você cola texto no editor (e o trecho colado), quando
+            sai da página do desafio e o tempo gasto, e envia junto com a solução. Isso não reprova ninguém: serve
+            para a entrevista perguntar sobre o que você colou.
+          </dd>
+        </div>
       </dl>
       {camera && <CameraStatusBlock status={cameraStatus} onRetry={camera.onRetry} />}
       {notice && <StartNoticeAlert notice={notice} />}
