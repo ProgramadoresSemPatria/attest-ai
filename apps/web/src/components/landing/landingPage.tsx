@@ -29,7 +29,7 @@ const STEPS: ReadonlyArray<{ icon: LucideIcon; title: string; text: string }> = 
   {
     icon: SquareTerminal,
     title: "Resolva o desafio",
-    text: "São 60 minutos, sem assistentes de IA, busca na web ou outras abas: só a documentação que a prova oferecer.",
+    text: "São 60 minutos, sem assistentes de IA, busca na web ou outras abas: só a documentação aberta dentro da prova.",
   },
   {
     icon: MessageSquareText,

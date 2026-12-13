@@ -15,7 +15,7 @@ describe("LandingPage", () => {
   });
 
   it("states the BR-005 rule: no AI assistants, web search or other tabs, only the assessment's documentation", () => {
-    assert.match(markup, /sem assistentes de IA, busca na web ou outras abas: só a documentação que a prova oferecer/);
+    assert.match(markup, /sem assistentes de IA, busca na web ou outras abas: só a documentação aberta dentro da prova/);
     assert.doesNotMatch(markup, /busca na web são permitidas/);
   });
 
