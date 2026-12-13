@@ -150,6 +150,13 @@ export function LandingPage() {
           </div>
         </section>
       </main>
+      <footer className="border-t border-border">
+        <div className="mx-auto flex w-full max-w-280 items-center px-4 py-6 text-sm">
+          <TextLink href={ROUTES.PRIVACY} className="inline-block py-2">
+            Política de privacidade
+          </TextLink>
+        </div>
+      </footer>
     </>
   );
 }
