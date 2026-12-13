@@ -332,7 +332,7 @@ describe("start an assessment", () => {
     const html = newAssessment({ step: 2 });
     assert.match(
       html,
-      /Resolva sem assistentes de IA, sem busca na web e sem abrir outras abas\. A única consulta permitida\s+é a documentação que a própria prova oferecer\./,
+      /Resolva sem assistentes de IA, sem busca na web e sem abrir outras abas\. A única consulta permitida\s+é a documentação aberta dentro da prova\./,
     );
     assert.doesNotMatch(html, /buscar na web é permitido/);
     assert.match(html, /O tempo começa quando o desafio aparece na tela, não enquanto ele é gerado/);
