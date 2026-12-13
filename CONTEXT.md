@@ -131,7 +131,7 @@ The candidate ending an assessment in progress on their own; it counts as not pa
 _Avoid_: cancel, quit, give up.
 
 **Waiting period**:
-The days after a finished assessment, passed or not, before a new assessment on the same track opens (BR-014, D-11). Code: `ASSESSMENT_WAIT_DAYS`, error `ASSESSMENT_WAITING_PERIOD`.
+The days after a finished assessment, passed or not, before a new assessment on the same track opens, and the shorter one before the other tracks open after not passing (BR-014, D-11). Code: `ASSESSMENT_WAIT_DAYS`, `ASSESSMENT_OTHER_TRACKS_WAIT_DAYS`, error `ASSESSMENT_WAITING_PERIOD`.
 _Avoid_: cooldown, lockout, ban.
 
 **Challenge time**:

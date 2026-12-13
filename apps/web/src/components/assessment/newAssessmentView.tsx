@@ -207,6 +207,13 @@ function BeforeStartStep({ track, generating, notice, camera, onBack, onGenerate
             enviada ou guardada.
           </dd>
         </div>
+        <div className="grid gap-2 py-5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-6">
+          <dt className="font-semibold">Se você não passar</dt>
+          <dd className="text-pretty text-muted-foreground">
+            Esta trilha e as outras só reabrem depois de um período de espera, para você estudar; o desta trilha é
+            maior. Abandonar ou deixar o tempo acabar conta como não passar. O resultado mostra o motivo e as datas.
+          </dd>
+        </div>
       </dl>
       {camera && <CameraStatusBlock status={cameraStatus} onRetry={camera.onRetry} />}
       {notice && <StartNoticeAlert notice={notice} />}

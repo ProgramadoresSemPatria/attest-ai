@@ -16,6 +16,7 @@ import type {
   ReportOutcome,
   ReportScores,
 } from "@/schemas/assessmentResults";
+import type { TrackAvailability } from "@/schemas/dashboard";
 import type { CertificateSummary } from "@/schemas/certificateVerification";
 import {
   feedbackState,
@@ -43,6 +44,7 @@ function results(overrides: Partial<AssessmentResults> = {}): AssessmentResults 
     track: "data_engineer",
     status: "pending",
     createdAt: "2026-12-11T23:30:00.5Z",
+    notPassedReasons: [],
     interviewFinished: true,
     report: null,
     feedback: null,
@@ -156,6 +158,7 @@ function render(
   data: AssessmentResults,
   report: StepState<ReportScores> = data.report ? { kind: "ready", value: data.report } : { kind: "none" },
   feedback: StepState<Feedback> = data.feedback ? { kind: "ready", value: data.feedback } : { kind: "none" },
+  tracks: TrackAvailability[] = [],
 ): string {
   const noop = () => undefined;
   return renderToStaticMarkup(
@@ -163,6 +166,7 @@ function render(
       results={data}
       report={report}
       feedback={feedback}
+      tracks={tracks}
       onRetryReport={noop}
       onRetryFeedback={noop}
       onReload={noop}
@@ -254,6 +258,46 @@ describe("ResultsView", () => {
 
   it("says an abandoned assessment counts as not passed and gives no certificate", () => {
     assert.ok(text(render(results({ status: "abandoned", interviewFinished: false }))).includes(COPY.abandoned));
+  });
+
+  it("says why nothing was graded: no solution sent, or the time ended first (BR-015)", () => {
+    for (const reason of ["nothing_answered", "time_over"] as const) {
+      const visible = text(render(results({ status: "not_passed", notPassedReasons: [reason] })));
+      assert.ok(visible.includes(`${COPY.notPassedTitle} ${COPY.notPassedReasons[reason]}`), reason);
+      assert.ok(!visible.includes(COPY.finalScore), reason);
+    }
+  });
+
+  it("names every pass rule a grade missed, beside the scores and the feedback (BR-007)", () => {
+    const visible = text(
+      render(
+        results({ status: "not_passed", notPassedReasons: ["few_solved_parts", "low_reasoning"], report: REPORT, feedback: FEEDBACK }),
+      ),
+    );
+    for (const part of [
+      COPY.notPassedReasons.few_solved_parts,
+      COPY.notPassedReasons.low_reasoning,
+      COPY.finalScore,
+      COPY.feedbackParts.mistakes,
+    ]) {
+      assert.ok(visible.includes(part), part);
+    }
+    assert.ok(!visible.includes(COPY.notPassedReasons.low_final_score));
+  });
+
+  it("says when each waiting track opens after not passing or abandoning, and never after a pass (BR-014)", () => {
+    const tracks: TrackAvailability[] = [
+      { track: "data_engineer", availability: "waiting", opensAt: "2027-01-10T12:00:00Z" },
+      { track: "ai_engineer", availability: "unavailable" },
+      { track: "full_stack_engineer", availability: "waiting", opensAt: "2026-12-18T12:00:00Z" },
+    ];
+    const shown = (status: AssessmentResults["status"]) =>
+      text(render(results({ status, notPassedReasons: [] }), undefined, undefined, tracks));
+    for (const status of ["not_passed", "abandoned"] as const) {
+      assert.ok(shown(status).includes("Data Engineer reabre em 10/01/2027 Full Stack Engineer reabre em 18/12/2026"), status);
+      assert.ok(!shown(status).includes("AI Engineer"), status);
+    }
+    assert.ok(!shown("passed").includes("reabre em"));
   });
 
   it("announces the report and feedback being produced", () => {

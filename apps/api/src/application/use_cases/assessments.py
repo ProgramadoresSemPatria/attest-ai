@@ -53,7 +53,7 @@ from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
 from src.domain.entities.report import Report
 from src.domain.exceptions.assessment import StepConflict, step_conflict
 from src.domain.exceptions.errors import AppError, ErrorCode
-from src.domain.policies.assessment_start import AVAILABLE_TRACKS, check_start
+from src.domain.policies.assessment_start import AVAILABLE_TRACKS, PastAssessment, check_start
 from src.domain.policies.challenge_time import GENERATION_LIMIT, deadline_for, overdue_before
 from src.domain.policies.score import grade
 from src.domain.value_objects.assessment_status import AssessmentStatus
@@ -68,6 +68,7 @@ class AssessmentUseCases:
         assessments: AssessmentRepository,
         *,
         wait: timedelta,
+        other_tracks_wait: timedelta,
         challenge_minutes: int,
         open_tracks: frozenset[Track] = AVAILABLE_TRACKS,
         evaluation: AssessmentEvaluation | None = None,
@@ -79,6 +80,7 @@ class AssessmentUseCases:
         self._evaluation = evaluation
         self._open_tracks = open_tracks
         self._wait = wait
+        self._other_tracks_wait = other_tracks_wait
         self._challenge_minutes = challenge_minutes
         self._clock = clock
 
@@ -129,7 +131,7 @@ class AssessmentUseCases:
         tracks: list[TrackAvailability] = []
         for track in Track:
             try:
-                check_start(track, history, now=now, wait=self._wait, open_tracks=self._open_tracks)
+                self._check(track, history, now)
             except AppError as refused:
                 tracks.append(_availability(track, refused))
             else:
@@ -405,7 +407,17 @@ class AssessmentUseCases:
     async def _check_start(self, account_id: UUID, track: Track) -> None:
         await self._close_stale(account_id)
         history = await self._assessments.history(account_id)
-        check_start(track, history, now=self._clock(), wait=self._wait, open_tracks=self._open_tracks)
+        self._check(track, history, self._clock())
+
+    def _check(self, track: Track, history: list[PastAssessment], now: datetime) -> None:
+        check_start(
+            track,
+            history,
+            now=now,
+            wait=self._wait,
+            other_tracks_wait=self._other_tracks_wait,
+            open_tracks=self._open_tracks,
+        )
 
     async def _close_stale(self, account_id: UUID) -> None:
         now = self._clock()
@@ -456,7 +468,7 @@ class Availability(StrEnum):
     OPEN = "open"
     UNAVAILABLE = "unavailable"  # the track is not offered (BR-001)
     IN_PROGRESS = "in_progress"  # another assessment is in progress (BR-014)
-    WAITING = "waiting"  # the same track before the wait ends (BR-014)
+    WAITING = "waiting"  # a track before its wait ends (BR-014)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

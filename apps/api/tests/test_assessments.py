@@ -77,7 +77,11 @@ async def _ready(
     """A logged-in candidate, a working generator and a clock the test moves."""
     app.state.challenge_generator = FakeGenerator()
     app.state.assessments = AssessmentUseCases(
-        repository, wait=timedelta(days=30), challenge_minutes=60, clock=clock
+        repository,
+        wait=timedelta(days=30),
+        other_tracks_wait=timedelta(days=7),
+        challenge_minutes=60,
+        clock=clock,
     )
     await login(client, outbox, "candidate@example.com")
 
@@ -139,6 +143,7 @@ async def test_br002_the_stored_challenge_comes_back_without_the_answer_key(clie
             }
         ]
         * 2,
+        "not_passed_reasons": [],
         "submission": None,
         "turns": [],
         "questions_total": 0,
@@ -509,6 +514,7 @@ async def test_br017_the_time_ends_on_the_server_30_seconds_after_the_deadline(
     clock.now += timedelta(seconds=1)
     ended = (await client.get(f"{ASSESSMENT}/{current}")).json()
     assert ended["status"] == "not_passed"
+    assert ended["not_passed_reasons"] == ["time_over"]
     assert ended["ended_at"] == ended["deadline"] == "2026-12-12T13:00:00Z"
 
     late = await client.post(f"{ASSESSMENT}/{current}/abandon")
@@ -567,6 +573,7 @@ async def test_br019_execute_runs_code_part_visible_tests_in_the_sandbox(
     app.state.assessments = AssessmentUseCases(
         repository,
         wait=timedelta(days=30),
+        other_tracks_wait=timedelta(days=7),
         challenge_minutes=60,
         open_tracks=AVAILABLE_TRACKS | CODE_TRACKS,
         clock=clock,

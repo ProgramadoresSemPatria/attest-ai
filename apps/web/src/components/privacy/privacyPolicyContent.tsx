@@ -133,7 +133,8 @@ export function PrivacyPolicyContent() {
         </p>
         <p className="text-base leading-relaxed text-pretty text-muted-foreground">
           Enquanto você resolve o desafio, registramos <span className="text-foreground">telemetria</span> no navegador:
-          quando você cola texto (e o trecho colado), quando troca de aba e o tempo gasto. Isso não bloqueia o envio nem
+          quando você cola texto no editor (e o trecho colado), quantas vezes sai da aba ou da janela e o tempo gasto.
+          Esses dados são enviados junto com a sua solução. Sabemos que houve uma colagem, não de onde veio o texto. Isso não bloqueia o envio nem
           reprova ninguém por conta própria: serve apenas para orientar perguntas da entrevista sobre o que foi entregue
           e compor o Independence Score.
         </p>
@@ -201,6 +202,12 @@ export function PrivacyPolicyContent() {
             apenas para entregar códigos de confirmação, recuperação de senha e avisos de segurança da conta.
           </li>
         </ul>
+        <p className="text-base leading-relaxed text-pretty text-muted-foreground">
+          Na tela do desafio, seu navegador também carrega o editor de código de uma rede pública de distribuição e, se
+          você abrir a documentação da trilha, a página oficial do DuckDB, do Python ou do TypeScript. Esses sites
+          recebem o que todo site recebe de um visitante, como seu endereço IP, e podem usar cookies próprios, segundo
+          as políticas deles. Não enviamos a eles seu nome, seu e-mail nem seu código.
+        </p>
       </section>
 
       <section aria-labelledby="privacy-rights-title" className="flex max-w-prose flex-col gap-3">

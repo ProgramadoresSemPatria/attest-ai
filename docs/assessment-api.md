@@ -46,7 +46,8 @@ fix this page in the same change.
 | `abandoned` | The candidate left; counts as not passed. | final |
 
 A finished assessment (`passed`, `not_passed`, `abandoned`) starts the 30-day wait on its track
-(`ASSESSMENT_WAIT_DAYS`, BR-014).
+(`ASSESSMENT_WAIT_DAYS`, BR-014). One that did not pass (`not_passed`, `abandoned`) also starts a 7-day wait
+on every other track (`ASSESSMENT_OTHER_TRACKS_WAIT_DAYS`). Both answer 409 `ASSESSMENT_WAITING_PERIOD`.
 
 ## Shapes
 
@@ -54,6 +55,8 @@ A finished assessment (`passed`, `not_passed`, `abandoned`) starts the 30-day wa
 AssessmentOut {
   id, track: "data_engineer" | "ai_engineer" | "full_stack_engineer", status (above),
   started_at, deadline | null, ended_at | null,
+  not_passed_reasons: ("time_over" | "nothing_answered" | "few_solved_parts" | "low_reasoning" | "low_final_score")[],
+                                 // empty unless status is not_passed; the first two come alone, with no report
   scenario | null,
   parts: Part[],                 // in order; never the expected solution, hidden data or prepared questions
   submission: SubmissionOut | null,

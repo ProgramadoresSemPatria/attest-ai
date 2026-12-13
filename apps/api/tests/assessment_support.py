@@ -95,6 +95,7 @@ def install_assessments(
     assessments = AssessmentUseCases(
         SqlAssessmentRepository(sessions),
         wait=timedelta(days=30),
+        other_tracks_wait=timedelta(days=7),
         challenge_minutes=60,
         evaluation=AssessmentEvaluation(questions=questions, grading=grading, feedback=feedback),
         clock=clock,

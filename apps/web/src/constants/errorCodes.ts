@@ -72,7 +72,7 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   CANDIDATE_NAME_NOT_CERTIFIABLE: "O nome salvo na sua conta não pode aparecer no certificado. Salve seu nome de novo e tente outra vez.",
   CHALLENGE_TRACK_UNAVAILABLE: "Essa trilha ainda não tem desafio disponível.",
   ASSESSMENT_IN_PROGRESS: "Você já tem uma avaliação em andamento.",
-  ASSESSMENT_WAITING_PERIOD: "Ainda não é possível refazer essa trilha. Aguarde o prazo de espera.",
+  ASSESSMENT_WAITING_PERIOD: "Essa trilha ainda não está aberta para você. Aguarde o prazo de espera.",
   ASSESSMENT_FINISHED: "Essa avaliação já terminou.",
   UPSTREAM_ERROR: GENERIC_ERROR_MESSAGE,
   UPSTREAM_TIMEOUT: "O serviço demorou para responder. Tente de novo em alguns minutos.",

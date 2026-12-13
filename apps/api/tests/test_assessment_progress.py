@@ -199,6 +199,7 @@ async def test_br007_both_parts_solved_a_good_defense_passes_and_the_certificate
     assert graded.status_code == 200, graded.text
     stored = await read(client, assessment)
     assert stored["status"] == "passed"
+    assert stored["not_passed_reasons"] == []
     assert stored["ended_at"] == "2026-12-12T12:00:00Z"
     # Technical 100 from the tests, 80 and 80 from the AI: 30 + 36 + 20.
     assert stored["report"] == {
@@ -252,6 +253,7 @@ async def test_br007_reasoning_below_60_does_not_pass_and_no_certificate_issues(
         "final_score": 81,
         "passed": False,
     }
+    assert stored["not_passed_reasons"] == ["low_reasoning"]
     await client.put("/api/v1/account/name", json={"name": NAME})
     refused = await client.post("/api/v1/certificate/generate", json={"assessmentId": assessment})
     assert error_code(refused) == "CERTIFICATE_NOT_ELIGIBLE"
@@ -322,6 +324,7 @@ async def test_br006_no_part_answered_ends_not_passed_with_no_interview(
     assert step["question"] is None
     assert step["interview_finished"] is True
     assert step["assessment"]["status"] == "not_passed"
+    assert step["assessment"]["not_passed_reasons"] == ["nothing_answered"]
     assert step["assessment"]["ended_at"] == "2026-12-12T12:10:00Z"
     assert step["assessment"]["turns"] == []
     assert step["assessment"]["report"] is None
