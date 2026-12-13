@@ -119,6 +119,9 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
                   value={codes[index] ?? ""}
                   onChange={(code) => setCode(index, code)}
                   readOnly={sending}
+                  workspace={
+                    part.kind === "sql" ? undefined : { folder: `${sessionId}/part-${part.number}`, files: part.files }
+                  }
                   ariaLabel={
                     multiple
                       ? `Editor ${LANGUAGE_LABELS[part.kind]} da parte ${part.number}`
