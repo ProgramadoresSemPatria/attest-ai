@@ -5,6 +5,7 @@ The challenge runs for real in DuckDB; the AI is scripted (`tests.assessment_sup
 on real connections are in `test_migrations.py`, on PostgreSQL.
 """
 
+import asyncio
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -57,6 +58,19 @@ class Clock:
 class TwoParts:
     async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
         return GeneratedChallenge(track=track, seed=1, scenario="Orders per day", parts=(PART, PART_2))
+
+
+class SlowGrader:
+    """Holds its grade until the test lets it go, so another request arrives while the step runs."""
+
+    def __init__(self) -> None:
+        self.asked = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def complete(self, system: str, user: str) -> str:
+        self.asked.set()
+        await self.release.wait()
+        return grading_reply(80, 80, "count(*)")
 
 
 class BusyExecutor:
@@ -117,6 +131,11 @@ async def answer(
     return await client.post(RESPOND, json={"assessment_id": assessment, "turn": turn, "answer": text})
 
 
+async def report(client: AsyncClient, assessment: str) -> Response:
+    """Ask for the grade, as the results page does."""
+    return await client.post(f"{ASSESSMENTS}/{assessment}/report")
+
+
 async def read(client: AsyncClient, assessment: str) -> dict[str, object]:
     response = await client.get(f"{ASSESSMENTS}/{assessment}")
     assert response.status_code == 200, response.text
@@ -173,10 +192,14 @@ async def test_br007_both_parts_solved_a_good_defense_passes_and_the_certificate
     ended = last.json()
     assert ended["question"] is None
     assert ended["interview_finished"] is True
-    assert ended["assessment"]["status"] == "passed"
-    assert ended["assessment"]["ended_at"] == "2026-12-12T12:00:00Z"
+    assert ended["assessment"]["status"] == "pending"
+    graded = await report(client, assessment)
+    assert graded.status_code == 200, graded.text
+    stored = await read(client, assessment)
+    assert stored["status"] == "passed"
+    assert stored["ended_at"] == "2026-12-12T12:00:00Z"
     # Technical 100 from the tests, 80 and 80 from the AI: 30 + 36 + 20.
-    assert ended["assessment"]["report"] == {
+    assert stored["report"] == {
         "technical_score": 100,
         "reasoning_score": 80,
         "independence_score": 80,
@@ -214,6 +237,7 @@ async def test_br007_reasoning_below_60_does_not_pass_and_no_certificate_issues(
     await submit(client, assessment, RIGHT, RIGHT)
     for turn in (1, 2, 3):
         await answer(client, assessment, turn)
+    assert (await report(client, assessment)).status_code == 200
 
     stored = await read(client, assessment)
 
@@ -261,9 +285,10 @@ async def test_br006_a_blank_part_is_unanswered_and_one_answered_part_gets_two_q
     assert ended["question"] is None
     assert [turn["part"] for turn in ended["assessment"]["turns"]] == [1, 1]
     # BR-007: one Data Engineer part solved, 80 and 80: technical 50, final 71, passed.
-    assert ended["assessment"]["report"]["technical_score"] == 50
-    assert ended["assessment"]["report"]["final_score"] == 71
-    assert ended["assessment"]["status"] == "passed"
+    graded = (await report(client, assessment)).json()
+    assert graded["technical_score"] == 50
+    assert graded["final_score"] == 71
+    assert (await read(client, assessment))["status"] == "passed"
     assert error_code(await answer(client, assessment, 3)) == "INTERVIEW_OVER"
 
 
@@ -338,7 +363,7 @@ async def test_br017_a_late_submission_is_refused_and_the_assessment_ended_at_it
 # --- Both AIs down (BR-006, BR-018) ------------------------------------------------------------------------
 
 
-async def test_br006_br018_with_both_ais_down_prepared_questions_then_pending_then_graded_on_open(
+async def test_br006_br018_with_both_ais_down_prepared_questions_then_pending_then_graded_on_request(
     app: FastAPI, db_engine: AsyncEngine, client: AsyncClient, clock: Clock
 ) -> None:
     gemini, groq = Down(), Down()
@@ -362,15 +387,20 @@ async def test_br006_br018_with_both_ais_down_prepared_questions_then_pending_th
     assert pending["assessment"]["report"] is None
     assert pending["interview_finished"] is True
 
-    # Still down: opening it changes nothing and shows no score; the report answers 503.
+    # Neither the last answer nor a read asks an AI for the grade: only the report request does.
     assert (await read(client, assessment))["status"] == "pending"
-    assert (await client.post(f"{ASSESSMENTS}/{assessment}/report")).status_code == 503
+    assert grading.assessment_ids == []
+
+    # Still down: the report answers 503 and the assessment shows no score.
+    assert (await report(client, assessment)).status_code == 503
+    assert (await read(client, assessment))["report"] is None
     await client.put("/api/v1/account/name", json={"name": NAME})
     refused = await client.post("/api/v1/certificate/generate", json={"assessmentId": assessment})
     assert refused.json()["error"]["reason"] == "not_finished"
 
-    # An AI answers again: opening the result grades it, with nothing to answer again.
+    # An AI answers again: asking for the report grades it, with nothing to answer again.
     grading.models = [*scripted(grading_reply(80, 80, "count(*)")).models]
+    assert (await report(client, assessment)).status_code == 200
     graded = await read(client, assessment)
     assert graded["status"] == "passed"
     assert graded["report"] == {
@@ -380,6 +410,33 @@ async def test_br006_br018_with_both_ais_down_prepared_questions_then_pending_th
         "final_score": 71,
         "passed": True,
     }
+
+
+async def test_br018_the_assessment_reads_as_pending_while_its_grade_runs(
+    app: FastAPI, db_engine: AsyncEngine, client: AsyncClient, clock: Clock
+) -> None:
+    """The results page reads the assessment again (window focus) while its own report request waits."""
+    grading = Recording(Down())
+    ai(app, db_engine, clock, grading=grading)
+    assessment = await start(client)
+    await submit(client, assessment, RIGHT, "")
+    await answer(client, assessment, 1)
+    assert (await answer(client, assessment, 2)).json()["interview_finished"] is True
+    grader = SlowGrader()
+    grading.models = [grader]
+
+    running = asyncio.create_task(report(client, assessment))
+    try:
+        await asyncio.wait_for(grader.asked.wait(), timeout=5)
+        during = await client.get(f"{ASSESSMENTS}/{assessment}")
+    finally:
+        grader.release.set()
+        graded = await running
+
+    assert during.status_code == 200, during.text
+    assert during.json()["status"] == "pending"
+    assert graded.status_code == 200, graded.text
+    assert (await read(client, assessment))["status"] == "passed"
 
 
 async def test_br018_a_pending_assessment_blocks_a_new_start_and_can_be_abandoned(

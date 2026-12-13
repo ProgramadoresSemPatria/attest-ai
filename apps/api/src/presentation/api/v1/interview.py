@@ -3,7 +3,7 @@
 Each answer is stored once per question; sending the same answer again resumes, another one is refused. The
 number of questions is fixed by the answered parts; a further answer gets `INTERVIEW_OVER`. When no AI
 answers in time, the next question is a prepared one, so the interview never waits on a provider. After the
-last answer the grade is tried; without an AI the assessment is pending (BR-018).
+last answer the assessment is pending until its report is asked for (BR-018).
 """
 
 from fastapi import APIRouter, Depends

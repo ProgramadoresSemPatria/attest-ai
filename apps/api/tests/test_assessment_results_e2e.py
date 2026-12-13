@@ -99,16 +99,16 @@ def _script() -> str:
         return {"reply": as_text(output)}
 
     # In the order the run asks: the owner's whole interview, then the other account's first question. The
-    # grade is down three times: when the interview ends, when the page reads the pending assessment and when
-    # it asks for the grade (the browser shows it pending), then answers on retry. The feedback is down once,
-    # then answers on retry. Nothing more: a step asked for again would find the script exhausted (503).
+    # grade is down once, when the page asks for it (the browser shows it pending), then answers on retry. The
+    # feedback is down once, then answers on retry. Nothing more: a step asked for again would find the script
+    # exhausted (503).
     return script_json(
         challenge=[reply(CHALLENGE_OUTPUT), reply(CHALLENGE_OUTPUT)],
         questions=[
             *(reply(q) for q in (FIRST_QUESTION, SECOND_QUESTION, THIRD_QUESTION)),
             reply(FIRST_QUESTION),
         ],
-        grading=[*PROVIDER_DOWN, *PROVIDER_DOWN, *PROVIDER_DOWN, reply(grading())],
+        grading=[*PROVIDER_DOWN, reply(grading())],
         feedback=[*PROVIDER_DOWN, reply(feedback())],
     )
 
@@ -166,7 +166,7 @@ async def _start(api_url: str, origin: str, email: str, password: str, *, finish
                 )
                 assert step.status_code == 200, step.text
             assert step.json()["interview_finished"] is True
-            assert step.json()["assessment"]["status"] == "pending"  # no AI answered the grade
+            assert step.json()["assessment"]["status"] == "pending"  # graded only when the page asks
         return assessment_id
 
 

@@ -1,8 +1,10 @@
 """The AI work of a route fits in the BFF's wait, and the slow routes get a longer wait of their own.
 
-An interview step runs its AI inside one route operation of `SYNC_AI_ROUTE_SECONDS`; when the provider stalls,
-the candidate gets a prepared question within the budget instead of a timeout (BR-006). Generation and the
-submission's tests run outside that operation, and the BFF waits longer for those two routes only.
+The grade and the feedback wait long enough for a stalled first provider to be given up on and the other one
+to answer (ADR 0001, BR-018). An interview step runs its AI inside one route operation of
+`SYNC_AI_ROUTE_SECONDS`; when the provider stalls, the candidate gets a prepared question within the budget
+instead of a timeout (BR-006). Generation and the submission's tests run outside these operations. The BFF
+waits longer for these four routes only.
 """
 
 import asyncio
@@ -19,19 +21,35 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from src.application.dto.challenge import GeneratedChallenge
+from src.application.services import ai_output
 from src.application.services.ai_operation import AiOperation, current_ai_operation
+from src.application.services.ai_output import RETRY_DELAYS
+from src.application.use_cases.assessments import STEP_LEASE
 from src.domain.policies.challenge_time import GENERATION_LIMIT
 from src.domain.value_objects.track import Track
+from src.infrastructure.ai import gemini_client
 from src.infrastructure.ai.gemini_client import GeminiTextModel
 from src.presentation.api import ai_deadline
 from src.presentation.api.ai_deadline import (
     BFF_GENERATE_TIMEOUT_SECONDS,
+    BFF_GRADING_TIMEOUT_SECONDS,
     BFF_REQUEST_TIMEOUT_SECONDS,
     BFF_SUBMIT_TIMEOUT_SECONDS,
+    GRADING_AI_SECONDS,
     SYNC_AI_ROUTE_SECONDS,
 )
-from tests.assessment_support import GENERATE, SUBMIT, Recording, install_assessments
+from tests.assessment_support import (
+    ASSESSMENTS,
+    GENERATE,
+    RESPOND,
+    SUBMIT,
+    Recording,
+    feedback_reply,
+    grading_reply,
+    install_assessments,
+)
 from tests.conftest import Outbox
+from tests.evaluation_fakes import ScriptedTextModel
 from tests.support import AUTH, create_verified_account, creds
 from tests.test_challenge_generation import PART
 
@@ -72,7 +90,12 @@ class RecordingGenerator:
 def web_timeouts() -> dict[str, int]:
     source = WEB_FASTAPI_CONFIG.read_text(encoding="utf-8")
     found = {"default": re.search(r"REQUEST_TIMEOUT_MS\s*=\s*([\d_]+)", source)}
-    for route in ("/challenge/generate", "/challenge/submit"):
+    for route in (
+        "/challenge/generate",
+        "/challenge/submit",
+        "/assessment/{id}/report",
+        "/assessment/{id}/feedback",
+    ):
         found[route] = re.search(rf'"POST {re.escape(route)}":\s*([\d_]+)', source)
     values: dict[str, int] = {}
     for name, match in found.items():
@@ -90,7 +113,16 @@ def test_the_mirrored_bff_limits_match_the_web() -> None:
         "default": BFF_REQUEST_TIMEOUT_SECONDS * 1000,
         "/challenge/generate": BFF_GENERATE_TIMEOUT_SECONDS * 1000,
         "/challenge/submit": BFF_SUBMIT_TIMEOUT_SECONDS * 1000,
+        "/assessment/{id}/report": BFF_GRADING_TIMEOUT_SECONDS * 1000,
+        "/assessment/{id}/feedback": BFF_GRADING_TIMEOUT_SECONDS * 1000,
     }
+
+
+def test_the_grading_budget_outlasts_a_stalled_provider_and_ends_before_the_lease_and_the_bff() -> None:
+    stalled = gemini_client.TIMEOUT_SECONDS * (1 + len(RETRY_DELAYS)) + sum(RETRY_DELAYS)
+    assert GRADING_AI_SECONDS - stalled >= 10  # what the other provider gets
+    assert BFF_GRADING_TIMEOUT_SECONDS - GRADING_AI_SECONDS >= 5
+    assert STEP_LEASE.total_seconds() > BFF_GRADING_TIMEOUT_SECONDS
 
 
 def test_generation_fits_in_its_wait_and_ends_before_it_counts_as_stuck() -> None:
@@ -146,3 +178,36 @@ async def test_a_stalled_provider_gives_a_prepared_question_within_the_route_bud
     assert response.status_code == 200, response.text
     assert response.json()["question"]["source"] == "prepared"
     assert time.monotonic() - before < 3.0
+
+
+async def test_br018_a_stalled_gemini_leaves_time_for_groq_to_grade_and_write_the_feedback(
+    app: FastAPI, db_engine: AsyncEngine, client: AsyncClient, outbox: Outbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The real proportion, scaled down: one Gemini attempt (15 s) outlasts the 8 s of an interview step.
+    monkeypatch.setattr(ai_deadline, "SYNC_AI_ROUTE_SECONDS", 0.1)
+    monkeypatch.setattr(gemini_client, "TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(ai_output, "RETRY_DELAYS", (0.0, 0.0))
+    app.state.challenge_generator = RecordingGenerator()
+    groq_grades = ScriptedTextModel(grading_reply(80, 80, "count(*)"))
+    groq_writes = ScriptedTextModel(feedback_reply("count(*)"))
+    install_assessments(
+        app,
+        db_engine,
+        lambda: datetime.now(UTC),
+        questions=Recording(),
+        grading=Recording(stalled_gemini(), groq_grades),
+        feedback=Recording(stalled_gemini(), groq_writes),
+    )
+    await login(client, outbox)
+    started = (await client.post(GENERATE, json={"track": "data_engineer"})).json()["id"]
+    await client.post(SUBMIT, json={"assessment_id": started, "parts": [PART.expected_solution, ""]})
+    for turn in (1, 2):
+        body = {"assessment_id": started, "turn": turn, "answer": "Each row is one order."}
+        assert (await client.post(RESPOND, json=body)).status_code == 200
+
+    graded = await client.post(f"{ASSESSMENTS}/{started}/report")
+    written = await client.post(f"{ASSESSMENTS}/{started}/feedback")
+
+    assert graded.status_code == 200, graded.text
+    assert written.status_code == 200, written.text
+    assert len(groq_grades.calls) == len(groq_writes.calls) == 1

@@ -19,10 +19,11 @@ fix this page in the same change.
   below in snake_case. Each code has its pt-BR message in `apps/web/src/constants/errorCodes.ts`.
 - Ownership: an assessment that belongs to another account, or that does not exist, answers the same 404
   `NOT_FOUND`. The BFF must not tell the two apart.
-- Timeouts toward FastAPI: 150 s for `POST /challenge/generate`, 60 s for `POST /challenge/submit`, 10 s for
-  every other call (`LONG_REQUEST_TIMEOUTS_MS` in `apps/web/src/server/utils/fastapi/config.ts`, mirrored in
-  `apps/api/src/presentation/api/ai_deadline.py`). Each AI step that answers a route runs inside an 8 s
-  deadline (`route_ai_operation`); the tests of a submission run outside it.
+- Timeouts toward FastAPI: 150 s for `POST /challenge/generate`, 60 s for `POST /challenge/submit`, 70 s for
+  `POST /assessment/{id}/report` and `/feedback`, 10 s for every other call (`LONG_REQUEST_TIMEOUTS_MS` in
+  `apps/web/src/server/utils/fastapi/config.ts`, mirrored in `apps/api/src/presentation/api/ai_deadline.py`).
+  An interview question runs inside an 8 s deadline (`route_ai_operation`), the grade and the feedback inside
+  60 s (`grading_ai_operation`); the tests of a submission run outside both.
 - 503 `SERVICE_UNAVAILABLE` means "retry the same call", never a refusal. What was already done stays stored,
   and the same request resumes it.
 - A 409 `ASSESSMENT_STEP_CONFLICT` with `reason: "step_running"` means another request for the same
@@ -94,7 +95,7 @@ assessment may have none yet: issue is on request, and asks for the name first.
 |---|---|---|---|
 | `POST /api/v1/challenge/generate` | `{track}` | 201 `AssessmentOut` | 422 `CHALLENGE_TRACK_UNAVAILABLE`; 409 `ASSESSMENT_IN_PROGRESS` + `assessment_id`; 409 `ASSESSMENT_WAITING_PERIOD` + `opens_at`; 429 `TOO_MANY_ATTEMPTS` (20 per IP per hour); 503 (nothing kept: start again) |
 | `GET /api/v1/assessment` | none | 200 `AccountAssessmentsOut` | |
-| `GET /api/v1/assessment/{id}` | none | 200 `AssessmentOut` (a pending one is graded first when an AI answers) | 404 |
+| `GET /api/v1/assessment/{id}` | none | 200 `AssessmentOut` (as stored: a pending one is graded only by `/report`) | 404 |
 | `POST /api/v1/challenge/execute` | `{assessment_id, part (1 to 3), code (up to 300 000 chars)}` | 200 `ExecuteOut` (visible data only, at most 100 rows) | 409 `ASSESSMENT_FINISHED`; 422; 429 `TOO_MANY_ATTEMPTS` (30 runs per assessment); 503 |
 | `POST /api/v1/challenge/submit` | `{assessment_id, parts: string[] (one per part, blank allowed, up to 300 000 chars each), telemetry?}` | 200 `InterviewStepOut` (first question, or `interview_finished` with status `not_passed` when no part was answered) | 409 `ASSESSMENT_FINISHED` (past the deadline and its grace, or ended); 422 `VALIDATION_ERROR` (not one code per part); 409 `already_submitted` (different codes after one was stored); 409 `step_running`; 503 (executor busy or a broken part: nothing stored, submit again) |
 | `POST /api/v1/interview/respond` | `{assessment_id, turn, answer (1 to 4000 chars)}` | 200 `InterviewStepOut` | 409 `INTERVIEW_OVER`; 409 `not_the_open_turn`; 409 `not_submitted`; 409 `ASSESSMENT_FINISHED`; 409 `step_running` |

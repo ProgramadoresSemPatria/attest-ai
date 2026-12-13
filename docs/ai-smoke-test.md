@@ -4,7 +4,7 @@ This is a controlled, manual run of one whole assessment against the real Gemini
 synthetic data on a local stack. It answers what the automated tests cannot:
 
 - whether the real models' output passes the validators;
-- whether each AI step fits the 8 s route deadline;
+- whether each interview question fits its 8 s deadline, and the grade and the feedback their 60 s;
 - whether the questions, scores and feedback are grounded in the submitted code.
 
 Nothing in CI or `pytest -q` calls a provider. This procedure is the only place real calls happen, and
@@ -103,4 +103,4 @@ AI calls the run made. The number of calls is the Redis counter whose key ends i
 
 Never record generated challenges, questions, answers, scores or feedback text: they come from synthetic
 data, but they are model output that nobody has reviewed. A failed criterion is a defect to fix, not a
-number to tune: never raise the 8 s deadline to pass a step that does not fit; split the step instead.
+number to tune: never raise a deadline to pass a step that does not fit; split the step instead.

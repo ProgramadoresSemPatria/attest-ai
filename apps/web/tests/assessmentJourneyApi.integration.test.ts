@@ -155,11 +155,13 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     assert.ok((interview.question.quotedCode ?? "").length > 0);
   });
 
-  it("finishes the interview with the third answer; the grade ends the assessment as the server decided", async () => {
+  it("finishes the interview with the third answer; the report's grade ends the assessment as the server decided", async () => {
     assert.deepEqual(await owner().assessment.answerQuestion({ sessionId, number: 3, answer: answer(2) }), {
       status: "finished",
       track: "data_engineer",
     });
+    assert.equal((await owner().assessment.getResults({ sessionId })).status, "pending");
+    assert.equal((await owner().assessment.requestReport({ sessionId })).status, "ready");
     const results = await owner().assessment.getResults({ sessionId });
     assert.equal(results.interviewFinished, true);
     assert.equal(results.status, "passed");

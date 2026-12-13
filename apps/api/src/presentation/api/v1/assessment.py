@@ -2,15 +2,15 @@
 starts one.
 
 The account comes from the session only: another account's assessment answers the same 404 as an unknown one.
-Every answer is `private, no-store`. Reading a pending assessment tries its grade again (BR-018), within the
-route's AI deadline; it answers the assessment as stored either way.
+Every answer is `private, no-store`. Reading an assessment answers it as stored; only `/report` grades a
+pending one (BR-018), and it and `/feedback` run inside the longer grading deadline.
 """
 
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
 
-from src.presentation.api.ai_deadline import route_ai_operation
+from src.presentation.api.ai_deadline import grading_ai_operation
 from src.presentation.dependencies.assessment import AssessmentsDep, private_no_store
 from src.presentation.dependencies.auth import CurrentAccountDep
 from src.presentation.schemas.assessment import (
@@ -39,11 +39,9 @@ async def list_assessments(
 async def get_assessment(
     assessment_id: UUID, account: CurrentAccountDep, assessments: AssessmentsDep
 ) -> AssessmentResponse:
-    """The assessment with its challenge, the end of its time as the server counts it, and every stored step.
-    A pending one is graded first when an AI answers now."""
-    with route_ai_operation():
-        assessment = await assessments.get(account.id, assessment_id)
-    return assessment_response(assessment)
+    """The assessment with its challenge, the end of its time as the server counts it and every stored
+    step."""
+    return assessment_response(await assessments.get(account.id, assessment_id))
 
 
 @router.post("/{assessment_id}/abandon")
@@ -59,7 +57,7 @@ async def get_report(
     assessment_id: UUID, account: CurrentAccountDep, assessments: AssessmentsDep
 ) -> ReportResponse:
     """The stored grade (BR-007). A pending assessment is graded now; 503 while no AI can (BR-018)."""
-    with route_ai_operation():
+    with grading_ai_operation():
         report = await assessments.report(account.id, assessment_id)
     return report_response(report)
 
@@ -69,6 +67,6 @@ async def get_feedback(
     assessment_id: UUID, account: CurrentAccountDep, assessments: AssessmentsDep
 ) -> FeedbackResponse:
     """The private feedback, written once after the grade (BR-015); 503 while no AI answers."""
-    with route_ai_operation():
+    with grading_ai_operation():
         feedback = await assessments.feedback(account.id, assessment_id)
     return feedback_response(feedback)

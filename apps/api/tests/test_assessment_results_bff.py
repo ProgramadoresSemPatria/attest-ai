@@ -74,9 +74,9 @@ def _script() -> str:
     return script_json(
         challenge=[reply(CHALLENGE_OUTPUT)],
         questions=[reply(FIRST_QUESTION), reply(SECOND_QUESTION), reply(THIRD_QUESTION)],
-        # Down for four grading attempts (the last answer, the first results read, the report request and
-        # the read after it: BR-018), then slow enough for a second request to find the step running.
-        grading=[*PROVIDER_DOWN * 4, reply(grading(), delay=2.0)],
+        # Down for the first report request (only it grades: BR-018), then slow enough for a second request to
+        # find the step running.
+        grading=[*PROVIDER_DOWN, reply(grading(), delay=2.0)],
         feedback=[*PROVIDER_DOWN, reply(feedback())],
     )
 

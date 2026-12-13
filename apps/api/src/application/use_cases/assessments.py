@@ -9,10 +9,11 @@ idempotent and every AI failure is resumable:
   part (blank, or the starter code) passes none. A test that could not be decided answers 503 and stores
   nothing. With no part answered the assessment ends as not passed, with no interview (BR-006).
 - `advance`: the next question, by the AI or, when none answers, a prepared question of an answered part
-  (BR-006); after the last answer, the grade. The number of questions is fixed by the answered parts.
-- The grade: the AI proposes reasoning and Independence, `grade()` adds the hidden tests and decides; the
-  assessment ends with it, passed or not passed (BR-007). With no AI it stays pending and is tried again
-  each time the candidate opens it (BR-018).
+  (BR-006); after the last answer the assessment is pending. The number of questions is fixed by the
+  answered parts.
+- `report`: the AI proposes reasoning and Independence, `grade()` adds the hidden tests and decides; the
+  assessment ends with it, passed or not passed (BR-007). With no AI it stays pending and the next report
+  request tries again (BR-018). No other call grades: a read never waits for an AI or for the step lease.
 - `feedback`: after the grade, written once (BR-015).
 
 Running the tests and every AI step take the assessment's step lease first: of two concurrent requests, one
@@ -122,12 +123,9 @@ class AssessmentUseCases:
         return await self._owned(assessment_id, account_id)
 
     async def get(self, account_id: UUID, assessment_id: UUID) -> StoredAssessment:
-        """The assessment; a pending one is graded first when an AI answers now (BR-018)."""
+        """The assessment as stored; a pending one stays pending until its report is asked for (BR-018)."""
         await self._close_stale(account_id)
-        assessment = await self._owned(assessment_id, account_id)
-        if assessment.status is AssessmentStatus.PENDING:
-            assessment = await self._step(assessment, _needs_grade, self._try_grade)
-        return assessment
+        return await self._owned(assessment_id, account_id)
 
     async def overview(self, account_id: UUID) -> AccountAssessments:
         """The account's assessments, newest first, and whether each track may start now, from the same
@@ -237,7 +235,7 @@ class AssessmentUseCases:
         self, account_id: UUID, assessment_id: UUID
     ) -> tuple[StoredAssessment, StoredTurn | None]:
         """Resume the interview: the open question, asking the next one when none is open, or None once the
-        interview has ended (then the grade is tried, BR-018)."""
+        interview has ended (the assessment is then pending until `report` grades it, BR-018)."""
         assessment = await self._owned(assessment_id, account_id)
         if assessment.submission is None:
             raise step_conflict(StepConflict.NOT_SUBMITTED)
@@ -246,7 +244,7 @@ class AssessmentUseCases:
     async def respond(
         self, account_id: UUID, assessment_id: UUID, position: int, answer: str
     ) -> tuple[StoredAssessment, StoredTurn | None]:
-        """Store the answer to the open question once, then the next question or the grade (BR-006).
+        """Store the answer to the open question once, then ask the next one or end the interview (BR-006).
 
         The same answer sent again resumes; another answer to an answered question is refused.
         """
@@ -313,8 +311,6 @@ class AssessmentUseCases:
 
     async def _advance(self, assessment: StoredAssessment) -> tuple[StoredAssessment, StoredTurn | None]:
         assessment = await self._step(assessment, _needs_question, self._ask_next)
-        if assessment.status is AssessmentStatus.PENDING:
-            assessment = await self._step(assessment, _needs_grade, self._try_grade)
         if assessment.status is AssessmentStatus.INTERVIEWING:
             return assessment, assessment.open_turn
         return assessment, None
@@ -368,13 +364,6 @@ class AssessmentUseCases:
             citation=None,
             answer=None,
         )
-
-    async def _try_grade(self, assessment: StoredAssessment) -> None:
-        """The grade when an AI answers; otherwise the assessment stays pending (BR-018)."""
-        try:
-            await self._grade(assessment)
-        except AiUnavailable:
-            return
 
     async def _grade(self, assessment: StoredAssessment) -> None:
         submission = assessment.submission
