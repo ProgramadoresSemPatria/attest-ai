@@ -10,6 +10,7 @@ cp .env.example .env   # then fill API_URL, PUBLIC_ORIGIN, and REDIS_URL for the
 pnpm dev               # http://localhost:3000, FastAPI must be running on API_URL
 pnpm check             # lint + typecheck + React Doctor + build
 pnpm test              # node --test over tests/
+pnpm test:ui           # Vitest over tests/ui/: components and hooks in jsdom
 ```
 
 ## How it reaches FastAPI

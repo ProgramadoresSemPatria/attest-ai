@@ -281,7 +281,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] FastAPI installed in `apps/api` in the ADR 0003 layers, with environment-based config and `GET /health`
 - [x] API tooling: ruff, mypy (strict), pytest, pip-audit; dependencies locked with hashes
 - [ ] Dockerfiles for API and web written, built and run locally (the API migrating and serving in prod mode, the web against it; `docs/release-readiness.md`); still to do: a build in CI and a deploy
-- [ ] Web test runner (Vitest) in `apps/web/tests`
+- [x] Web interaction tests (Vitest, Testing Library, jsdom) in `apps/web/tests/ui`, in their own CI job, where a skipped test fails the run: sign-up, login, e-mail confirmation and recovery (BR-011 to BR-013), the challenge (BR-004, BR-019, BR-020), the interview (BR-006), starting and abandoning (BR-014) and asking for the certificate (BR-008). The existing `node --test` suites stay as they are
+- [ ] Browser journeys with Playwright: sign-up, recovery, and an assessment from its start to its certificate
 - [ ] Content Security Policy for the web: a per-request nonce set in `src/proxy.ts`, `script-src` with the nonce and `'strict-dynamic'` (no `'unsafe-inline'` for scripts), `frame-ancestors 'none'`; shipped as `Content-Security-Policy-Report-Only` first, then enforced. A nonce needs dynamic rendering, and Next 16 says Partial Prerendering (on through `cacheComponents`) cannot carry it, so pages that stay prerendered need the experimental SRI hashes instead
 - [ ] Storybook for the web components, with stories beside the components in `src/components/{ui,common,auth}`; run in CI later
 - [ ] API `.env.example` with key names, no values (done for database, Redis and the D-07 e-mail keys; Gemini and Groq still missing)

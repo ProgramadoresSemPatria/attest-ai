@@ -351,6 +351,25 @@ jobs:
           --outcome "$TESTS_OUTCOME"
           >> "$GITHUB_STEP_SUMMARY"
 
+  # The interaction tests (`pnpm test:ui`: Vitest over tests/ui/**/*.spec.tsx): components and hooks in jsdom, with
+  # the BFF's answers scripted, so no service, secret or .env. A job of its own, like the other web tests. Vitest
+  # itself fails a run with no test file, a file that registers no test, a leftover .only or an early
+  # process.exit; vitest.config.mts adds that a skipped test fails in CI. The results show on the run page.
+  web-ui-tests:
+    name: web (vitest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: ./.github/actions/setup-web
+
+      - name: Interaction tests (vitest)
+        run: pnpm test:ui
+
   # React Doctor (lint, dead code, design) over the whole web app. The app has no findings today, so any warning
   # fails the job: it can only start clean. A false positive is silenced inline, with the reason, in the PR diff.
   # --no-score and --no-supply-chain keep the scan offline (no score API, crash reports or Socket.dev calls).
