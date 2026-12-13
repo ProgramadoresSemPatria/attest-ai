@@ -471,7 +471,7 @@ Dashboard:
 
 Before starting:
 
-- "Você terá 60 minutos, contados a partir de agora, para resolver o desafio e responder à entrevista."
+- "Você terá 60 minutos para resolver o desafio, contados a partir de quando ele aparecer na tela. Dá para ir e voltar entre as partes até enviar. A entrevista vem depois e não entra nesse tempo." (BR-017)
 - "Enquanto você resolve, registramos quando você cola texto (e o trecho colado), quando troca de aba e o tempo gasto. Isso não reprova ninguém: serve para a entrevista perguntar sobre o que você colou."
 - "Resolva sem assistentes de IA. Consultar documentação e buscar na web é permitido. A entrevista vai perguntar sobre as decisões do seu código." (BR-005)
 - Button "Gerar desafio".

@@ -1,10 +1,15 @@
 import { Bot, ClipboardList, Timer } from "lucide-react";
 
-/** Step 2's rules, before the challenge exists: the time, what telemetry records and why, and the AI rule (BR-005). */
+/**
+ * Step 2's rules, before the challenge exists: the time (BR-017), what telemetry records and why, and the AI
+ * rule (BR-005).
+ */
 const RULES = [
   {
     icon: Timer,
-    text: "Você terá 60 minutos, contados a partir de agora, para resolver o desafio e responder à entrevista.",
+    text:
+      "Você terá 60 minutos para resolver o desafio, contados a partir de quando ele aparecer na tela. Dá " +
+      "para ir e voltar entre as partes até enviar. A entrevista vem depois e não entra nesse tempo.",
   },
   {
     icon: ClipboardList,
