@@ -189,8 +189,9 @@ function BeforeStartStep({ track, generating, notice, onBack, onGenerate }: NewA
         <div className="grid gap-2 py-5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-6">
           <dt className="font-semibold">O que é permitido</dt>
           <dd className="text-pretty text-muted-foreground">
-            Resolva sem assistentes de IA. Consultar documentação e buscar na web é permitido. A entrevista vai
-            perguntar sobre as decisões do seu código.
+            Resolva sem assistentes de IA, sem busca na web e sem abrir outras abas. A única consulta permitida
+            é a documentação que a própria prova oferecer. A entrevista vai perguntar sobre as decisões do seu
+            código.
           </dd>
         </div>
       </dl>
