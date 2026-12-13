@@ -330,7 +330,11 @@ describe("start an assessment", () => {
 
   it("states BR-005's rule and the challenge time rule before generating, and no telemetry it does not have", () => {
     const html = newAssessment({ step: 2 });
-    assert.match(html, /Resolva sem assistentes de IA\. Consultar documentação e buscar na web é permitido\./);
+    assert.match(
+      html,
+      /Resolva sem assistentes de IA, sem busca na web e sem abrir outras abas\. A única consulta permitida\s+é a documentação que a própria prova oferecer\./,
+    );
+    assert.doesNotMatch(html, /buscar na web é permitido/);
     assert.match(html, /O tempo começa quando o desafio aparece na tela, não enquanto ele é gerado/);
     assert.match(html, /Se o tempo acabar sem envio, a avaliação termina como não aprovada\./);
     assert.doesNotMatch(html, /\d+ minutos|registramos|Usar IA/, "the time comes from the challenge's deadline");

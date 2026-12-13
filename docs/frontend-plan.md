@@ -20,7 +20,7 @@ Taken with the product owner on 2026-12-08. Items marked **(PRD update pending)*
 - The candidate gets no result before the end: after "Enviar solução" comes the interview (BR-006), then the report with the score and the feedback (BR-007, BR-015).
 - A 60-minute timer runs on the challenge, counted from the server's start time. (Settled in the PRD since: BR-017, which leaves the interview outside the time.)
 - The candidate is told what the telemetry records before the challenge is generated (BR-005).
-- AI assistants are not allowed; documentation and web search are (BR-005, decided 2026-12-09, replacing the earlier "using AI is allowed"). The screen states the rule neutrally, without the words "cola" or "proibido"; how it is enforced is still open in the PRD.
+- AI assistants, web search and other tabs are not allowed; the only reference is the documentation the assessment provides (BR-005, decided 2026-12-09 and narrowed 2026-12-13, replacing the earlier "using AI is allowed"). The screen states the rule neutrally, without the words "cola" or "proibido"; how it is enforced is still open in the PRD.
 - Interview answers come back whole, with a loading indicator; no streaming.
 - Minimum to certify: BR-007 (final score of at least 70, with minimums for reasoning and for solved parts).
 - A track already passed cannot be taken again. **(PRD update pending: BR-014 allows it today.)**
@@ -182,7 +182,7 @@ Passo 1 de 2 · Escolha a trilha
 Passo 2 de 2 · Antes de começar
 - 60 minutos para o desafio e a entrevista.
 - O que registramos e por quê (telemetria).
-- Sem assistentes de IA; documentação e busca na web liberadas (BR-005).
+- Sem assistentes de IA, busca na web ou outras abas; só a documentação da prova (BR-005).
                                    [Voltar]  [Gerar desafio]
 ```
 
@@ -485,7 +485,7 @@ Before starting:
 
 - "Você terá 60 minutos, contados a partir de agora, para resolver o desafio e responder à entrevista."
 - "Enquanto você resolve, registramos quando você cola texto (e o trecho colado), quando troca de aba e o tempo gasto. Isso não reprova ninguém: serve para a entrevista perguntar sobre o que você colou."
-- "Resolva sem assistentes de IA. Consultar documentação e buscar na web é permitido. A entrevista vai perguntar sobre as decisões do seu código." (BR-005)
+- "Resolva sem assistentes de IA, sem busca na web e sem abrir outras abas. A única consulta permitida é a documentação que a própria prova oferecer. A entrevista vai perguntar sobre as decisões do seu código." (BR-005)
 - Button "Gerar desafio".
 
 Report:
