@@ -1,7 +1,10 @@
 import { cn } from "@/lib/utils";
 
-/** What a phone shows of a part at a time; on wider screens everything shows at once. */
-export type ChallengeView = "brief" | "materials" | "editor";
+/**
+ * What a phone shows at a time: a section of the part, or the track's documentation. On wider screens the part's
+ * sections show at once and the documentation has its own button.
+ */
+export type ChallengeView = "brief" | "materials" | "editor" | "docs";
 
 type ChallengeViewSwitchProps = {
   view: ChallengeView;
@@ -11,7 +14,7 @@ type ChallengeViewSwitchProps = {
 };
 
 /**
- * The phone's switch between the statement, the tables or files, and the editor. Toggle buttons rather than
+ * The phone's switch between the statement, the tables or files, the editor and the documentation. Toggle buttons rather than
  * tabs: on wider screens every section shows, so the sections are not tab panels. Looks like the tab list.
  */
 export function ChallengeViewSwitch({ view, onChange, materialsLabel }: ChallengeViewSwitchProps) {
@@ -19,6 +22,7 @@ export function ChallengeViewSwitch({ view, onChange, materialsLabel }: Challeng
     { value: "brief", label: "Enunciado" },
     { value: "materials", label: materialsLabel },
     { value: "editor", label: "Editor" },
+    { value: "docs", label: "Docs" },
   ];
   return (
     <div
