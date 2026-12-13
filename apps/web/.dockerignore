@@ -9,3 +9,6 @@ next-env.d.ts
 Dockerfile
 .dockerignore
 tests
+test-results
+# Imports from tests/, so the image's type check would fail on it.
+playwright.config.ts
