@@ -354,7 +354,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] The interview asks the prepared questions when both providers fail, records where each question came from, and follows the number of answered parts (BR-006): 1 answered part gives 2 questions, 2 or 3 give 3, and the AI never ends it early; a prepared question is asked one per answered part before a second for any, and stored with no citation
 - [x] First Socratic question in the submission response and `POST /interview/respond` for the next ones (BR-006). Each AI question is checked (cites lines of the submitted code, reveals no answer key) and stored once at its position under the step lease; a repeated answer returns what is stored
 - [x] Interview screen: one question at a time with the quoted code, the answer field and the end of the interview, on the real API: each answer sent with its question's number as the turn, a prepared question shown with its part and no quoted code, a missing question asked for again
-- [ ] The "before starting" step tells the candidate that AI assistants are not allowed and that documentation and web search are (BR-005)
+- [x] The "before starting" step tells the candidate that AI assistants are not allowed and that documentation and web search are (BR-005), and that they can move between parts until the one submission (BR-020)
 - [ ] Decide D-13 (control of documentation and web access, and what follows a suspicion of AI use)
 
 ### Step 4: Report
