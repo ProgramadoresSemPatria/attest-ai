@@ -328,7 +328,7 @@ describe("start an assessment", () => {
     assert.match(newAssessment({ track: null }), /<button[^>]*disabled=""[^>]*>Continuar/);
   });
 
-  it("states BR-005's rule and the challenge time rule before generating, and no telemetry it does not have", () => {
+  it("states BR-005's rule, what the browser records and the challenge time rule before generating", () => {
     const html = newAssessment({ step: 2 });
     assert.match(
       html,
@@ -337,7 +337,10 @@ describe("start an assessment", () => {
     assert.doesNotMatch(html, /buscar na web é permitido/);
     assert.match(html, /O tempo começa quando o desafio aparece na tela, não enquanto ele é gerado/);
     assert.match(html, /Se o tempo acabar sem envio, a avaliação termina como não aprovada\./);
-    assert.doesNotMatch(html, /\d+ minutos|registramos|Usar IA/, "the time comes from the challenge's deadline");
+    assert.match(html, /O que registramos/);
+    assert.match(html, /registra quando você cola texto no editor \(e o trecho colado\), quando\s+sai da página do desafio e o tempo gasto/);
+    assert.match(html, /Isso não reprova ninguém/);
+    assert.doesNotMatch(html, /\d+ minutos|Usar IA/, "the time comes from the challenge's deadline");
     assert.match(html, />Gerar desafio</);
   });
 

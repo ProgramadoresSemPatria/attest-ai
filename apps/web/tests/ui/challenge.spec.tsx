@@ -133,7 +133,11 @@ describe("submission (BR-004, BR-020)", () => {
 
     release({ status: "submitted" });
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/assessment/${ID}/interview`));
-    expect(sentTo("assessment.submitSolution")).toEqual([{ sessionId: ID, solutions: ["SELECT 1", "SELECT 2"] }]);
+    // The telemetry goes too, with the time spent (whatever it was).
+    expect(sentTo("assessment.submitSolution")).toMatchObject([
+      { sessionId: ID, solutions: ["SELECT 1", "SELECT 2"], telemetry: { pasteCount: 0, pastedSnippets: [], tabSwitches: 0 } },
+    ]);
+    // The drafts and the telemetry are gone.
     expect(window.localStorage.length).toBe(0);
   });
 
@@ -154,7 +158,8 @@ describe("submission (BR-004, BR-020)", () => {
     expect(await screen.findByText("Sua solução não foi enviada.")).toBeTruthy();
     expect(editor(1).value).toBe("SELECT 1");
     expect(editor(1).readOnly).toBe(false);
-    expect(window.localStorage.length).toBe(1);
+    expect(window.localStorage.getItem(`@attest:challenge-drafts:${ID}`)).not.toBeNull();
+    expect(window.localStorage.getItem(`@attest:challenge-telemetry:${ID}`)).not.toBeNull();
     expect(router.push).not.toHaveBeenCalled();
   });
 
@@ -257,5 +262,60 @@ describe("documentation (BR-005, D-13)", () => {
     await user.click(screen.getByRole("button", { name: "Voltar ao início" }));
     expect(frame()).not.toBe(first);
     expect(frame()?.getAttribute("src")).toBe("https://duckdb.org/docs/stable/sql/introduction");
+  });
+});
+
+describe("telemetry (BR-005)", () => {
+  function setVisibility(state: DocumentVisibilityState) {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  it("counts each time the page is left, keeps it in the browser, and sends it with the solutions", async () => {
+    const { user, sentTo } = await openChallenge({ "assessment.submitSolution": () => ({ status: "submitted" }) });
+    try {
+      setVisibility("hidden");
+      setVisibility("visible");
+      setVisibility("hidden");
+      setVisibility("visible");
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+    const stored = window.localStorage.getItem(`@attest:challenge-telemetry:${ID}`) ?? "";
+    expect(stored).toContain('"tabSwitches":2');
+
+    await submit(user);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/assessment/${ID}/interview`));
+    expect(sentTo("assessment.submitSolution")).toMatchObject([
+      { telemetry: { pasteCount: 0, pastedSnippets: [], tabSwitches: 2 } },
+    ]);
+  });
+
+  it("does not count the page hidden by a reload or a close, and counts again once it is back", async () => {
+    await openChallenge();
+    try {
+      window.dispatchEvent(new Event("pagehide"));
+      setVisibility("hidden");
+      window.dispatchEvent(new Event("pageshow"));
+      setVisibility("visible");
+      setVisibility("hidden");
+    } finally {
+      Reflect.deleteProperty(document, "visibilityState");
+    }
+    expect(window.localStorage.getItem(`@attest:challenge-telemetry:${ID}`)).toContain('"tabSwitches":1');
+  });
+
+  it("goes on from what this browser recorded before a reload", async () => {
+    const startedAt = Date.now() - 90_000;
+    window.localStorage.setItem(
+      `@attest:challenge-telemetry:${ID}`,
+      JSON.stringify({ startedAt, pasteCount: 1, pastedSnippets: ["SELECT 42"], tabSwitches: 3 }),
+    );
+    const { user, sentTo } = await openChallenge({ "assessment.submitSolution": () => ({ status: "submitted" }) });
+    await submit(user);
+    await waitFor(() => expect(sentTo("assessment.submitSolution")).toHaveLength(1));
+    const [sent] = sentTo("assessment.submitSolution");
+    expect(sent).toMatchObject({ telemetry: { pasteCount: 1, pastedSnippets: ["SELECT 42"], tabSwitches: 3 } });
+    expect((sent as { telemetry: { timeSpentSeconds: number } }).telemetry.timeSpentSeconds).toBeGreaterThanOrEqual(90);
   });
 });

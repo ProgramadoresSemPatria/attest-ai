@@ -72,6 +72,24 @@ export const ChallengeSchema = z.discriminatedUnion("status", [
 export const SOLUTION_MAX_CHARS = 300_000;
 export const SOLUTIONS_MAX = 5;
 
+/** FastAPI's limits on the telemetry (`docs/assessment-api.md`): within them, nothing is dropped. */
+export const PASTED_SNIPPETS_MAX = 20;
+export const PASTED_SNIPPET_MAX_CHARS = 2_000;
+export const TELEMETRY_COUNT_MAX = 100_000;
+export const TIME_SPENT_MAX_SECONDS = 7 * 24 * 3600;
+
+/**
+ * What the browser recorded while the challenge was open (BR-005): how many times text was pasted into an
+ * editor and what, how many times the page was left, and the time since it was first opened. Forgeable: it
+ * steers the interview toward the pasted snippets and never fails a candidate on its own.
+ */
+export const ChallengeTelemetrySchema = z.object({
+  pasteCount: z.int().min(0).max(TELEMETRY_COUNT_MAX),
+  pastedSnippets: z.array(z.string().max(PASTED_SNIPPET_MAX_CHARS)).max(PASTED_SNIPPETS_MAX),
+  tabSwitches: z.int().min(0).max(TELEMETRY_COUNT_MAX),
+  timeSpentSeconds: z.int().min(0).max(TIME_SPENT_MAX_SECONDS),
+});
+
 /**
  * The candidate's codes: one per part, in part order. A part left blank, or as its starter code, is sent as it
  * is: FastAPI counts it unanswered. The server runs them and decides (BR-004).
@@ -79,6 +97,8 @@ export const SOLUTIONS_MAX = 5;
 export const SubmitSolutionInputSchema = z.object({
   sessionId: z.uuid(),
   solutions: z.array(z.string().max(SOLUTION_MAX_CHARS)).min(1).max(SOLUTIONS_MAX),
+  // Malformed telemetry is dropped, never a reason to refuse the submission (BR-005).
+  telemetry: ChallengeTelemetrySchema.optional().catch(undefined),
 });
 
 /**
@@ -158,6 +178,7 @@ export type ChallengePart = z.infer<typeof ChallengePartSchema>;
 export type Challenge = z.infer<typeof ChallengeSchema>;
 export type OpenChallenge = Extract<Challenge, { status: "open" }>;
 export type SubmitSolutionInput = z.infer<typeof SubmitSolutionInputSchema>;
+export type ChallengeTelemetry = z.infer<typeof ChallengeTelemetrySchema>;
 export type RunPartInput = z.infer<typeof RunPartInputSchema>;
 export type PartRun = z.infer<typeof PartRunSchema>;
 export type ResultCell = z.infer<typeof ResultCellSchema>;
