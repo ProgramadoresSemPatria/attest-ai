@@ -15,7 +15,16 @@ type ChallengeStatementProps = {
  * preview of the visible data; for TypeScript and Python, the read-only files and the visible tests.
  */
 export function ChallengeStatement({ scenario, part, partCount }: ChallengeStatementProps) {
-  const { statement } = part;
+  return (
+    <div className="flex flex-col gap-8">
+      <ChallengeBrief scenario={scenario} part={part} partCount={partCount} />
+      <ChallengeMaterials part={part} />
+    </div>
+  );
+}
+
+/** The scenario and the part's statement: the challenge screen's "Enunciado" tab on a phone. */
+export function ChallengeBrief({ scenario, part, partCount }: ChallengeStatementProps) {
   return (
     <div className="flex flex-col gap-8">
       <section className="flex flex-col gap-2">
@@ -27,17 +36,23 @@ export function ChallengeStatement({ scenario, part, partCount }: ChallengeState
         <h2 className="text-sm font-semibold">
           {partCount > 1 ? `Enunciado · Parte ${part.number} de ${partCount}` : "Enunciado"}
         </h2>
-        <p className="text-base leading-relaxed whitespace-pre-line">{statement}</p>
+        <p className="text-base leading-relaxed whitespace-pre-line">{part.statement}</p>
       </section>
+    </div>
+  );
+}
 
-      {part.kind === "sql" ? (
-        <Tables tables={part.tables} />
-      ) : (
-        <>
-          <SourceFiles title="Arquivos" files={part.files} />
-          <SourceFiles title="Testes visíveis" files={part.visibleTests} />
-        </>
-      )}
+/**
+ * What the part gives to work on: the tables for SQL, the files and visible tests otherwise. The challenge
+ * screen's "Tabelas" or "Arquivos" tab on a phone.
+ */
+export function ChallengeMaterials({ part }: { part: ChallengePart }) {
+  return part.kind === "sql" ? (
+    <Tables tables={part.tables} />
+  ) : (
+    <div className="flex flex-col gap-8">
+      <SourceFiles title="Arquivos" files={part.files} />
+      <SourceFiles title="Testes visíveis" files={part.visibleTests} />
     </div>
   );
 }
