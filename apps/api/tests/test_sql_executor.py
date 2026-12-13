@@ -59,6 +59,12 @@ def test_returns_the_rows_of_the_query_on_the_given_tables() -> None:
     assert result.truncated is False
 
 
+def test_the_child_starts_none_of_the_async_threads_of_duckdb() -> None:
+    """DuckDB starts 32 of them whatever `threads` says. On Linux their stacks and malloc arenas reserve about
+    1.3 GB of address space, so `RLIMIT_AS` refused right queries at random."""
+    assert run("SELECT current_setting('async_threads')::INTEGER").rows == ((0,),)
+
+
 def test_an_empty_table_is_created_with_its_columns() -> None:
     empty = TableData(name="orders", columns=ORDERS.columns, rows=())
     assert run("SELECT count(*), max(total) FROM orders", (empty,)).rows == ((0, None),)
