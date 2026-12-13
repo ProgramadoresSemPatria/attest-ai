@@ -2,8 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { TELEMETRY_COUNT_MAX } from "@/schemas/assessment";
-
 export type ExamBlockReason = "initial" | "fullscreen" | "camera" | "focus" | null;
 
 function isFullscreenSupported(): boolean {
@@ -104,7 +102,7 @@ function subscribeVideoEnded(stream: MediaStream, onEnded: () => void): () => vo
 
 /**
  * Guards the challenge and interview screens with local-only camera, fullscreen (when supported) and
- * tab/window switch detection (BR-005, BR-021).
+ * tab/window switch detection (BR-005, BR-021). It counts and sends nothing: telemetry is not its job.
  */
 export function useExamIntegrity(active: boolean) {
   const [entered, setEntered] = useState(false);
@@ -114,12 +112,9 @@ export function useExamIntegrity(active: boolean) {
   const [needsReturn, setNeedsReturn] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tabSwitches, setTabSwitches] = useState(0);
 
   const streamRef = useRef<MediaStream | null>(null);
   const enteredRef = useRef(false);
-  const isAwayRef = useRef(false);
-  const tabSwitchesRef = useRef(0);
   const mountedRef = useRef(true);
 
   const fullscreenSupported = active ? isFullscreenSupported() : false;
@@ -146,36 +141,26 @@ export function useExamIntegrity(active: boolean) {
   useEffect(() => {
     if (!active) return;
 
-    const recordDeparture = () => {
-      if (!enteredRef.current || isAwayRef.current) return;
-      isAwayRef.current = true;
-      tabSwitchesRef.current = Math.min(TELEMETRY_COUNT_MAX, tabSwitchesRef.current + 1);
-      setTabSwitches(tabSwitchesRef.current);
-      setNeedsReturn(true);
+    const requireReturn = () => {
+      if (enteredRef.current) setNeedsReturn(true);
     };
 
     const handleFullscreenChange = () => setInFullscreen(Boolean(document.fullscreenElement));
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "hidden") recordDeparture();
-      else isAwayRef.current = false;
+      if (document.visibilityState === "hidden") requireReturn();
     };
     const handleBlur = () => {
-      if (!isDocumentationFrame(document.activeElement)) recordDeparture();
-    };
-    const handleFocus = () => {
-      if (document.visibilityState === "visible") isAwayRef.current = false;
+      if (!isDocumentationFrame(document.activeElement)) requireReturn();
     };
 
     document.addEventListener("fullscreenchange", handleFullscreenChange);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("blur", handleBlur);
-    window.addEventListener("focus", handleFocus);
 
     return () => {
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("blur", handleBlur);
-      window.removeEventListener("focus", handleFocus);
     };
   }, [active]);
 
@@ -200,7 +185,6 @@ export function useExamIntegrity(active: boolean) {
 
       if (outcome.cameraOk && outcome.fullscreenOk) {
         enteredRef.current = true;
-        isAwayRef.current = false;
         setEntered(true);
         setNeedsReturn(false);
         setError(null);
@@ -221,8 +205,6 @@ export function useExamIntegrity(active: boolean) {
     needsReturn,
   });
 
-  const getTabSwitches = useCallback(() => tabSwitchesRef.current, []);
-
   return {
     entered,
     blocked: reason !== null,
@@ -231,8 +213,6 @@ export function useExamIntegrity(active: boolean) {
     cameraStream,
     pending,
     error,
-    tabSwitches,
-    getTabSwitches,
     enter,
   };
 }

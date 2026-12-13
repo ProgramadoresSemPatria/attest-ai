@@ -133,8 +133,7 @@ export function PrivacyPolicyContent() {
         </p>
         <p className="text-base leading-relaxed text-pretty text-muted-foreground">
           Enquanto você resolve o desafio, registramos <span className="text-foreground">telemetria</span> no navegador:
-          quando você cola texto no editor (e o trecho colado), quantas vezes sai da aba ou da janela e o tempo gasto.
-          Esses dados são enviados junto com a sua solução. Sabemos que houve uma colagem, não de onde veio o texto. Isso não bloqueia o envio nem
+          quando você cola texto (e o trecho colado), quando troca de aba e o tempo gasto. Isso não bloqueia o envio nem
           reprova ninguém por conta própria: serve apenas para orientar perguntas da entrevista sobre o que foi entregue
           e compor o Independence Score.
         </p>

@@ -283,48 +283,6 @@ describe("assessment.submitSolution", () => {
     assert.deepEqual(JSON.parse(at(calls, 0).body ?? "null"), { assessment_id: ID, parts: ["SELECT 1;", "  \n"] });
   });
 
-  it("forwards valid challenge telemetry to FastAPI (BR-005)", async () => {
-    script = [{ status: 200, body: step() }];
-    const telemetry = {
-      paste_count: 2,
-      pasted_snippets: ["SELECT 1", "ORDER BY id"],
-      tab_switches: 1,
-      time_spent_seconds: 120,
-    };
-    assert.deepEqual(
-      await api().assessment.submitSolution({ sessionId: ID, solutions: SOLUTIONS, telemetry }),
-      { status: "submitted" },
-    );
-    assert.deepEqual(JSON.parse(at(calls, 0).body ?? "null"), {
-      assessment_id: ID,
-      parts: SOLUTIONS,
-      telemetry,
-    });
-  });
-
-  it("drops malformed telemetry without blocking the submission (BR-005)", async () => {
-    script = [{ status: 200, body: step() }];
-    const invalidTelemetry = {
-      paste_count: -5,
-      pasted_snippets: Array.from({ length: 25 }, () => "x".repeat(2500)),
-      tab_switches: "bad",
-      time_spent_seconds: 999999999,
-      extra: true,
-    };
-    assert.deepEqual(
-      await api().assessment.submitSolution({
-        sessionId: ID,
-        solutions: SOLUTIONS,
-        telemetry: invalidTelemetry as never,
-      }),
-      { status: "submitted" },
-    );
-    assert.deepEqual(JSON.parse(at(calls, 0).body ?? "null"), {
-      assessment_id: ID,
-      parts: SOLUTIONS,
-    });
-  });
-
   it("answers finished when the submission ended the assessment (no part answered: not passed, no interview)", async () => {
     script = [
       {

@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     # Assessment: minutes to solve the challenge (BR-017), and days before the same track opens again
     # and, after not passing, before the other tracks do (BR-014; 0 opens them at once, for the demo).
     challenge_minutes: int = Field(default=60, gt=0)
-    assessment_wait_days: int = Field(default=30, ge=0)
+    assessment_wait_days: int = Field(default=7, ge=0)
     assessment_other_tracks_wait_days: int = Field(default=7, ge=0)
     # Login with Google and GitHub (BR-016, ADR 0007): each provider is on only with both of its keys.
     google_client_id: str = ""

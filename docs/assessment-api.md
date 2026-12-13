@@ -45,7 +45,7 @@ fix this page in the same change.
 | `passed`, `not_passed` | The grade is stored with `ended_at`. Feedback can still be written. | final |
 | `abandoned` | The candidate left; counts as not passed. | final |
 
-A finished assessment (`passed`, `not_passed`, `abandoned`) starts the 30-day wait on its track
+A finished assessment (`passed`, `not_passed`, `abandoned`) starts the 7-day wait on its track
 (`ASSESSMENT_WAIT_DAYS`, BR-014). One that did not pass (`not_passed`, `abandoned`) also starts a 7-day wait
 on every other track (`ASSESSMENT_OTHER_TRACKS_WAIT_DAYS`). Both answer 409 `ASSESSMENT_WAITING_PERIOD`.
 

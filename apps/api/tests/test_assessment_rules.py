@@ -67,7 +67,7 @@ def test_br014_an_assessment_in_progress_blocks_any_start_and_is_named(status: A
 
 
 @pytest.mark.parametrize("status", FINISHED)
-def test_br014_the_same_track_waits_30_days_whatever_the_outcome(status: AssessmentStatus) -> None:
+def test_br014_the_same_track_waits_whatever_the_outcome(status: AssessmentStatus) -> None:
     with pytest.raises(AppError) as refused:
         check_start(
             Track.DATA_ENGINEER,
@@ -128,6 +128,11 @@ def test_br014_the_wait_that_ends_last_applies() -> None:
     with pytest.raises(AppError) as refused:
         check_start(Track.DATA_ENGINEER, history, now=NOW, wait=WAIT, other_tracks_wait=OTHER)
     assert refused.value.details == {"opens_at": (NOW + timedelta(days=6)).isoformat()}
+
+
+def test_br014_both_waits_are_7_days_by_default() -> None:
+    settings = make_settings()
+    assert (settings.assessment_wait_days, settings.assessment_other_tracks_wait_days) == (7, 7)
 
 
 def test_br014_a_zero_wait_opens_the_same_track_at_once() -> None:

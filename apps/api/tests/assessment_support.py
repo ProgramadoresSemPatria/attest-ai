@@ -94,7 +94,7 @@ def install_assessments(
     sessions = create_session_factory(engine)
     assessments = AssessmentUseCases(
         SqlAssessmentRepository(sessions),
-        wait=timedelta(days=30),
+        wait=timedelta(days=7),
         other_tracks_wait=timedelta(days=7),
         challenge_minutes=60,
         evaluation=AssessmentEvaluation(questions=questions, grading=grading, feedback=feedback),

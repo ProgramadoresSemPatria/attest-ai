@@ -78,7 +78,7 @@ async def _ready(
     app.state.challenge_generator = FakeGenerator()
     app.state.assessments = AssessmentUseCases(
         repository,
-        wait=timedelta(days=30),
+        wait=timedelta(days=7),
         other_tracks_wait=timedelta(days=7),
         challenge_minutes=60,
         clock=clock,
@@ -346,7 +346,7 @@ async def test_br010_a_start_refused_by_br014_spends_nothing_of_the_ip_limit(
     for _ in range(ASSESSMENTS_PER_IP_PER_HOUR):
         assert (await client.post(GENERATE, json=DATA)).status_code == 409
     assert (await client.post(f"{ASSESSMENT}/{current}/abandon")).status_code == 200
-    clock.now += timedelta(days=30)
+    clock.now += timedelta(days=7)
     await start(client)
 
 
@@ -438,7 +438,7 @@ async def test_an_assessment_abandoned_while_generating_stays_abandoned(
 # --- Abandon and wait (BR-014) -----------------------------------------------------------------------------
 
 
-async def test_br014_abandoning_starts_the_30_day_wait(client: AsyncClient, clock: Clock) -> None:
+async def test_br014_abandoning_starts_the_7_day_wait(client: AsyncClient, clock: Clock) -> None:
     current = await start(client)
     clock.now += timedelta(minutes=10)
     abandoned = await client.post(f"{ASSESSMENT}/{current}/abandon")
@@ -446,11 +446,11 @@ async def test_br014_abandoning_starts_the_30_day_wait(client: AsyncClient, cloc
     assert abandoned.json()["status"] == "abandoned"
     assert abandoned.json()["ended_at"] == "2026-12-12T12:10:00Z"
 
-    clock.now += timedelta(days=29)
+    clock.now += timedelta(days=6)
     early = await client.post(GENERATE, json=DATA)
     assert early.status_code == 409
     assert early.json()["error"]["code"] == "ASSESSMENT_WAITING_PERIOD"
-    assert early.json()["error"]["opens_at"] == "2027-01-11T12:10:00+00:00"
+    assert early.json()["error"]["opens_at"] == "2026-12-19T12:10:00+00:00"
 
     clock.now += timedelta(days=1)
     await start(client)
@@ -526,9 +526,9 @@ async def test_br017_the_wait_counts_from_the_end_of_the_time_not_from_the_next_
     client: AsyncClient, clock: Clock
 ) -> None:
     await start(client)
-    clock.now += timedelta(days=29)  # nobody opened it since: this start is what closes it
+    clock.now += timedelta(days=6)  # nobody opened it since: this start is what closes it
     early = await client.post(GENERATE, json=DATA)
-    assert early.json()["error"]["opens_at"] == "2027-01-11T13:00:00+00:00"
+    assert early.json()["error"]["opens_at"] == "2026-12-19T13:00:00+00:00"
     clock.now += timedelta(days=1, hours=1)
     await start(client)
 
@@ -572,7 +572,7 @@ async def test_br019_execute_runs_code_part_visible_tests_in_the_sandbox(
     app.state.code_executor = sandbox
     app.state.assessments = AssessmentUseCases(
         repository,
-        wait=timedelta(days=30),
+        wait=timedelta(days=7),
         other_tracks_wait=timedelta(days=7),
         challenge_minutes=60,
         open_tracks=AVAILABLE_TRACKS | CODE_TRACKS,

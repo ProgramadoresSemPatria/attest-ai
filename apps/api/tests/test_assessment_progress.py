@@ -642,5 +642,5 @@ async def test_the_overview_lists_the_current_assessment_the_history_and_each_tr
     waiting = (await client.get(ASSESSMENTS)).json()["tracks"]
     data = next(item for item in waiting if item["track"] == "data_engineer")
     assert data["availability"] == "waiting"
-    assert data["opens_at"] == "2027-02-11T12:00:00Z"
+    assert data["opens_at"] == "2027-01-19T12:00:00Z"
     assert UUID(second)

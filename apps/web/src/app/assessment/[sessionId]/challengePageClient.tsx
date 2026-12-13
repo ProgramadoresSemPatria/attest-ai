@@ -12,7 +12,6 @@ import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
 import { TRACK_LABELS } from "@/constants/tracks";
 import { useChallenge } from "@/hooks/useChallenge";
-import { useChallengeTelemetry } from "@/hooks/useChallengeTelemetry";
 import { useExamIntegrity } from "@/hooks/useExamIntegrity";
 
 type ChallengePageClientProps = { sessionId: string };
@@ -21,7 +20,6 @@ export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
   const challenge = useChallenge(sessionId);
   const open = challenge.data?.status === "open";
   const integrity = useExamIntegrity(open);
-  const telemetry = useChallengeTelemetry();
   const status = challenge.error?.data?.httpStatus;
 
   // No session: same as the home page.
@@ -99,12 +97,7 @@ export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
           </div>
         </AppHeader>
         <main className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-          <ChallengeWorkspace
-            challenge={data}
-            onEditorPaste={telemetry.recordPaste}
-            getTelemetry={() => telemetry.snapshot(integrity.getTabSwitches())}
-            toolbarAction={<CameraPreview stream={integrity.cameraStream} />}
-          />
+          <ChallengeWorkspace challenge={data} toolbarAction={<CameraPreview stream={integrity.cameraStream} />} />
         </main>
       </ExamIntegrityGate>
     </div>

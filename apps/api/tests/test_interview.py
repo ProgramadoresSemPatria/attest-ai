@@ -226,6 +226,10 @@ async def test_no_coverage_is_required_without_a_paste_in_the_code(
     assert await ask(draft("Why filter paid orders there?", snippet=ELSEWHERE), case) is not None
 
 
+def test_the_question_is_asked_for_in_portuguese() -> None:
+    assert "Brazilian Portuguese" in interview_prompt(evidence(turns=0)).system
+
+
 def test_the_prompt_tells_the_model_what_the_server_will_check() -> None:
     def facts(case: EvaluationEvidence) -> dict[str, object]:
         return dict(json.loads(interview_prompt(case).user)["server_facts"])

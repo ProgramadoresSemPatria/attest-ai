@@ -137,17 +137,7 @@ describe("submission (BR-004, BR-020)", () => {
 
     release({ status: "submitted" });
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/assessment/${ID}/interview`));
-    const [submitted] = sentTo("assessment.submitSolution") as Array<{
-      sessionId: string;
-      solutions: string[];
-      telemetry?: { paste_count: number; pasted_snippets: string[]; tab_switches: number; time_spent_seconds: number };
-    }>;
-    expect(submitted?.sessionId).toBe(ID);
-    expect(submitted?.solutions).toEqual(["SELECT 1", "SELECT 2"]);
-    expect(submitted?.telemetry?.paste_count).toBe(0);
-    expect(submitted?.telemetry?.pasted_snippets).toEqual([]);
-    expect(submitted?.telemetry?.tab_switches).toBe(0);
-    expect(typeof submitted?.telemetry?.time_spent_seconds).toBe("number");
+    expect(sentTo("assessment.submitSolution")).toEqual([{ sessionId: ID, solutions: ["SELECT 1", "SELECT 2"] }]);
     expect(window.localStorage.length).toBe(0);
   });
 
@@ -180,12 +170,8 @@ describe("submission (BR-004, BR-020)", () => {
     write(1, "SELECT 1");
     await submit(user);
     await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/assessment/${ID}/interview`), { timeout: 4000 });
-    const [first, second, ...more] = sentTo("assessment.submitSolution") as Array<{
-      sessionId: string;
-      solutions: string[];
-    }>;
-    expect(second?.sessionId).toEqual(first?.sessionId);
-    expect(second?.solutions).toEqual(first?.solutions);
+    const [first, second, ...more] = sentTo("assessment.submitSolution");
+    expect(second).toEqual(first);
     expect(more).toEqual([]);
   });
 });

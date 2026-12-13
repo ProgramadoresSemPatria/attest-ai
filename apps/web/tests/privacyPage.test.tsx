@@ -32,7 +32,6 @@ describe("PrivacyPolicyView", () => {
 
   it("explains challenge telemetry neutrally and what is never public on the verification page (BR-005, BR-009)", () => {
     assert.match(text, /telemetria/);
-    assert.match(text, /não de onde veio o texto/);
     // The documentation sites and the editor's CDN are third parties the browser contacts directly.
     assert.match(text, /página oficial do DuckDB, do Python ou do TypeScript/);
     assert.match(text, /não bloqueia o envio nem reprova ninguém por conta própria/);

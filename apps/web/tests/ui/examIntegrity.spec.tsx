@@ -1,5 +1,5 @@
-// Camera, fullscreen, tab-switch guards and telemetry (BR-005, BR-021).
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+// Camera, fullscreen and tab-switch guards (BR-021).
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { EditorProps } from "@monaco-editor/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -255,14 +255,12 @@ describe("challenge integrity guard (BR-021)", () => {
     expect(await screen.findByRole("button", { name: "Voltar para a prova" })).toBeTruthy();
   });
 
-  it("counts one switch when visibilitychange and blur fire together, and ignores clicks inside documentation iframe", async () => {
+  it("covers the challenge after leaving the tab, and ignores clicks inside documentation iframe", async () => {
     const env = setupBrowserEnv();
-    const { user, sentTo } = openChallenge({
-      "assessment.submitSolution": () => ({ status: "submitted" }),
-    });
+    const { user } = openChallenge();
     await user.click(await screen.findByRole("button", { name: "Entrar na prova" }));
 
-    // Open documentation panel and focus inside iframe -> blur must NOT count as leaving or show overlay.
+    // Open documentation panel and focus inside iframe -> blur must NOT show the overlay.
     await user.click(screen.getByRole("button", { name: /^Documentação de / }));
     const iframe = document.querySelector<HTMLIFrameElement>('iframe[data-documentation-frame="true"]');
     expect(iframe).not.toBeNull();
@@ -286,26 +284,6 @@ describe("challenge integrity guard (BR-021)", () => {
     expect(await screen.findByRole("button", { name: "Voltar para a prova" })).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Voltar para a prova" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Voltar para a prova" })).toBeNull());
-
-    // Paste in editor and submit to inspect telemetry (BR-005).
-    const editor = screen.getByLabelText<HTMLTextAreaElement>("Editor SQL da parte 1");
-    fireEvent.paste(editor, {
-      clipboardData: { getData: () => "SELECT id FROM orders" },
-    });
-    fireEvent.change(editor, { target: { value: "SELECT id FROM orders" } });
-
-    await user.click(screen.getByRole("button", { name: "Enviar solução" }));
-    const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Enviar solução" }));
-
-    await waitFor(() => expect(sentTo("assessment.submitSolution")).toHaveLength(1));
-    const payload = sentTo("assessment.submitSolution")[0] as {
-      telemetry?: { paste_count: number; pasted_snippets: string[]; tab_switches: number; time_spent_seconds: number };
-    };
-    expect(payload.telemetry?.tab_switches).toBe(1);
-    expect(payload.telemetry?.paste_count).toBe(1);
-    expect(payload.telemetry?.pasted_snippets).toEqual(["SELECT id FROM orders"]);
-    expect(typeof payload.telemetry?.time_spent_seconds).toBe("number");
   });
 
   it("allows entering with camera only when fullscreen is unsupported (iPhone)", async () => {

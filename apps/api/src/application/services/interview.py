@@ -16,6 +16,7 @@ from src.application.dto.evaluation import AnswerKey, EvaluationEvidence, ModelP
 from src.application.services.evaluation_content import (
     CANDIDATE_CONTENT_RULE,
     INTERVIEW_MAX_TURNS,
+    PORTUGUESE_RULE,
     Quote,
     StrictSchema,
     answer_key_runs,
@@ -76,6 +77,8 @@ Ask one question about a concrete decision in the submitted code, such as why on
 on a given line, or what happens on an edge case. Never a generic question about the track. If the last \
 answer was vague, you may go deeper into it with a new question; never repeat an earlier one. At most \
 {MAX_QUESTION_CHARS} characters.
+
+{PORTUGUESE_RULE}
 
 Cite the lines the question is about: `line_start` and `line_end` as numbered in \
 `candidate_content.submitted_code_lines`, and in `snippet` an exact piece of those lines, at least 3 \

@@ -57,7 +57,7 @@ function blockDescription(reason: ExamBlockReason, stage: "challenge" | "intervi
   if (reason === "fullscreen") {
     return `Volte para a tela cheia para continuar vendo a prova. ${saved}`;
   }
-  return `Essa saída foi registrada na telemetria (ela não reprova sozinha). ${saved}`;
+  return `Outras abas e janelas não são permitidas durante a prova. ${saved}`;
 }
 
 /**

@@ -142,7 +142,7 @@ async def app(db_engine: AsyncEngine, redis_server: FakeServer, outbox: Outbox) 
     )
     assessments = AssessmentUseCases(
         SqlAssessmentRepository(create_session_factory(engine)),
-        wait=timedelta(days=30),
+        wait=timedelta(days=7),
         other_tracks_wait=timedelta(days=7),
         challenge_minutes=60,
     )
