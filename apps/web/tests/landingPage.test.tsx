@@ -14,8 +14,12 @@ describe("LandingPage", () => {
     assert.deepEqual([...hrefs].sort(), ["/", "/login", "/privacy", "/signup"]);
   });
 
-  it("states the BR-005 rule: no AI assistants, documentation and web search allowed", () => {
-    assert.match(markup, /Documentação e busca na web são permitidas; assistentes de IA, não/);
+  it("states the BR-005 rule: no AI assistants, web search or other tabs; only in-assessment documentation", () => {
+    assert.match(
+      markup,
+      /Sem assistentes de IA, busca na web ou outras abas; só a documentação aberta dentro da prova\./,
+    );
+    assert.doesNotMatch(markup, /busca na web são permitidas/i);
   });
 
   it("marks AI Engineer and Full Stack Engineer as not open yet (BR-001)", () => {
