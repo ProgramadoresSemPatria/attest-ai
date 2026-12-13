@@ -1,6 +1,7 @@
 """Checks a CI pytest run and writes its summary (Markdown on stdout, for $GITHUB_STEP_SUMMARY).
 
 Usage: pytest_report.py --junit FILE --completion FILE --outcome success|failure|cancelled|skipped
+                        [--forbid-skip TEXT ...] [--title TEXT]
 
 Exits 1, with a one-line reason per problem on stderr and in the summary, unless all of these hold:
 - the pytest step succeeded;
@@ -10,7 +11,10 @@ Exits 1, with a one-line reason per problem on stderr and in the summary, unless
 - at least one test ran, that is, not every selected test was skipped (some skips are fine, e.g. the
   PostgreSQL variants when no PostgreSQL is configured);
 - the JUnit XML exists, parses, has `<testsuite>` elements with whole, non-negative `tests`, `failures`,
-  `errors` and `skipped` counts, and failures + errors + skipped never exceeds tests.
+  `errors` and `skipped` counts, and failures + errors + skipped never exceeds tests;
+- with `--forbid-skip TEXT` (repeatable), no skip reason contains TEXT. A job that provides PostgreSQL, Redis
+  or node passes `is not set` and `not installed`, so a missing variable or tool fails the job instead of
+  reading as a pass; a skip for the other database's variant of a test stays allowed.
 
 JUnit counting, as pytest writes it: an xfailed test counts as `skipped` and an xpassed test (non-strict) as
 passed; a strict xpass is a failure. A test that passes and then errors in teardown counts once, as an error,
@@ -64,6 +68,18 @@ def read_junit(path: Path, problems: list[str]) -> dict[str, int] | None:
     return totals
 
 
+def forbidden_skips(path: Path, forbidden: list[str]) -> list[str]:
+    """The skip messages in the JUnit report that contain any of `forbidden`, one per skipped test."""
+    if not forbidden or not path.is_file():
+        return []
+    try:
+        root = ET.parse(path).getroot()  # noqa: S314 (same file and reasoning as read_junit)
+    except ET.ParseError:
+        return []  # read_junit already reported it
+    messages = (skipped.get("message", "") for skipped in root.iter("skipped"))
+    return [message for message in messages if any(text in message for text in forbidden)]
+
+
 def read_record(path: Path, problems: list[str]) -> dict[str, int] | None:
     if not path.is_file():
         problems.append("no completion record: the pytest process ended before its session finished")
@@ -86,6 +102,8 @@ def main() -> int:
     parser.add_argument("--junit", type=Path, required=True)
     parser.add_argument("--completion", type=Path, required=True)
     parser.add_argument("--outcome", required=True)
+    parser.add_argument("--forbid-skip", action="append", default=[], metavar="TEXT")
+    parser.add_argument("--title", default="API tests")
     args = parser.parse_args()
 
     problems: list[str] = []
@@ -93,6 +111,10 @@ def main() -> int:
         problems.append(f"the pytest step ended with outcome {args.outcome!r}")
     junit = read_junit(args.junit, problems)
     record = read_record(args.completion, problems)
+    problems.extend(
+        f"a test was skipped for a reason this job forbids: {message}"
+        for message in forbidden_skips(args.junit, args.forbid_skip)
+    )
 
     executed = None
     if record is not None:
@@ -110,7 +132,7 @@ def main() -> int:
             problems.append("every selected test was skipped: nothing was verified")
 
     verdict = "passed" if not problems else "FAILED"
-    print(f"### API tests: {verdict}\n")
+    print(f"### {args.title}: {verdict}\n")
     print(f"pytest step outcome: `{args.outcome}`\n")
     if record is not None:
         print("| collected | deselected | selected | reached an outcome | executed | skipped | xfailed |")

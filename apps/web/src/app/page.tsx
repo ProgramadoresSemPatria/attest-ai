@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { AppHeader } from "@/components/header/appHeader";
 import { LandingPage } from "@/components/landing/landingPage";
 import { hasSessionCookie } from "@/server/utils/fastapi/config";
+import { publicOrigin } from "@/server/utils/publicOrigin";
 
 import { HomePageClient } from "./homePageClient";
 
@@ -24,5 +25,8 @@ export default function HomePage() {
 
 async function Home() {
   const cookie = (await headers()).get("cookie") ?? "";
-  return <HomePageClient landing={<LandingPage />} hasSessionCookie={hasSessionCookie(cookie)} />;
+  // The configured origin only, never the request's host: certificate links and QR Codes are built from it.
+  return (
+    <HomePageClient landing={<LandingPage />} hasSessionCookie={hasSessionCookie(cookie)} origin={publicOrigin()} />
+  );
 }

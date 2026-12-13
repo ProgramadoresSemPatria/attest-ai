@@ -1,11 +1,11 @@
-"""Ports for generating a challenge and evaluating a submission (ADR 0003).
+"""The port for generating a challenge (ADR 0003); evaluating a submission is `AssessmentEvaluation`.
 
 The routes reach the implementations only through these interfaces; `main.py` wires them.
 """
 
 from typing import Protocol
 
-from src.application.dto.challenge import GeneratedChallenge, SubmissionEvaluation
+from src.application.dto.challenge import GeneratedChallenge
 from src.domain.value_objects.track import Track
 
 
@@ -18,17 +18,3 @@ class ChallengeGenerator(Protocol):
         before this call (BR-001).
         """
         ...
-
-
-class SubmissionEvaluator(Protocol):
-    async def evaluate_submission(
-        self,
-        scenario: str,
-        solution_code: str,
-        paste_count: int,
-        tab_switches: int,
-        time_spent_seconds: float,
-        sandbox_success: bool,
-        sandbox_error: str | None,
-        assessment_id: str | None = None,
-    ) -> SubmissionEvaluation: ...

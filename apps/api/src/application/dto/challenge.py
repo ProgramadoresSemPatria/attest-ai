@@ -102,10 +102,3 @@ class GeneratedChallenge:
     seed: int
     scenario: str
     parts: tuple[ChallengePart, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class SubmissionEvaluation:
-    technical_score: float
-    reasoning_score: float
-    initial_question: str

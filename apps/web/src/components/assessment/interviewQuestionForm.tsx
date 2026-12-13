@@ -14,7 +14,10 @@ type InterviewQuestionFormProps = {
   onSubmit: () => void;
 };
 
-/** One question: the quoted code, the question and the answer field. The server decides what comes next. */
+/**
+ * One question: the quoted code (none for a prepared question, asked when no AI answered), the question and the
+ * answer field. The server decides what comes next.
+ */
 export function InterviewQuestionForm({
   question,
   answer,
@@ -32,15 +35,23 @@ export function InterviewQuestionForm({
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">Pergunta {question.number} de até 3</p>
-        <p className="text-xs text-muted-foreground">Perguntas geradas por IA a partir do seu código</p>
+        <p className="text-sm text-muted-foreground">
+          Pergunta {question.number} de {question.total}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {question.quotedCode === null
+            ? `Pergunta preparada sobre a parte ${question.part} do desafio`
+            : "Pergunta gerada por IA a partir do seu código"}
+        </p>
       </div>
-      <div className="flex flex-col gap-2">
-        <p className="text-sm">Sobre este trecho do seu código:</p>
-        <pre className="overflow-x-auto rounded-md border border-border bg-muted p-3 font-mono text-sm">
-          <code>{question.quotedCode}</code>
-        </pre>
-      </div>
+      {question.quotedCode !== null && (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm">Sobre este trecho do seu código, na parte {question.part}:</p>
+          <pre className="overflow-x-auto rounded-md border border-border bg-muted p-3 font-mono text-sm">
+            <code>{question.quotedCode}</code>
+          </pre>
+        </div>
+      )}
       <h1 className="text-lg font-medium text-balance">{question.text}</h1>
       <Field>
         <FieldLabel htmlFor="interview-answer">Sua resposta</FieldLabel>

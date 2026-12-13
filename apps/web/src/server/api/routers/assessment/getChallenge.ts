@@ -1,12 +1,26 @@
 import { z } from "zod";
 
-import { ChallengeAssessmentSchema } from "@/schemas/assessment";
+import { type Challenge, ChallengeSchema } from "@/schemas/assessment";
+import { AssessmentAnswerSchema } from "@/schemas/assessmentJourney";
+import { toChallenge } from "@/server/utils/assessmentChallenge";
+import { callApi } from "@/server/utils/fastapi/client";
+import { API_PREFIX } from "@/server/utils/fastapi/config";
 
 import { protectedProcedure } from "../../trpc";
-import { SAMPLE_CHALLENGE } from "./sampleChallenge";
 
-/** The challenge screen's data. Sample data for now: when FastAPI has the route, only this file changes. */
+/**
+ * The challenge screen's data: `GET /assessment/{id}`, the logged-in candidate's own assessment (another
+ * account's answers 404, like an unknown id). Only the scenario and each part's statement, starter code and
+ * visible tables reach the browser, or where the assessment went next when it is no longer open.
+ */
 export const getChallenge = protectedProcedure
   .input(z.object({ sessionId: z.uuid() }))
-  .output(ChallengeAssessmentSchema)
-  .query(({ input }) => ({ ...SAMPLE_CHALLENGE, id: input.sessionId }));
+  .output(ChallengeSchema)
+  .query(async ({ ctx, input }): Promise<Challenge> => {
+    const view = await callApi(ctx, {
+      method: "GET",
+      path: `${API_PREFIX}/assessment/${input.sessionId}`,
+      schema: AssessmentAnswerSchema,
+    });
+    return toChallenge(view);
+  });

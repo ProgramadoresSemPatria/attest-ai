@@ -153,13 +153,3 @@ async def test_adr0001_no_valid_ai_answer_refuses_with_503_and_no_detail(
     assert response.status_code == 503
     assert error_code(response) == "SERVICE_UNAVAILABLE"
     assert SENTINEL not in response.text
-
-
-async def test_submit_route_is_off_until_it_is_built(client: AsyncClient, outbox: Outbox) -> None:
-    # ADR 0002: candidate SQL never runs in the API process; the route returns with the executor.
-    await login(client, outbox)
-    response = await client.post(
-        "/api/v1/challenge/submit",
-        json={"challenge_id": "x", "solution_code": "select 1", "telemetry": {}},
-    )
-    assert response.status_code == 404

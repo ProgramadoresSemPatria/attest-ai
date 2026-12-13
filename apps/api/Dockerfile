@@ -1,4 +1,4 @@
-# Locked, hash-checked dependencies; runs as a non-root user. Not built yet: Docker is not installed on the dev machine.
+# Locked, hash-checked dependencies; runs as a non-root user. Built and run locally on 2026-12-11 (docs/release-readiness.md).
 FROM python:3.14-slim AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 RUN python -m venv /opt/venv

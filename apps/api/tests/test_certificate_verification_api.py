@@ -546,7 +546,10 @@ def test_injected_use_cases_create_no_engine(engines: EngineSpy) -> None:
         make_settings(database_url=UNREACHABLE_DB, redis_url=REDIS),
         auth=object(),  # type: ignore[arg-type]  # any stand-in: only its presence matters here
         certificate_verification=_unused_verification(),
+        certificate_issue=object(),  # type: ignore[arg-type]
+        candidate_names=object(),  # type: ignore[arg-type]
         assessments=object(),  # type: ignore[arg-type]
+        account_certificates=object(),  # type: ignore[arg-type]
     )
     with TestClient(app):
         pass

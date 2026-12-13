@@ -15,16 +15,22 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { unansweredWarning } from "@/utils/challengeSubmission";
 
 type SubmitSolutionDialogProps = {
-  /** Nothing to send yet: the button stays off. */
-  disabled: boolean;
   pending: boolean;
+  /** The parts that go blank or as their starter code: FastAPI counts them unanswered. */
+  unansweredParts: number[];
+  partCount: number;
   onConfirm: () => void;
 };
 
-/** "Enviar solução" asks once: after sending, the solution cannot change and the interview starts. */
-export function SubmitSolutionDialog({ disabled, pending, onConfirm }: SubmitSolutionDialogProps) {
+/**
+ * "Enviar solução" asks once: after sending, the solution cannot change and the interview starts. A part left
+ * blank or as its starter code can be sent: the dialog says what that means first.
+ */
+export function SubmitSolutionDialog({ pending, unansweredParts, partCount, onConfirm }: SubmitSolutionDialogProps) {
+  const warning = unansweredWarning(unansweredParts, partCount);
   const [open, setOpen] = useState(false);
 
   function handleConfirm() {
@@ -35,7 +41,7 @@ export function SubmitSolutionDialog({ disabled, pending, onConfirm }: SubmitSol
   return (
     <AlertDialog open={open} onOpenChange={setOpen}>
       <AlertDialogTrigger
-        disabled={disabled || pending}
+        disabled={pending}
         render={<Button className="h-11 sm:h-9" aria-busy={pending || undefined} />}
       >
         {pending ? <Loader2 aria-hidden className="animate-spin" /> : <Send aria-hidden />}
@@ -47,6 +53,7 @@ export function SubmitSolutionDialog({ disabled, pending, onConfirm }: SubmitSol
           <AlertDialogDescription>
             Depois do envio você não pode alterá-la, e a entrevista começa em seguida.
           </AlertDialogDescription>
+          {warning && <p className="text-sm text-destructive">{warning}</p>}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Continuar editando</AlertDialogCancel>

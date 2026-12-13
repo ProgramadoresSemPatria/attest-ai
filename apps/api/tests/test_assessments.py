@@ -138,6 +138,12 @@ async def test_br002_the_stored_challenge_comes_back_without_the_answer_key(clie
             }
         ]
         * 2,
+        "submission": None,
+        "turns": [],
+        "questions_total": 0,
+        "interview_finished": False,
+        "report": None,
+        "feedback": None,
     }
 
 

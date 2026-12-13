@@ -4,7 +4,7 @@ from uuid import UUID
 from fastapi import Depends, Request
 
 from src.application.ports.auth import AttemptCounter
-from src.application.ports.challenge import ChallengeGenerator, SubmissionEvaluator
+from src.application.ports.challenge import ChallengeGenerator
 from src.application.ports.execution import CodeExecutor, SqlExecutor
 from src.domain.exceptions.errors import AppError, ErrorCode
 from src.domain.policies.assessment_limits import (
@@ -21,13 +21,6 @@ def get_challenge_generator(request: Request) -> ChallengeGenerator:
     if generator is None:  # no GEMINI_API_KEY: refuse instead of calling with another key
         raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
     return generator
-
-
-def get_submission_evaluator(request: Request) -> SubmissionEvaluator:
-    evaluator: SubmissionEvaluator | None = request.app.state.submission_evaluator
-    if evaluator is None:  # no GEMINI_API_KEY: refuse instead of inventing a score
-        raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
-    return evaluator
 
 
 async def admit_new_assessment(request: Request) -> None:
@@ -50,6 +43,16 @@ async def admit_part_execution(request: Request, assessment_id: UUID) -> None:
         raise AppError(ErrorCode.TOO_MANY_ATTEMPTS)
 
 
+async def count_part_executions(request: Request, assessment_id: UUID) -> int:
+    """How many executions the assessment spent (BR-019), as evidence for the grade; read, never raised.
+
+    Fails closed without Redis, like the limit it reads."""
+    attempts: AttemptCounter | None = request.app.state.attempts
+    if attempts is None:
+        raise AppError(ErrorCode.SERVICE_UNAVAILABLE)
+    return await attempts.count(f"assessment_execute:{assessment_id}")
+
+
 def get_sql_executor(request: Request) -> SqlExecutor:
     executor: SqlExecutor = request.app.state.sql_executor
     return executor
@@ -61,6 +64,5 @@ def get_code_executor(request: Request) -> CodeExecutor | None:
 
 
 ChallengeGeneratorDep = Annotated[ChallengeGenerator, Depends(get_challenge_generator)]
-SubmissionEvaluatorDep = Annotated[SubmissionEvaluator, Depends(get_submission_evaluator)]
 SqlExecutorDep = Annotated[SqlExecutor, Depends(get_sql_executor)]
 CodeExecutorDep = Annotated[CodeExecutor | None, Depends(get_code_executor)]

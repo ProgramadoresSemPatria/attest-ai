@@ -5,18 +5,21 @@ endpoints stand in for both providers; the real models are never called.
 """
 
 import json
+from typing import Annotated
 
 import httpx
 import pytest
 from fakeredis import FakeAsyncRedis, FakeServer
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 
-from src.application.dto.challenge import PythonPartContent, SubmissionEvaluation, TypeScriptPartContent
+from src.application.dto.challenge import PythonPartContent, TypeScriptPartContent
 from src.application.ports.ai import AiInvalidOutput, AiUnavailable, ModelsFor, TextModel
 from src.application.services import ai_output
+from src.application.services.ai_output import validated_any
 from src.application.services.ai_resilience import AiLimits, failures_key, guarded_in_order
+from src.application.services.evaluation_content import StrictSchema
 from src.domain.value_objects.track import Track
-from src.infrastructure.ai import gemini_evaluator
+from src.infrastructure.ai import evaluation_schemas
 from src.infrastructure.ai.gemini_challenge import (
     SYSTEM_PROMPTS,
     AiEngineerChallengePayload,
@@ -24,7 +27,6 @@ from src.infrastructure.ai.gemini_challenge import (
     GeminiChallengeService,
 )
 from src.infrastructure.ai.gemini_client import GeminiTextModel
-from src.infrastructure.ai.gemini_evaluator import GeminiEvaluatorService
 from src.infrastructure.ai.groq_client import URL as GROQ_URL
 from src.infrastructure.ai.groq_client import GroqTextModel
 from src.infrastructure.redis.attempt_counter import RedisAttemptCounter
@@ -127,7 +129,7 @@ def gemini(provider: Provider) -> GeminiTextModel:
     return GeminiTextModel(
         GEMINI_KEY,
         "test-gemini",
-        response_schema=gemini_evaluator.RESPONSE_SCHEMA,
+        response_schema=evaluation_schemas.GRADING_RESPONSE_SCHEMA,
         temperature=0.3,
         transport=httpx.MockTransport(provider),
     )
@@ -142,17 +144,16 @@ def in_order(
     return guarded_in_order(models, counter=counter, circuit=circuit, limits_by_provider=limits)
 
 
-async def evaluate(models_for: ModelsFor, assessment_id: str | None = None) -> SubmissionEvaluation:
-    return await GeminiEvaluatorService(models_for).evaluate_submission(
-        scenario="Orders per day",
-        solution_code="select 1",
-        paste_count=0,
-        tab_switches=0,
-        time_spent_seconds=10.0,
-        sandbox_success=True,
-        sandbox_error=None,
-        assessment_id=assessment_id,
-    )
+class Evaluated(StrictSchema):
+    """A stand-in for any validated AI step: what matters here is the providers' fallback, not the step."""
+
+    technical_score: Annotated[int, Field(ge=0, le=100)]
+    reasoning_score: Annotated[int, Field(ge=0, le=100)]
+    initial_question: str
+
+
+async def evaluate(models_for: ModelsFor, assessment_id: str | None = None) -> Evaluated:
+    return await validated_any(models_for(assessment_id), "Grade it.", "select 1", Evaluated)
 
 
 # --- Groq adapter --------------------------------------------------------------------------------------
