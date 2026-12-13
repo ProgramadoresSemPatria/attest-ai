@@ -11,6 +11,7 @@ import { SubmitSolutionDialog } from "@/components/assessment/submitSolutionDial
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ROUTES } from "@/constants/routes";
+import { useDrafts } from "@/hooks/useDrafts";
 import { useSubmitSolution } from "@/hooks/useSubmitSolution";
 import type { ChallengePart, OpenChallenge } from "@/schemas/assessment";
 import { getErrorMessage } from "@/utils/errorMessage";
@@ -34,7 +35,8 @@ const LANGUAGE_LABELS = { sql: "SQL", typescript: "TypeScript", python: "Python"
  */
 export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
   const { id: sessionId, scenario, parts } = challenge;
-  const [codes, setCodes] = useState(() => parts.map((part) => part.starterCode));
+  // Each part's code, kept in this browser too: moving between parts or reloading keeps it (BR-020).
+  const { codes, setCode, clear } = useDrafts(sessionId, parts);
   const [active, setActive] = useState(String(parts[0]?.number ?? 1));
   const router = useRouter();
   const submission = useSubmitSolution();
@@ -44,15 +46,13 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
   const unanswered = parts.filter((part, index) => isUnanswered(codes[index] ?? "", part)).map((part) => part.number);
   const multiple = parts.length > 1;
 
-  function setCode(index: number, code: string) {
-    setCodes((current) => current.map((value, at) => (at === index ? code : value)));
-  }
-
   function handleSubmit() {
     submission.mutate(
       { sessionId, solutions: codes },
       {
         onSuccess: ({ status }) => {
+          // Taken: the drafts are not needed any more, and must not stay on a shared computer.
+          if (status !== "running") clear();
           if (status === "finished") router.push(`${ROUTES.RESULTS}/${sessionId}`);
           if (status === "already_submitted") toast.info("Uma solução já tinha sido enviada. A entrevista segue com ela.");
           if (status === "submitted" || status === "already_submitted") {
