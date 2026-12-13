@@ -261,6 +261,9 @@ the one before. Each part has:
 - "prepared_questions": exactly {questions} questions asked in an interview after the test. Each asks the
   candidate to justify a decision they had to make in this part (a trade-off, an edge case, a design
   choice); never one answered by restating the statement.
+Write "scenario", "statement" and "prepared_questions" in Brazilian Portuguese, with correct accents, and
+also every code comment, docstring and test failure message. Identifiers, file names, table names and column
+names are in English; the statement quotes them as they are.
 {track_rules}
 Return strictly one JSON object in exactly this shape, with no other key, no markdown and no code fence.
 Every string is non-empty unless stated otherwise.

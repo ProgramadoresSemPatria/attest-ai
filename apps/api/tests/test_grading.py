@@ -16,9 +16,11 @@ from src.domain.value_objects.report_scores import ReportScores
 from tests.evaluation_fakes import (
     ANSWER_ONE,
     ANSWER_TWO,
+    GOOD_ANSWER_POINTS,
     ProviderDown,
     ScriptedTextModel,
     evidence,
+    evidence_with_points,
     parse_structured,
 )
 
@@ -192,6 +194,26 @@ def test_the_prompt_carries_the_evidence_grading_needs() -> None:
     candidate = document["candidate_content"]
     assert [turn["answer"] for turn in candidate["interview"]] == [ANSWER_ONE, ANSWER_TWO]
     assert candidate["telemetry"]["pasted_snippets"] == ["PARTITION BY customer_id"]
+
+
+def test_br018_the_points_of_a_good_answer_reach_grading_with_their_question_only() -> None:
+    document = json.loads(grading_prompt(evidence_with_points()).user)
+
+    assert document["server_facts"]["good_answer_points"] == [
+        {"question": "Question 2?", "points": list(GOOD_ANSWER_POINTS)}
+    ]
+    # The team wrote them: never among what the prompt tells the AI the candidate wrote.
+    assert GOOD_ANSWER_POINTS[0] not in json.dumps(document["candidate_content"])
+
+
+async def test_br018_a_quote_of_the_points_does_not_ground_a_score() -> None:
+    case = evidence_with_points()
+    body = proposal(reasoning=judgement(90, (GOOD_ANSWER_POINTS[0],)))
+
+    with pytest.raises(EvaluationRejected) as refused:
+        accept_grading(GradingProposal.model_validate_json(json.dumps(body)), case)
+
+    assert refused.value.rule is EvaluationRule.UNGROUNDED_EVIDENCE
 
 
 @pytest.mark.parametrize(

@@ -63,7 +63,7 @@ The code of one kind of **Part**, written by the team, with gaps the server fill
 _Avoid_: template, question bank, mock.
 
 **Prepared question**:
-A question about one **Part**, written with it by the AI or by the team (**Blueprint**) and kept on the server, that the **Interview** asks only when no AI can write one (BR-002, BR-006). Code: `prepared_questions`. An interview turn records whether its question was the AI's or prepared; a prepared one cites no lines. Code: `QuestionSource`, `interview_turns.source`.
+A question about one **Part**, written with it by the AI or by the team (**Blueprint**) and kept on the server, that the **Interview** asks only when no AI can write one (BR-002, BR-006). A **Blueprint**'s comes with the points a good answer covers (BR-018). Code: `prepared_questions`, `answer_points`. An interview turn records whether its question was the AI's or prepared; a prepared one cites no lines. Code: `QuestionSource`, `interview_turns.source`.
 _Avoid_: question bank, quiz, follow-up.
 
 **Seed**:

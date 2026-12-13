@@ -20,7 +20,7 @@ from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
 from src.domain.value_objects.track import Track
 from src.infrastructure.ai.gemini_challenge import GeminiChallengeService
 from src.infrastructure.database.engine import create_engine
-from src.main import build_assessments, create_app
+from src.main import build_assessments, create_app, with_blueprints
 
 
 class _Reply(BaseModel):
@@ -67,13 +67,14 @@ def build() -> FastAPI:
     settings = app.state.settings
     engine = create_engine(settings.database_url)
     challenge = _Scripted(script.challenge)
-    app.state.challenge_generator = GeminiChallengeService(dict.fromkeys(Track, challenge.models))
+    generator = GeminiChallengeService(dict.fromkeys(Track, challenge.models))
+    app.state.challenge_generator = with_blueprints(settings, generator, app.state.sql_executor, None)
     evaluation = AssessmentEvaluation(
         questions=_Scripted(script.questions).models,
         grading=_Scripted(script.grading).models,
         feedback=_Scripted(script.feedback).models,
     )
-    app.state.assessments = build_assessments(settings, engine, app.state.sql_executor, None, evaluation)
+    app.state.assessments = build_assessments(settings, engine, evaluation)
     return app
 
 

@@ -220,6 +220,13 @@ def test_br003_the_ai_engineer_prompt_forbids_the_network_and_a_real_model() -> 
     assert "solution.py" in prompt
 
 
+@pytest.mark.parametrize("track", Track)
+def test_br002_every_prompt_asks_for_portuguese_texts_and_english_code(track: Track) -> None:
+    prompt = " ".join(SYSTEM_PROMPTS[track].split())
+    assert 'Write "scenario", "statement" and "prepared_questions" in Brazilian Portuguese' in prompt
+    assert "Identifiers, file names, table names and column names are in English" in prompt
+
+
 async def test_groq_request_carries_model_messages_and_json_mode_with_the_key_out_of_the_url() -> None:
     provider = Provider(groq_reply(VALID))
 

@@ -23,6 +23,7 @@ from tests.evaluation_fakes import (
     ProviderDown,
     ScriptedTextModel,
     evidence,
+    evidence_with_points,
     parse_structured,
 )
 
@@ -274,6 +275,10 @@ def test_the_model_never_sees_the_answer_key() -> None:
 
     assert "id desc" not in everything
     assert all(test.casefold() not in everything for test in ANSWER_KEY.hidden_tests)
+
+
+def test_br018_the_points_of_a_good_answer_never_reach_the_interview_prompt() -> None:
+    assert interview_prompt(evidence_with_points()) == interview_prompt(evidence())
 
 
 def test_injected_answers_stay_candidate_content() -> None:

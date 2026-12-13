@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 SUBMISSION_GRACE = timedelta(seconds=30)
 
 # An assessment still generating after this lost its process (a crash, a deploy) and is discarded. Above the
-# longest generation: 3 attempts of 15 s on each of 2 providers, plus the waits between them, under 100 s.
+# longest generation: the AI's 20 s (BR-002) and the check of its challenge and of a filled one.
 GENERATION_LIMIT = timedelta(minutes=5)
 
 

@@ -6,6 +6,7 @@ on real connections are in `test_migrations.py`, on PostgreSQL.
 """
 
 import asyncio
+import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
@@ -36,6 +37,7 @@ from tests.assessment_support import (
     scripted,
 )
 from tests.conftest import Outbox
+from tests.evaluation_fakes import ScriptedTextModel
 from tests.support import AUTH, create_verified_account, creds, error_code
 from tests.test_challenge_generation import PART
 
@@ -527,6 +529,61 @@ async def test_br002_no_response_carries_the_answer_key(
         assert PART.expected_solution not in body
         assert "What if a day has no orders?" not in body  # a prepared question never asked
         assert "no orders" not in body  # the hidden dataset's edge case
+
+
+async def test_br018_the_points_of_a_good_answer_reach_grading_and_nothing_else(
+    app: FastAPI, db_engine: AsyncEngine, client: AsyncClient, clock: Clock
+) -> None:
+    class Filled:
+        """Both parts have the same questions, so only the part tells whose points are whose."""
+
+        async def generate_challenge(
+            self, track: Track, assessment_id: str | None = None
+        ) -> GeneratedChallenge:
+            parts = tuple(
+                replace(PART, answer_points=((f"point {n}A",), (f"point {n}B", f"point {n}C")))
+                for n in (1, 2)
+            )
+            return GeneratedChallenge(track=track, seed=1, scenario="Orders per day", parts=parts)
+
+    app.state.challenge_generator = Filled()
+    asking = ScriptedTextModel(question_reply("Why count(*) and not count(id) here?", 2, "count(*)"))
+    grader = ScriptedTextModel(grading_reply(80, 80, "count(*)"))
+    writer = ScriptedTextModel(feedback_reply("count(*)"))
+    questions = Recording(asking)
+    ai(
+        app,
+        db_engine,
+        clock,
+        questions=questions,
+        grading=Recording(grader),
+        feedback=Recording(writer),
+    )
+
+    assessment = await start(client)
+    bodies = [await submit(client, assessment, RIGHT, RIGHT)]
+    questions.models = [Down()]  # the first question was the AI's; the other two are prepared
+    bodies.extend([await answer(client, assessment, turn) for turn in (1, 2, 3)])
+    bodies.append(await report(client, assessment))
+    bodies.append(await client.post(f"{ASSESSMENTS}/{assessment}/feedback"))
+    bodies.append(await client.get(f"{ASSESSMENTS}/{assessment}"))
+    bodies.append(await client.get(ASSESSMENTS))
+
+    assert [(turn["part"], turn["source"]) for turn in bodies[-2].json()["turns"]] == [
+        (1, "ai"),
+        (2, "prepared"),
+        (1, "prepared"),
+    ]
+    [(_, graded)] = grader.calls
+    assert json.loads(graded)["server_facts"]["good_answer_points"] == [
+        {"question": "Why count(*)?", "points": ["point 2A"]},
+        {"question": "Why count(*)?", "points": ["point 1A"]},
+    ]
+    [(_, asked)], [(_, written)] = asking.calls, writer.calls
+    for text in (asked, written, *(body.text for body in bodies)):
+        assert "point 1" not in text
+        assert "point 2" not in text
+    assert all(body.status_code == 200 for body in bodies)
 
 
 async def test_br014_another_account_gets_404_on_every_step(

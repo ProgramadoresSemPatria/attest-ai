@@ -16,10 +16,10 @@ give up on a stalled first provider (3 attempts of 15 s and the waits between th
 other one (ADR 0001). With 8 s, one slow attempt spent the whole operation and the fallback never ran. It
 ends before the step lease does (90 s), so two requests never grade at once.
 
-Two more routes do more than AI work. `POST /challenge/generate` (one AI generation of up to about 100 s, then
-the check of every part's answer key in the sandbox) runs outside these operations, and
-`POST /challenge/submit` runs the tests outside them and only its first question inside the 8 s one. The BFF
-waits longer for these four routes only (`LONG_REQUEST_TIMEOUTS_MS` in the same web file).
+Two more routes do more than AI work. `POST /challenge/generate` (up to `AI_CHALLENGE_SECONDS`, 20 s, of AI,
+then the check of every part's answer key, and of the Blueprints' when they stand in) runs outside these
+operations, and `POST /challenge/submit` runs the tests outside them and only its first question inside the
+8 s one. The BFF waits longer for these four routes only (`LONG_REQUEST_TIMEOUTS_MS` in the same web file).
 """
 
 from collections.abc import Iterator

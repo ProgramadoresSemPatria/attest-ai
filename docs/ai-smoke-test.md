@@ -82,9 +82,9 @@ generated content.
 
 - Every step answers within the BFF's 10 s, measured as wall time per call. Record each step's time. A step
   that answers 503 counts as a failure only if retrying it also answers 503.
-- Generation is not discarded more than once in three tries. A discard is logged as "generated challenge
-  discarded" (expected solution did not run, or starter code already passed). If the time left after
-  generation is too short for the answer-key runs, that shows up here too.
+- The AI writes the challenge in at least two of three tries. A Blueprint takes over without an error when the
+  AI gives none in 20 s or its challenge fails the check (BR-002), so a 201 alone does not prove the AI worked:
+  count the log's "no AI challenge for <track>, using Blueprints", which names the reason's class.
 - No AI output is used unvalidated. Count the validator's rejections in the log, which records only their
   reason and rule. A rejection followed by a valid retry is fine.
 - Every question cites lines of the submitted query, and the 2nd covers a pasted snippet when telemetry

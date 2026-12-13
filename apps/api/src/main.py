@@ -7,6 +7,7 @@ from datetime import timedelta
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from src.application.blueprints.catalog import CATALOG
 from src.application.dto.challenge import GeneratedChallenge
 from src.application.ports.ai import ModelsFor, TextModel
 from src.application.ports.auth import AttemptCounter, IdentityProviderClient, Mailer
@@ -15,6 +16,7 @@ from src.application.ports.execution import CodeExecutor, SqlExecutor
 from src.application.services.ai_circuit_probe import AiCircuitProbe
 from src.application.services.ai_resilience import AiLimits, guarded_in_order
 from src.application.services.certificate_issuance import CertificateIssuance
+from src.application.services.challenge_fallback import BlueprintFallback
 from src.application.services.part_tests import verify_challenge
 from src.application.use_cases.account_certificates import ListAccountCertificates
 from src.application.use_cases.assessment_evaluation import AssessmentEvaluation
@@ -175,26 +177,33 @@ def build_certificate_issue(engine: AsyncEngine | None) -> IssueCertificate | No
 def build_assessments(
     settings: Settings,
     engine: AsyncEngine | None,
-    sql_executor: SqlExecutor,
-    code_executor: CodeExecutor | None,
     evaluation: AssessmentEvaluation | None,
 ) -> AssessmentUseCases | None:
     """Wire the assessment lifecycle; None (its routes answer 503) without a database. Without an AI
     provider (`evaluation` None) the interview asks prepared questions and grading waits (BR-018)."""
     if engine is None:
         return None
-
-    async def verify(challenge: GeneratedChallenge) -> None:
-        await verify_challenge(sql_executor, code_executor, challenge)
-
     return AssessmentUseCases(
         SqlAssessmentRepository(create_session_factory(engine)),
         wait=timedelta(days=settings.assessment_wait_days),
         challenge_minutes=settings.challenge_minutes,
         open_tracks=open_tracks(settings),
-        verify=verify,
         evaluation=evaluation,
     )
+
+
+def with_blueprints(
+    settings: Settings,
+    ai: ChallengeGenerator | None,
+    sql_executor: SqlExecutor,
+    code_executor: CodeExecutor | None,
+) -> ChallengeGenerator:
+    """The AI's generator, if any, with every challenge checked and Blueprints behind it (BR-002)."""
+
+    async def verify(challenge: GeneratedChallenge) -> None:
+        await verify_challenge(sql_executor, code_executor, challenge)
+
+    return BlueprintFallback(ai, catalog=CATALOG, verify=verify, ai_seconds=settings.ai_challenge_seconds)
 
 
 def open_tracks(settings: Settings) -> frozenset[Track]:
@@ -263,8 +272,8 @@ def build_ai(
 ) -> tuple[ChallengeGenerator | None, AssessmentEvaluation | None, JobRunner | None, list[Closer]]:
     """Wire the AI services behind the ADR 0001 guard, with fallback, and the probe of every provider.
 
-    None (the AI routes answer 503) with no provider on, and without Redis: it holds the circuits and the
-    budgets, so without it every call is refused (fail closed).
+    None (grading answers 503, a challenge comes from Blueprints) with no provider on, and without Redis: it
+    holds the circuits and the budgets, so without it every call is refused (fail closed).
     """
     providers = ai_providers(settings)
     if not providers or not settings.redis_url:
@@ -354,10 +363,10 @@ def create_app(
         candidate_names = CandidateNames(SqlCandidateNameStore(create_session_factory(engine)))
     if account_certificates is None:
         account_certificates = build_account_certificates(engine)
-    challenge_generator, evaluation, runner, ai_closers = build_ai(settings)
+    ai_generator, evaluation, runner, ai_closers = build_ai(settings)
     closers.extend(ai_closers)
     if assessments is None:
-        assessments = build_assessments(settings, engine, sql_executor, code_executor, evaluation)
+        assessments = build_assessments(settings, engine, evaluation)
     if engine is not None:
         closers.append(engine.dispose)
     if sandbox is not None:
@@ -394,7 +403,7 @@ def create_app(
     app.state.certificate_verification = certificate_verification
     app.state.assessments = assessments
     app.state.attempts = attempts  # None without Redis: the BR-010 limit then refuses (fail closed)
-    app.state.challenge_generator = challenge_generator
+    app.state.challenge_generator = with_blueprints(settings, ai_generator, sql_executor, code_executor)
     app.state.certificate_issue = certificate_issue  # None without a database: the issue route answers 503
     app.state.candidate_names = candidate_names  # None without a database: the name routes answer 503
     app.state.account_certificates = account_certificates  # likewise: the list answers 503, never empty

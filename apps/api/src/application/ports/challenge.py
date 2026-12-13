@@ -11,10 +11,11 @@ from src.domain.value_objects.track import Track
 
 class ChallengeGenerator(Protocol):
     async def generate_challenge(self, track: Track, assessment_id: str | None = None) -> GeneratedChallenge:
-        """Generate the whole challenge of `track` in one AI call.
+        """The whole challenge of `track`.
 
         `assessment_id` counts the AI calls toward that assessment's cap (ADR 0001); None counts none.
-        Raises `AiUnavailable` when no provider gave a valid answer. Whether the track may start is decided
-        before this call (BR-001).
+        Raises `AiUnavailable` when no provider gave a valid answer; with the Blueprint fallback,
+        `AppError` SERVICE_UNAVAILABLE when no Blueprint could stand in either (BR-002). Whether the track may
+        start is decided before this call (BR-001).
         """
         ...

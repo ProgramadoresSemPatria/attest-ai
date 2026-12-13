@@ -36,6 +36,9 @@ class Settings(BaseSettings):
     ai_calls_per_assessment: int = 30
     gemini_calls_per_minute: int = 8
     groq_calls_per_minute: int = 25
+    # Seconds the AI has to write a challenge, both providers and every retry included; then Blueprints
+    # fill it (BR-002, ADR 0001).
+    ai_challenge_seconds: float = Field(default=20.0, gt=0)
     # SQL executor (BR-003, ADR 0002): one child process per execution, killed at the timeout. Candidate
     # queries may take memory x concurrent MB of each instance, besides the API itself.
     execution_timeout_seconds: float = Field(default=5.0, gt=0)

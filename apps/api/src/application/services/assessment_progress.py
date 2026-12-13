@@ -9,7 +9,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from src.application.dto.assessment import PartSubmission, StoredAssessment, StoredTurn
+from src.application.dto.assessment import PartSubmission, QuestionSource, StoredAssessment, StoredTurn
 from src.application.dto.challenge import ChallengePart, GeneratedChallenge, SqlPartContent
 from src.application.dto.evaluation import AnswerKey, EvaluationEvidence, InterviewTurn
 from src.application.ports.execution import CodeExecutor, SqlExecutor
@@ -90,8 +90,20 @@ def next_prepared(
     return None
 
 
+def _answer_points(challenge: GeneratedChallenge, turn: StoredTurn) -> tuple[str, ...]:
+    """The points a good answer to this turn covers (BR-018); none for a question or a part the AI wrote."""
+    if turn.source is not QuestionSource.PREPARED:
+        return ()
+    part = challenge.parts[turn.part - 1]
+    # Not strict: a part the AI wrote has questions and no points.
+    return dict(zip(part.prepared_questions, part.answer_points, strict=False)).get(turn.question, ())
+
+
 def evaluation_evidence(assessment: StoredAssessment) -> EvaluationEvidence:
-    """What the AI steps read, built only from what the server stored (BR-004); no answer key in it."""
+    """What the AI steps read, built only from what the server stored (BR-004).
+
+    No expected solution and no hidden test; a turn's `answer_points` are for the grading prompt only.
+    """
     submission = assessment.submission
     challenge = assessment.challenge
     if submission is None or challenge is None:
@@ -105,7 +117,12 @@ def evaluation_evidence(assessment: StoredAssessment) -> EvaluationEvidence:
         hints_used=None,  # D-05: hints are not offered in the PoC
         telemetry=submission.telemetry,
         turns=tuple(
-            InterviewTurn(question=turn.question, answer=turn.answer, citation=turn.citation)
+            InterviewTurn(
+                question=turn.question,
+                answer=turn.answer,
+                citation=turn.citation,
+                answer_points=_answer_points(challenge, turn),
+            )
             for turn in assessment.turns
             if turn.answer is not None
         ),

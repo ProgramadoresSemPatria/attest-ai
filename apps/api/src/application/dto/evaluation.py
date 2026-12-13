@@ -4,7 +4,7 @@ Built by the use case from what the server stored, never from a request (BR-004)
 solution and no hidden test content: only their counts. The answer key goes apart, to the feedback check.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from src.domain.value_objects.code_citation import CodeCitation
 from src.domain.value_objects.track import Track
@@ -36,6 +36,9 @@ class InterviewTurn:
     answer: str
     # The submitted-code lines the accepted question cited (BR-006); None for a turn stored without them.
     citation: CodeCitation | None = None
+    # The points a good answer covers, for a prepared question of a Blueprint (BR-018). Only the grading
+    # prompt may carry them: never the interview's, the feedback's or a response.
+    answer_points: tuple[str, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

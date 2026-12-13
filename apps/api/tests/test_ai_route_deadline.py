@@ -126,7 +126,8 @@ def test_the_grading_budget_outlasts_a_stalled_provider_and_ends_before_the_leas
 
 
 def test_generation_fits_in_its_wait_and_ends_before_it_counts_as_stuck() -> None:
-    # Up to about 100 s of generation (3 attempts of 15 s on each of 2 providers) plus the answer-key check.
+    # 20 s of AI by default (`AI_CHALLENGE_SECONDS`), then the answer-key check of its challenge and, when
+    # that one fails, of the Blueprints'.
     assert 100 < BFF_GENERATE_TIMEOUT_SECONDS < GENERATION_LIMIT.total_seconds()
     # The submission's first question has its own 8 s; the tests get the rest.
     assert BFF_SUBMIT_TIMEOUT_SECONDS - SYNC_AI_ROUTE_SECONDS >= 30

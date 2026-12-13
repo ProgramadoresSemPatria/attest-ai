@@ -1,10 +1,10 @@
-"""Which Blueprints fill a challenge, one drawn for each part, and the filled part's shape (BR-002)."""
+"""A challenge filled from Blueprints: one drawn for each part, and the filled part's shape (BR-002)."""
 
 from collections.abc import Iterable
 from random import Random
 
-from src.application.dto.blueprint import Blueprint
-from src.application.dto.challenge import ChallengePart, SqlPartContent
+from src.application.dto.blueprint import Blueprint, BlueprintCatalog
+from src.application.dto.challenge import ChallengePart, GeneratedChallenge, SqlPartContent
 from src.domain.exceptions.blueprint import BlueprintCatalogError, InvalidFilledPart
 from src.domain.policies.challenge_shape import (
     MIN_HIDDEN_CHECKS_PER_PART,
@@ -31,6 +31,11 @@ def fill_part(blueprint: Blueprint, seed: int) -> ChallengePart:
         raise InvalidFilledPart(
             f"blueprint {blueprint.blueprint_id!r} needs {PREPARED_QUESTIONS_PER_PART} prepared questions"
         )
+    points = part.answer_points
+    if len(points) != PREPARED_QUESTIONS_PER_PART or not all(group and all(group) for group in points):
+        raise InvalidFilledPart(
+            f"blueprint {blueprint.blueprint_id!r} needs the points of a good answer to each question"
+        )
     return part
 
 
@@ -44,3 +49,18 @@ def select_blueprints(catalog: Iterable[Blueprint], track: Track, seed: int) -> 
             raise BlueprintCatalogError(f"track {track.value!r} has no blueprint for part {part}")
         chosen.append(Random(f"{seed}:{part}").choice(options))  # noqa: S311
     return tuple(chosen)
+
+
+def fill_challenge(catalog: BlueprintCatalog, track: Track, seed: int) -> GeneratedChallenge:
+    """The whole challenge of `track`, from the seed alone; not checked against the executor yet."""
+    write_scenario = catalog.scenarios.get(track)
+    if write_scenario is None:
+        raise BlueprintCatalogError(f"track {track.value!r} has no scenario")
+    chosen = select_blueprints(catalog.blueprints, track, seed)
+    return GeneratedChallenge(
+        track=track,
+        seed=seed,
+        scenario=write_scenario(Random(f"{seed}:scenario")),  # noqa: S311
+        parts=tuple(fill_part(blueprint, seed) for blueprint in chosen),
+        blueprint_ids=tuple(blueprint.blueprint_id for blueprint in chosen),
+    )

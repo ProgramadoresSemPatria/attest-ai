@@ -76,6 +76,8 @@ def _run(job: Job) -> dict[str, object]:
             "memory_limit": f"{job['memory_mb']}MB",
             "temp_directory": "",  # never spill to disk
             "threads": 1,
+            # For file and network reads, refused here: the default 32 reserve more than RLIMIT_AS allows.
+            "async_threads": 0,
             "lock_configuration": True,
         },
     )

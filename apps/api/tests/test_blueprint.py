@@ -5,7 +5,7 @@ from random import Random
 
 import pytest
 
-from src.application.dto.blueprint import Blueprint
+from src.application.dto.blueprint import Blueprint, BlueprintCatalog
 from src.application.dto.challenge import (
     ChallengePart,
     HiddenDataset,
@@ -14,14 +14,14 @@ from src.application.dto.challenge import (
     TableData,
     TypeScriptPartContent,
 )
-from src.application.services.blueprint_selection import fill_part, select_blueprints
+from src.application.services.blueprint_selection import fill_challenge, fill_part, select_blueprints
 from src.domain.exceptions.blueprint import BlueprintCatalogError, InvalidFilledPart
 from src.domain.value_objects.track import Track
 
 TABLES = [f"table_{n}" for n in range(100)]
 
 
-def _orders_fill(rng: Random) -> ChallengePart:
+def orders_fill(rng: Random) -> ChallengePart:
     name = rng.choice(TABLES)
     columns = (TableColumn("v", "INTEGER"),)
 
@@ -33,6 +33,7 @@ def _orders_fill(rng: Random) -> ChallengePart:
         starter_code=f"starter for {name}",
         expected_solution=f"solution for {name}",
         prepared_questions=(f"Why SUM on {name}?", "What happens with NULL?"),
+        answer_points=(("SUM adds the column",), ("SUM skips NULL", "COALESCE gives 0 instead")),
         content=SqlPartContent(
             (table(),),
             tuple(HiddenDataset(f"rows {n}", (table(),)) for n in range(4)),
@@ -42,7 +43,7 @@ def _orders_fill(rng: Random) -> ChallengePart:
 
 
 def _blueprint(blueprint_id: str, part: int, track: Track = Track.DATA_ENGINEER) -> Blueprint:
-    return Blueprint(blueprint_id=blueprint_id, track=track, part=part, fill=_orders_fill)
+    return Blueprint(blueprint_id=blueprint_id, track=track, part=part, fill=orders_fill)
 
 
 def _catalog() -> list[Blueprint]:
@@ -78,7 +79,7 @@ def test_two_seeds_fill_different_names_and_data() -> None:
 @pytest.mark.parametrize("questions", [(), ("Only one?",), ("1?", "2?", "3?")])
 def test_a_part_needs_its_2_prepared_questions(questions: tuple[str, ...]) -> None:
     def fill(rng: Random) -> ChallengePart:
-        return replace(_orders_fill(rng), prepared_questions=questions)
+        return replace(orders_fill(rng), prepared_questions=questions)
 
     blueprint = Blueprint(blueprint_id="bad", track=Track.DATA_ENGINEER, part=1, fill=fill)
 
@@ -97,7 +98,22 @@ def test_a_part_with_fewer_than_4_hidden_checks_is_refused(
     content: SqlPartContent | TypeScriptPartContent,
 ) -> None:
     def fill(rng: Random) -> ChallengePart:
-        return replace(_orders_fill(rng), content=content)
+        return replace(orders_fill(rng), content=content)
+
+    blueprint = Blueprint(blueprint_id="bad", track=Track.DATA_ENGINEER, part=1, fill=fill)
+
+    with pytest.raises(InvalidFilledPart):
+        fill_part(blueprint, 1)
+
+
+@pytest.mark.parametrize(
+    "points", [(), (("only the first",),), (("a",), ()), (("a",), ("",)), (("a",), ("b",), ("c",))]
+)
+def test_br018_each_prepared_question_needs_the_points_of_a_good_answer(
+    points: tuple[tuple[str, ...], ...],
+) -> None:
+    def fill(rng: Random) -> ChallengePart:
+        return replace(orders_fill(rng), answer_points=points)
 
     blueprint = Blueprint(blueprint_id="bad", track=Track.DATA_ENGINEER, part=1, fill=fill)
 
@@ -147,3 +163,29 @@ def test_a_part_with_no_blueprint_refuses_to_build_the_challenge() -> None:
 def test_a_track_with_no_blueprint_refuses_to_build_the_challenge() -> None:
     with pytest.raises(BlueprintCatalogError):
         select_blueprints(_catalog(), Track.AI_ENGINEER, 1)
+
+
+# --- The whole challenge ----------------------------------------------------------------------------
+
+
+def _scenario(rng: Random) -> str:
+    return f"Company {rng.randint(1, 1_000_000)}"
+
+
+def test_br002_a_filled_challenge_names_its_blueprints_and_comes_whole_from_the_seed() -> None:
+    catalog = BlueprintCatalog(blueprints=tuple(_catalog()), scenarios={Track.DATA_ENGINEER: _scenario})
+
+    challenge = fill_challenge(catalog, Track.DATA_ENGINEER, 7)
+
+    drawn = select_blueprints(catalog.blueprints, Track.DATA_ENGINEER, 7)
+    assert challenge == fill_challenge(catalog, Track.DATA_ENGINEER, 7)
+    assert (challenge.track, challenge.seed) == (Track.DATA_ENGINEER, 7)
+    assert challenge.blueprint_ids == tuple(blueprint.blueprint_id for blueprint in drawn)
+    assert challenge.parts == tuple(fill_part(blueprint, 7) for blueprint in drawn)
+    assert challenge.scenario != fill_challenge(catalog, Track.DATA_ENGINEER, 8).scenario
+
+
+def test_br002_a_track_with_no_scenario_refuses_to_build_the_challenge() -> None:
+    catalog = BlueprintCatalog(blueprints=tuple(_catalog()), scenarios={})
+    with pytest.raises(BlueprintCatalogError):
+        fill_challenge(catalog, Track.DATA_ENGINEER, 1)
