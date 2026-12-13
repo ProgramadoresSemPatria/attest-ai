@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
 import { ChallengeBrief, ChallengeMaterials } from "@/components/assessment/challengeStatement";
@@ -18,7 +18,7 @@ import { useSubmitSolution } from "@/hooks/useSubmitSolution";
 import type { ChallengePart, OpenChallenge } from "@/schemas/assessment";
 import { getErrorMessage } from "@/utils/errorMessage";
 
-type ChallengeWorkspaceProps = { challenge: OpenChallenge };
+type ChallengeWorkspaceProps = { challenge: OpenChallenge; toolbarAction?: ReactNode };
 
 const isBlank = (code: string) => code.trim() === "";
 
@@ -37,7 +37,7 @@ const LANGUAGE_LABELS = { sql: "SQL", typescript: "TypeScript", python: "Python"
  * at a time (statement, tables or files, editor) and the submit bar stays at the bottom; every section stays
  * mounted, so the editor keeps its code and undo history.
  */
-export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
+export function ChallengeWorkspace({ challenge, toolbarAction }: ChallengeWorkspaceProps) {
   const { id: sessionId, scenario, parts } = challenge;
   // Each part's code, kept in this browser too: moving between parts or reloading keeps it (BR-020).
   const { codes, setCode, clear } = useDrafts(sessionId, parts);
@@ -73,16 +73,21 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
   return (
     <>
       <Tabs value={active} onValueChange={(value) => setActive(String(value))} className="flex flex-1 flex-col gap-0 lg:min-h-0">
-        {multiple && (
-          <div className="border-b border-border px-4 py-2 lg:px-6">
-            <TabsList aria-label="Partes do desafio">
-              {parts.map((part, index) => (
-                <TabsTrigger key={part.number} value={String(part.number)}>
-                  Parte {part.number}
-                  {isBlank(codes[index] ?? "") && <span className="text-muted-foreground"> · vazia</span>}
-                </TabsTrigger>
-              ))}
-            </TabsList>
+        {(multiple || toolbarAction) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 lg:px-6">
+            {multiple ? (
+              <TabsList aria-label="Partes do desafio">
+                {parts.map((part, index) => (
+                  <TabsTrigger key={part.number} value={String(part.number)}>
+                    Parte {part.number}
+                    {isBlank(codes[index] ?? "") && <span className="text-muted-foreground"> · vazia</span>}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            ) : (
+              <span />
+            )}
+            {toolbarAction}
           </div>
         )}
         <div className="border-b border-border px-4 py-2 md:hidden">

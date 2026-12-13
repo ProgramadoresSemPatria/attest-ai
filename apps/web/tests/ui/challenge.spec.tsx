@@ -222,3 +222,47 @@ describe("timer (BR-017)", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Enviar solução" }).disabled).toBe(false);
   });
 });
+
+describe("documentation panel (BR-005)", () => {
+  it("opens the track's docs in a sandboxed iframe and keeps both editor code and the iframe across close and reopen", async () => {
+    const { user } = await openChallenge();
+    write(1, "SELECT 42");
+    const toggle = screen.getByRole("button", { name: "Documentação" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("iframe")).toBeNull();
+
+    await user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    const iframe = document.querySelector<HTMLIFrameElement>("iframe");
+    expect(iframe).not.toBeNull();
+    expect(iframe?.src).toBe("https://duckdb.org/docs/stable/");
+    expect(iframe?.title).toBe("Documentação oficial do DuckDB");
+    expect(iframe?.getAttribute("loading")).toBe("lazy");
+    expect(iframe?.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(iframe?.getAttribute("sandbox")).not.toContain("allow-popups");
+    expect(iframe?.getAttribute("sandbox")).not.toContain("allow-top-navigation");
+    expect(iframe?.hasAttribute("allow")).toBe(false);
+    expect(screen.queryByRole("link", { name: /nova aba/i })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Fechar documentação" }));
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("iframe")).toBe(iframe);
+    expect(editor(1).value).toBe("SELECT 42");
+
+    await user.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(document.querySelector("iframe")).toBe(iframe);
+    expect(editor(1).value).toBe("SELECT 42");
+  });
+
+  it.each([
+    ["ai_engineer", "https://docs.python.org/pt-br/3/"],
+    ["full_stack_engineer", "https://www.typescriptlang.org/docs/"],
+  ] as const)("opens the fixed documentation URL for %s", async (track, expectedUrl) => {
+    const { user } = await openChallenge({
+      "assessment.getChallenge": () => ({ ...OPEN, track }),
+    });
+    await user.click(screen.getByRole("button", { name: "Documentação" }));
+    expect(document.querySelector<HTMLIFrameElement>("iframe")?.src).toBe(expectedUrl);
+  });
+});

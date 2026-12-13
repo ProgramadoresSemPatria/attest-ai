@@ -1,10 +1,13 @@
 "use client";
 
+import { BookOpen } from "lucide-react";
 import { redirect } from "next/navigation";
+import { useState } from "react";
 
 import { ChallengeSkeleton } from "@/components/assessment/challengeSkeleton";
 import { ChallengeTimer } from "@/components/assessment/challengeTimer";
 import { ChallengeWorkspace } from "@/components/assessment/challengeWorkspace";
+import { DocumentationPanel } from "@/components/assessment/documentationPanel";
 import { AppHeader } from "@/components/header/appHeader";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
@@ -15,6 +18,8 @@ type ChallengePageClientProps = { sessionId: string };
 
 export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
   const challenge = useChallenge(sessionId);
+  // Once opened, the panel stays mounted when closed so the iframe keeps its page and never reloads (BR-005).
+  const [docsState, setDocsState] = useState<"closed" | "open" | "hidden">("closed");
   const status = challenge.error?.data?.httpStatus;
 
   // No session: same as the home page.
@@ -71,6 +76,10 @@ export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
     );
   }
 
+  const docsOpen = docsState === "open";
+  const docsMounted = docsState !== "closed";
+  const toggleDocs = () => setDocsState((current) => (current === "open" ? "hidden" : "open"));
+
   return (
     <div className="flex flex-1 flex-col lg:h-dvh lg:max-h-dvh">
       <AppHeader>
@@ -79,8 +88,28 @@ export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
           <ChallengeTimer deadline={data.deadline} />
         </div>
       </AppHeader>
-      <main className="flex flex-1 flex-col lg:min-h-0">
-        <ChallengeWorkspace challenge={data} />
+      <main className="flex min-w-0 flex-1 flex-col lg:min-h-0 lg:flex-row">
+        <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+          <ChallengeWorkspace
+            challenge={data}
+            toolbarAction={
+              <Button
+                type="button"
+                variant={docsOpen ? "secondary" : "outline"}
+                size="sm"
+                aria-expanded={docsOpen}
+                onClick={toggleDocs}
+                className="h-11 gap-1.5 px-3 sm:h-9"
+              >
+                <BookOpen aria-hidden className="size-4" />
+                Documentação
+              </Button>
+            }
+          />
+        </div>
+        {docsMounted && (
+          <DocumentationPanel track={data.track} open={docsOpen} onClose={() => setDocsState("hidden")} />
+        )}
       </main>
     </div>
   );
