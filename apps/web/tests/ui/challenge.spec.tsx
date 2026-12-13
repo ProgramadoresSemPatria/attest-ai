@@ -222,3 +222,40 @@ describe("timer (BR-017)", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Enviar solução" }).disabled).toBe(false);
   });
 });
+
+describe("documentation (BR-005, D-13)", () => {
+  const frame = () => screen.queryByTitle<HTMLIFrameElement>("Documentação oficial de DuckDB SQL");
+
+  it("loads the track's documentation only once asked for, beside the editors, and keeps it when closed", async () => {
+    const { user } = await openChallenge();
+    expect(frame()).toBeNull();
+
+    const toggle = screen.getByRole("button", { name: "Documentação de DuckDB SQL" });
+    await user.click(toggle);
+    const opened = frame();
+    expect(opened?.getAttribute("src")).toBe("https://duckdb.org/docs/stable/sql/introduction");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByLabelText("Editor SQL da parte 1")).toBeTruthy();
+
+    // The frame cannot open a window or navigate the challenge away.
+    const sandbox = opened?.getAttribute("sandbox") ?? "";
+    expect(sandbox).not.toMatch(/allow-popups|allow-top-navigation/);
+
+    await user.click(screen.getByRole("button", { name: "Fechar documentação" }));
+    expect(screen.getByRole("button", { name: "Documentação de DuckDB SQL" }).getAttribute("aria-pressed")).toBe("false");
+    expect(frame()).toBe(opened);
+  });
+
+  it("is one more view on a phone, and goes back to its first page on request", async () => {
+    const { user } = await openChallenge();
+    const views = screen.getByRole("group", { name: "O que mostrar da parte" });
+    await user.click(within(views).getByRole("button", { name: "Docs" }));
+    expect(within(views).getByRole("button", { name: "Docs" }).getAttribute("aria-pressed")).toBe("true");
+    const first = frame();
+    expect(first).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Voltar ao início" }));
+    expect(frame()).not.toBe(first);
+    expect(frame()?.getAttribute("src")).toBe("https://duckdb.org/docs/stable/sql/introduction");
+  });
+});
