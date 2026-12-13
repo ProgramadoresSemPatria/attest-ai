@@ -180,8 +180,10 @@ function BeforeStartStep({ track, generating, notice, onBack, onGenerate }: NewA
         <div className="grid gap-2 py-5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-6">
           <dt className="font-semibold">Como funciona</dt>
           <dd className="text-pretty text-muted-foreground">
-            Você escreve a solução no editor do navegador e a envia. Depois, responde a duas ou três perguntas
-            sobre as decisões do seu próprio código.
+            O desafio tem uma ou mais partes, cada uma com o seu editor. Você pode ir e voltar entre elas quantas
+            vezes quiser: o código de cada parte fica guardado neste navegador enquanto você trabalha. Quando
+            decidir, envia todas as partes de uma vez, e depois do envio nada pode ser alterado. Em seguida,
+            responde a duas ou três perguntas sobre as decisões do seu próprio código.
           </dd>
         </div>
         <div className="grid gap-2 py-5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-6">
