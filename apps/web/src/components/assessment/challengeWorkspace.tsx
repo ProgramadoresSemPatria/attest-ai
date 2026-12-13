@@ -4,13 +4,15 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { ChallengeStatement } from "@/components/assessment/challengeStatement";
+import { ChallengeBrief, ChallengeMaterials } from "@/components/assessment/challengeStatement";
+import { type ChallengeView, ChallengeViewSwitch } from "@/components/assessment/challengeViewSwitch";
 import { CodeEditor } from "@/components/assessment/codeEditor";
 import { PartRunner } from "@/components/assessment/partRunner";
 import { SubmitSolutionDialog } from "@/components/assessment/submitSolutionDialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ROUTES } from "@/constants/routes";
+import { cn } from "@/lib/utils";
 import { useDrafts } from "@/hooks/useDrafts";
 import { useSubmitSolution } from "@/hooks/useSubmitSolution";
 import type { ChallengePart, OpenChallenge } from "@/schemas/assessment";
@@ -31,13 +33,18 @@ const LANGUAGE_LABELS = { sql: "SQL", typescript: "TypeScript", python: "Python"
 /**
  * The challenge: one tab per part, each with its statement and what it gives to work on beside its own editor,
  * seeded with the part's starter code, and a run on the visible data or tests. Every part's code goes in one
- * submission, in part order, blank ones included (`docs/assessment-api.md`).
+ * submission, in part order, blank ones included (`docs/assessment-api.md`). Below `md` the part shows one section
+ * at a time (statement, tables or files, editor) and the submit bar stays at the bottom; every section stays
+ * mounted, so the editor keeps its code and undo history.
  */
 export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
   const { id: sessionId, scenario, parts } = challenge;
   // Each part's code, kept in this browser too: moving between parts or reloading keeps it (BR-020).
   const { codes, setCode, clear } = useDrafts(sessionId, parts);
   const [active, setActive] = useState(String(parts[0]?.number ?? 1));
+  // On a phone, one section of the part at a time; wider screens show them all and ignore it.
+  const [view, setView] = useState<ChallengeView>("brief");
+  const activePart = parts.find((part) => String(part.number) === active) ?? parts[0];
   const router = useRouter();
   const submission = useSubmitSolution();
   const outcome = submission.data?.status;
@@ -78,6 +85,13 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
             </TabsList>
           </div>
         )}
+        <div className="border-b border-border px-4 py-2 md:hidden">
+          <ChallengeViewSwitch
+            view={view}
+            onChange={setView}
+            materialsLabel={activePart?.kind === "sql" ? "Tabelas" : "Arquivos"}
+          />
+        </div>
         {parts.map((part, index) => (
           <TabsContent
             key={part.number}
@@ -85,10 +99,20 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
             keepMounted
             className="grid flex-1 grid-cols-1 lg:min-h-0 lg:grid-cols-2 lg:grid-rows-1"
           >
-            <div className="overflow-y-auto border-b border-border p-4 lg:border-r lg:border-b-0 lg:p-6">
-              <ChallengeStatement scenario={scenario} part={part} partCount={parts.length} />
+            <div
+              className={cn(
+                "flex flex-col gap-8 overflow-y-auto border-border p-4 md:border-b lg:border-r lg:border-b-0 lg:p-6",
+                view === "editor" && "max-md:hidden",
+              )}
+            >
+              <div className={cn(view !== "brief" && "max-md:hidden")}>
+                <ChallengeBrief scenario={scenario} part={part} partCount={parts.length} />
+              </div>
+              <div className={cn(view !== "materials" && "max-md:hidden")}>
+                <ChallengeMaterials part={part} />
+              </div>
             </div>
-            <div className="flex flex-col lg:min-h-0">
+            <div className={cn("flex flex-col lg:min-h-0", view !== "editor" && "max-md:hidden")}>
               <div className="h-96 lg:h-auto lg:min-h-0 lg:flex-1">
                 <CodeEditor
                   language={part.kind}
@@ -107,7 +131,7 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
           </TabsContent>
         ))}
       </Tabs>
-      <footer className="flex flex-col gap-3 border-t border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-end">
+      <footer className="flex flex-col gap-3 border-t border-border bg-background px-4 py-3 max-md:sticky max-md:bottom-0 max-md:z-10 sm:flex-row sm:items-center sm:justify-end">
         {submission.isError && (
           <Alert variant="destructive" className="sm:mr-auto sm:max-w-xl">
             <AlertTitle>Sua solução não foi enviada.</AlertTitle>
