@@ -48,6 +48,8 @@ function applyMonoFont(editor: Parameters<OnMount>[0], monaco: MonacoApi) {
 }
 
 type SqlEditorProps = {
+  /** One per part: Monaco keeps a model for each, so moving between parts keeps each one's undo history. */
+  path: string;
   value: string;
   onChange: (value: string) => void;
   /** While the solution is being sent: nothing may change what is on its way. */
@@ -55,12 +57,13 @@ type SqlEditorProps = {
 };
 
 /** The candidate's SQL. Monaco loads in the browser; until then its space is held by a skeleton. */
-export function SqlEditor({ value, onChange, readOnly = false }: SqlEditorProps) {
+export function SqlEditor({ path, value, onChange, readOnly = false }: SqlEditorProps) {
   return (
     <Editor
       height="100%"
       language="sql"
       theme={THEME}
+      path={path}
       value={value}
       onChange={(next) => onChange(next ?? "")}
       beforeMount={defineTheme}

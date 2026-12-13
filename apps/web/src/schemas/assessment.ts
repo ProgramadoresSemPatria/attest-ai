@@ -25,15 +25,26 @@ export const ChallengeTableSchema = z.object({
   previewRows: z.array(z.array(z.union([z.string(), z.number(), z.null()]))),
 });
 
+/** One part as the candidate sees it. Never its expected solution or hidden checks (BR-002). */
+export const ChallengePartSchema = z.object({
+  /** 1-based, in the challenge's order; the candidate may solve the parts in any order (BR-020). */
+  number: z.number().int().min(1).max(3),
+  statement: z.string(),
+  /** What the editor starts with: a part left as it is counts as unanswered (BR-006). */
+  starterCode: z.string(),
+  tables: z.array(ChallengeTableSchema).min(1),
+});
+
 /** What the challenge screen needs. Never the expected solution or the hidden tests (BR-002). */
 export const ChallengeAssessmentSchema = z.object({
   id: z.uuid(),
   track: TrackSchema,
   status: AssessmentStatusSchema,
-  /** When the challenge time ends, decided by the server. */
+  /** When the challenge time ends, decided by the server (BR-017). */
   deadline: z.iso.datetime({ offset: true }),
-  statement: z.string(),
-  tables: z.array(ChallengeTableSchema).min(1),
+  /** The scenario every part shares. */
+  scenario: z.string(),
+  parts: z.array(ChallengePartSchema).min(1).max(3),
 });
 
 /** A score from 0 to 100, always computed by the server (BR-007). */
@@ -88,13 +99,21 @@ export const ReportSchema = z.discriminatedUnion("status", [
   }),
 ]);
 
-/** The candidate's solution: only the code. The server runs it and decides the result (BR-004). */
+/** The candidate's solution: every part's code at once (BR-020). The server runs it and decides (BR-004). */
 export const SubmitSolutionInputSchema = z.object({
-    sessionId: z.uuid(),
-    // Not blank; the cap only keeps a runaway paste from reaching the server.
-    code: z.string().max(20_000).regex(/\S/),
+  sessionId: z.uuid(),
+  parts: z
+    .array(
+      z.object({
+        number: ChallengePartSchema.shape.number,
+        // A blank part is allowed: it counts as unanswered (BR-006). The cap only stops a runaway paste.
+        code: z.string().max(20_000),
+      }),
+    )
+    .min(1)
+    .max(3),
 });
-  
+
 /** What the browser learns from a submission: where the assessment went next, never a score. */
 export const SubmissionSchema = z.object({ status: AssessmentStatusSchema });
 
@@ -124,6 +143,7 @@ export const AnswerQuestionInputSchema = z.object({
 export type Track = z.infer<typeof TrackSchema>;
 export type AssessmentStatus = z.infer<typeof AssessmentStatusSchema>;
 export type ChallengeTable = z.infer<typeof ChallengeTableSchema>;
+export type ChallengePart = z.infer<typeof ChallengePartSchema>;
 export type ChallengeAssessment = z.infer<typeof ChallengeAssessmentSchema>;
 export type ReportScores = z.infer<typeof ReportScoresSchema>;
 export type ReportFeedback = z.infer<typeof ReportFeedbackSchema>;

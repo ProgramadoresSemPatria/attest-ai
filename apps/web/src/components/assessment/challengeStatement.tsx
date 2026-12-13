@@ -1,10 +1,10 @@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ChallengeAssessment } from "@/schemas/assessment";
+import type { ChallengePart } from "@/schemas/assessment";
 
-type ChallengeStatementProps = Pick<ChallengeAssessment, "statement" | "tables">;
+type ChallengeStatementProps = Pick<ChallengePart, "statement" | "tables">;
 
-/** The statement and, per table, its columns and a preview of the visible data. */
+/** One part's statement and, per table, its columns and a preview of the visible data. */
 export function ChallengeStatement({ statement, tables }: ChallengeStatementProps) {
   return (
     <div className="flex flex-col gap-8">
