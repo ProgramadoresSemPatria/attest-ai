@@ -161,6 +161,22 @@ describe("e-mail confirmation (BR-011)", () => {
     expect(redirect).not.toHaveBeenCalled();
   });
 
+  it("replaces the whole code when a new one is pasted over a full field", async () => {
+    setPendingEmail(EMAIL);
+    const { user, sentTo } = renderApp(<VerifyEmailPageClient />, {
+      ...LOGGED_OUT,
+      "auth.verifyEmail": () => ACCOUNT,
+    });
+    const field = screen.getByLabelText<HTMLInputElement>("Código de 6 dígitos");
+    await user.type(field, "000000");
+    // A full field has only its last slot selected in the browser (input-otp keeps it so).
+    field.setSelectionRange(5, 6);
+    await user.paste("496449");
+    expect(field.value).toBe("496449");
+    await user.click(screen.getByRole("button", { name: "Confirmar e-mail" }));
+    await waitFor(() => expect(sentTo("auth.verifyEmail")).toEqual([{ email: EMAIL, code: "496449" }]));
+  });
+
   it("sends another code only after 60 s, and waits again after it", async () => {
     vi.useFakeTimers();
     setPendingEmail(EMAIL);
