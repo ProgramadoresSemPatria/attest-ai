@@ -41,9 +41,15 @@ describe("PrivacyPolicyView", () => {
     assert.match(text, /Não usamos cookies de publicidade/);
     assert.match(text, /cookies essenciais de sessão/);
     assert.match(text, /apagado assim que sua solução é enviada/);
+    // Running a part sends its code to the server before the submission (BR-019).
+    assert.match(text, /só sai do navegador quando você executa uma parte ou entrega a solução/);
 
     for (const forbidden of ["anti-cola", "proctoring", "OTP"]) {
       assert.ok(!text.toLowerCase().includes(forbidden.toLowerCase()), forbidden);
     }
+  });
+
+  it("warns that the contact repository is public, so a data request carries no personal data", () => {
+    assert.match(text, /O repositório é público: ao abrir a solicitação, não inclua seu e-mail, seu nome/);
   });
 });

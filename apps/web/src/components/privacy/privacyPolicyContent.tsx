@@ -159,9 +159,9 @@ export function PrivacyPolicyContent() {
           Google ou GitHub.
         </p>
         <p className="text-base leading-relaxed text-pretty text-muted-foreground">
-          No seu próprio navegador, guardamos temporariamente o rascunho do código enquanto você resolve o desafio — que
-          não é enviado antes da entrega final e é apagado assim que sua solução é enviada — e o e-mail informado
-          enquanto você conclui a confirmação por código.
+          No seu próprio navegador, guardamos temporariamente o rascunho do código enquanto você resolve o desafio e o
+          e-mail informado enquanto você conclui a confirmação por código. O código só sai do navegador quando você
+          executa uma parte ou entrega a solução, e o rascunho é apagado assim que sua solução é enviada.
         </p>
       </section>
 
@@ -212,7 +212,8 @@ export function PrivacyPolicyContent() {
           >
             github.com/ProgramadoresSemPatria/attest-ai
           </a>
-          .
+          . O repositório é público: ao abrir a solicitação, não inclua seu e-mail, seu nome nem outros dados pessoais.
+          Diga apenas o que deseja, e a equipe combina com você um canal privado para continuar.
         </p>
       </section>
     </div>
