@@ -7,7 +7,7 @@ This file is the shared vocabulary for docs, code, screens and conversations. Ea
 ## Language
 
 **Candidate**:
-The person taking the assessment. Code: `candidate`.
+The person taking the assessment. Code: `candidate`. Their name is kept on the account (`accounts.name`, `CandidateNames`) and copied into each certificate at issue (`candidate_name`).
 _Avoid_: user, student (there is no course).
 
 **Recruiter**:
@@ -47,7 +47,7 @@ The area assessed: Data Engineer, AI Engineer or Full Stack Engineer (BR-001). C
 _Avoid_: course, area, stack, module.
 
 **Assessment**:
-One pass of a candidate through one track, from challenge generation to certificate. Code: `assessment`; its id appears in the web route `assessment/[sessionId]`.
+One pass of a candidate through one track, from challenge generation to certificate. Code: `assessment`, table `assessments`, `AssessmentRecord`, driven by `AssessmentLifecycle`, status `AssessmentStatus`; its id appears in the web route `assessment/[sessionId]`.
 _Avoid_: session (clashes with a login session), attempt, exam, test.
 
 **Challenge**:
@@ -63,7 +63,7 @@ The code of one kind of **Part**, written by the team, with gaps the server fill
 _Avoid_: template, question bank, mock.
 
 **Prepared question**:
-A question about one **Part**, written with it by the AI or by the team (**Blueprint**) and kept on the server, that the **Interview** asks only when no AI can write one (BR-002, BR-006). A **Blueprint**'s comes with the points a good answer covers (BR-018). Code: `prepared_questions`, `answer_points`.
+A question about one **Part**, written with it by the AI or by the team (**Blueprint**) and kept on the server, that the **Interview** asks only when no AI can write one (BR-002, BR-006). A **Blueprint**'s comes with the points a good answer covers (BR-018). Code: `prepared_questions`, `answer_points`. An interview turn records whether its question was the AI's or prepared; a prepared one cites no lines. Code: `QuestionSource`, `interview_turns.source`.
 _Avoid_: question bank, quiz, follow-up.
 
 **Seed**:
@@ -71,11 +71,11 @@ The value that generates the challenge; it draws the **Blueprints** of a filled 
 _Avoid_: template.
 
 **Execution**:
-Running the candidate's solution in the isolated environment and getting the test results (BR-003, BR-004). Code: `execution`.
+Running the candidate's solution in the isolated environment and getting the test results (BR-003, BR-004, ADR 0002). Code: `SqlExecutor`, `SqlRun`.
 _Avoid_: compile, run (as a noun).
 
 **Submission**:
-The final solution sent for grading, together with the telemetry. Opens the interview. Code: `submission` (route `/challenge/submit`).
+The final solution sent for grading, one code per **Part**, together with the telemetry; accepted until 30 seconds after the deadline. A part left blank or equal to its starter code is unanswered: none of its hidden tests passes and no question is asked about it, and a submission with no part answered ends the assessment as not passed with no interview. Otherwise it opens the interview. Code: `submission`, `PartSubmission.answered` (route `/challenge/submit`).
 _Avoid_: delivery, answer (answers belong to the interview).
 
 **Telemetry**:
@@ -83,24 +83,44 @@ Signals recorded by the browser during the challenge: pastes and the pasted snip
 _Avoid_: anti-cheat, monitoring, proctoring (it steers questions, it does not punish).
 
 **Interview**:
-The sequence of Socratic questions about the decisions in the submitted code (BR-006). Code: `interview`.
+The sequence of Socratic questions about the decisions in the submitted code (BR-006). Code: `interview`, table `interview_turns`.
 _Avoid_: chat, oral exam, defense.
 
 **Question** / **Answer**:
 One turn of the interview: the AI asks, the candidate answers.
 _Avoid_: follow-up, message.
 
+**Citation**:
+The lines of the submitted code a question is about and a snippet that must sit on them, checked by the server before the question is shown (BR-006). Code: `CodeCitation`, checked by `check_question`.
+_Avoid_: reference, quote (a quote is evidence for a score or a feedback entry).
+
 **Hint**:
 Help the candidate asks for during the challenge; it counts toward the Independence Score (see D-05 in the PRD). Code: `hint`.
 _Avoid_: help, tip, clue.
 
 **Report**:
-The technical competence, reasoning and Independence Score of an assessment (BR-007). Code: `report`.
+The technical competence, reasoning and Independence Score of an assessment (BR-007). Code: `report`; its three scores are `ReportScores`.
 _Avoid_: result (a result belongs to an execution), scorecard.
 
 **Feedback**:
 What the candidate did well, what went wrong, what to improve and what to study next, shown to them when an assessment ends (BR-015). Never contains the expected solution or the hidden tests. Code: `feedback`.
 _Avoid_: correction, answer key, review (an answer key is exactly what it must not be).
+
+**Evidence**:
+What the server stored about an assessment and hands to the AI to question, grade and give feedback: the submitted code, the test counts, the telemetry and the interview turns. Every score and feedback entry quotes it, and a quote not found in the candidate's code or answers is refused (BR-007). Code: `EvaluationEvidence`.
+_Avoid_: context, input, transcript (the transcript is only the turns).
+
+**Answer key**:
+Each **Part**'s expected solution and hidden datasets (BR-002). Never sent to the AI for the interview or the feedback, never in a response; the server runs it beside the candidate's solution to decide the tests (BR-004) and checks that AI output does not reveal it (BR-015). Code: `AnswerKey`, `expected_solution`, `hidden_datasets`, stored in `assessments.challenge_parts`.
+_Avoid_: solution (alone), gabarito, expected output.
+
+**Hidden dataset**:
+Other rows for some of a **Part**'s tables, never shown to the candidate; the part's other tables keep their visible rows. Each hidden dataset is one hidden test, and so are the visible tables: a test passes when the candidate's query returns on that dataset what the expected solution returns (BR-004). Part of the **Answer key**. Code: `HiddenDataset`, `hidden_datasets`, `part_datasets`.
+_Avoid_: hidden case, test case (alone), fixture, edge case (that is what a hidden dataset covers, not what it is).
+
+**Step lease**:
+The hold one request takes on an assessment before it runs the solution or waits on the AI, so two concurrent requests never execute or grade twice; the other is refused with `step_running` and retries. It expires on its own after 90 seconds. Code: `step_lease`, `acquire_step`, `StepConflict.STEP_RUNNING`.
+_Avoid_: lock (it expires and is not exclusive for reads), mutex, claim.
 
 **Abandon**:
 The candidate ending an assessment in progress on their own; it counts as not passed (BR-014). Code: `abandon`, status `abandoned`.
@@ -145,6 +165,10 @@ _Avoid_: Next cache, CDN cache.
 **Circuit**:
 Per AI provider, open after repeated availability failures; while open the provider is skipped at once. After the cool-down, a background **Probe** makes a trial call and closes it on success (ADR 0001). Code: `CircuitStore`, `AiCircuitProbe`; Redis keys `ai_circuit_open`, `ai_circuit_cooldown`.
 _Avoid_: breaker (alone), health check, fuse.
+
+**AI operation**:
+Everything one AI answer costs, under one deadline and one cap on outbound requests: each request, retry and wait, the fallback to the other provider and each new request after invalid output (ADR 0001, BR-007). A call made inside an operation joins it and never resets its limits. When the block that started it ends, the operation is closed and refuses every request, even from a task that outlives the block; work that is not part of the answer, such as a background job, starts an independent operation of its own. Code: `ai_operation`, `independent_ai_operation`, `AiOperation` (`closed`).
+_Avoid_: AI call (one operation can make several), session, request budget (the cap is one of its two limits, and the per-minute provider budget is another limit, shared by all operations).
 
 ## Relationships
 

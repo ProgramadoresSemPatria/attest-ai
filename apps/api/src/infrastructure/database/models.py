@@ -8,9 +8,11 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     LargeBinary,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     Uuid,
     text,
@@ -42,6 +44,9 @@ class AccountRow(Base):
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     google_sub: Mapped[str | None] = mapped_column(String(255))
     github_id: Mapped[int | None] = mapped_column(BigInteger)
+    # The candidate's name as they gave it, copied into a certificate at issue (ADR 0004); NULL until given.
+    # PostgreSQL counts varchar length in characters: the 120 code points of ADR 0004.
+    name: Mapped[str | None] = mapped_column(String(120))
 
 
 # An unknown status counts as in progress, so it blocks a new start instead of allowing a second one.
@@ -67,6 +72,36 @@ class AssessmentRow(Base):
         ),
         Index("ix_assessments_account_id", "account_id"),
         CheckConstraint(f"({_IN_PROGRESS}) = (ended_at IS NULL)", name="ck_assessments_ended_at"),
+        # A pass exists only with its stored grade and a finished interview: what a certificate copies.
+        CheckConstraint(
+            "status <> 'passed' OR (technical_score IS NOT NULL AND reasoning_score IS NOT NULL"
+            " AND independence_score IS NOT NULL AND final_score IS NOT NULL AND graded_at IS NOT NULL"
+            " AND interview_ended_at IS NOT NULL)",
+            name="ck_assessments_passed_graded",
+        ),
+        # Pending waits for the grade (BR-018): never a score while it waits.
+        CheckConstraint(
+            "status <> 'pending' OR (graded_at IS NULL AND interview_ended_at IS NOT NULL)",
+            name="ck_assessments_pending_ungraded",
+        ),
+        CheckConstraint("(graded_at IS NULL) = (final_score IS NULL)", name="ck_assessments_grade_whole"),
+        CheckConstraint(
+            "(submitted_at IS NULL) = (submission IS NULL)", name="ck_assessments_submission_whole"
+        ),
+        CheckConstraint(
+            "interview_ended_at IS NULL OR submitted_at IS NOT NULL",
+            name="ck_assessments_interview_after_submit",
+        ),
+        CheckConstraint(
+            "feedback IS NULL OR graded_at IS NOT NULL", name="ck_assessments_feedback_after_grade"
+        ),
+        CheckConstraint("technical_score BETWEEN 0 AND 100", name="ck_assessments_technical_score"),
+        CheckConstraint("reasoning_score BETWEEN 0 AND 100", name="ck_assessments_reasoning_score"),
+        CheckConstraint("independence_score BETWEEN 0 AND 100", name="ck_assessments_independence_score"),
+        CheckConstraint("final_score BETWEEN 0 AND 100", name="ck_assessments_final_score"),
+        CheckConstraint(
+            "(step_lease IS NULL) = (step_lease_expires_at IS NULL)", name="ck_assessments_step_lease"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
@@ -82,6 +117,62 @@ class AssessmentRow(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The submission (BR-004): each part's code and the server's own test counts, as JSON this server wrote,
+    # and the telemetry the browser sent (BR-005). Written once, with the status, never replaced.
+    submission: Mapped[dict[str, object] | None] = mapped_column(JSON(none_as_null=True))
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    interview_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The BR-007 grade, rounded down as shown, stored once with the end of the assessment.
+    technical_score: Mapped[int | None] = mapped_column(SmallInteger)
+    reasoning_score: Mapped[int | None] = mapped_column(SmallInteger)
+    independence_score: Mapped[int | None] = mapped_column(SmallInteger)
+    final_score: Mapped[int | None] = mapped_column(SmallInteger)
+    graded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The private feedback (BR-015), as JSON this server wrote.
+    feedback: Mapped[dict[str, object] | None] = mapped_column(JSON(none_as_null=True))
+    feedback_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The step lease: one request at a time runs the tests or waits on the AI for this assessment, so two
+    # concurrent requests never run or grade twice. It expires on its own if its holder dies.
+    step_lease: Mapped[uuid.UUID | None] = mapped_column(Uuid)
+    step_lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class InterviewTurnRow(Base):
+    """One interview question about one answered part, and the candidate's answer (BR-006).
+
+    The key is the assessment and the position, so a question is stored at its position once, whoever asks
+    first; the CHECK caps the interview at 3 questions in the database too. An AI question cites lines of the
+    submitted code; a prepared one cites none, so the three citation columns are all set or all NULL.
+    """
+
+    __tablename__ = "interview_turns"
+    __table_args__ = (
+        CheckConstraint("position BETWEEN 1 AND 3", name="ck_interview_turns_position"),
+        CheckConstraint("part BETWEEN 1 AND 3", name="ck_interview_turns_part"),
+        CheckConstraint("source IN ('ai', 'prepared')", name="ck_interview_turns_source"),
+        CheckConstraint(
+            "(source = 'ai') = (line_start IS NOT NULL AND line_end IS NOT NULL AND snippet IS NOT NULL)",
+            name="ck_interview_turns_citation",
+        ),
+        CheckConstraint(
+            "line_start IS NULL OR (line_start >= 1 AND line_end >= line_start)",
+            name="ck_interview_turns_lines",
+        ),
+    )
+
+    assessment_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("assessments.id", name="fk_interview_turns_assessment_id"), primary_key=True
+    )
+    position: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    question: Mapped[str] = mapped_column(Text)
+    source: Mapped[str] = mapped_column(String(16))
+    part: Mapped[int] = mapped_column(SmallInteger)
+    line_start: Mapped[int | None] = mapped_column(Integer)
+    line_end: Mapped[int | None] = mapped_column(Integer)
+    snippet: Mapped[str | None] = mapped_column(Text)
+    answer: Mapped[str | None] = mapped_column(Text)
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CertificateRow(Base):

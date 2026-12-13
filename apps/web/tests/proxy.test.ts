@@ -43,9 +43,8 @@ describe("proxy matcher", () => {
     }
   });
 
-  it("still runs on / for page requests, and not on other routes", () => {
-    assert.equal(matches("/"), true);
-    for (const path of ["/login", "/signup", "/verifyEmail", "/api/trpc/x", "/_next/static/a.js", "/verifyx"]) {
+  it("does not run on / (public: the landing or the dashboard) nor on other routes", () => {
+    for (const path of ["/", "/login", "/signup", "/verifyEmail", "/api/trpc/x", "/_next/static/a.js", "/verifyx"]) {
       assert.equal(matches(path), false, path);
     }
   });
@@ -90,23 +89,12 @@ describe("proxy on /verify/<id>", () => {
       const response = proxy(request(`/verify/${ID}`, cookie));
       assert.equal(passesThrough(response), true);
       assert.equal(response.headers.get("location"), null);
+      assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
     }
   });
 
   it("never logs the id, valid or not", () => {
     for (const path of [`/verify/${ID}`, `/verify/${ID.toUpperCase()}`]) proxy(request(path));
     assert.deepEqual(logs, []);
-  });
-});
-
-describe("proxy on /", () => {
-  it("still redirects to /login without a session", () => {
-    const response = proxy(request("/"));
-    assert.equal(response.status, 307);
-    assert.equal(response.headers.get("location"), `${ORIGIN}/login`);
-  });
-
-  it("still lets a session through", () => {
-    assert.equal(passesThrough(proxy(request("/", SESSION))), true);
   });
 });

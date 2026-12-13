@@ -17,7 +17,9 @@ import pytest  # noqa: E402
 from fakeredis import FakeAsyncRedis, FakeServer  # noqa: E402
 from fastapi import FastAPI  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
-from sqlalchemy.ext.asyncio import create_async_engine  # noqa: E402
+from sqlalchemy import event  # noqa: E402
+from sqlalchemy.engine.interfaces import DBAPIConnection  # noqa: E402
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
 from src.application.use_cases.assessments import AssessmentUseCases  # noqa: E402
@@ -109,11 +111,27 @@ def outbox() -> Outbox:
 
 
 @pytest.fixture
-async def app(redis_server: FakeServer, outbox: Outbox) -> AsyncIterator[FastAPI]:
-    """The API on SQLite and fakeredis. A test may swap `app.state.challenge_generator` for a fake."""
+async def db_engine() -> AsyncIterator[AsyncEngine]:
+    """The app's SQLite database, tables created from the models, foreign keys enforced as PostgreSQL does."""
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def _foreign_keys(connection: DBAPIConnection, _: object) -> None:
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys = ON")
+        cursor.close()
+
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def app(db_engine: AsyncEngine, redis_server: FakeServer, outbox: Outbox) -> AsyncIterator[FastAPI]:
+    """The API on SQLite and fakeredis. A test may set `app.state.assessments`
+    (`tests.assessment_support.install_assessments`)."""
+    engine = db_engine
     redis = FakeAsyncRedis(server=redis_server, decode_responses=True)
     attempts = RedisAttemptCounter(redis)
     auth = make_auth(
@@ -127,7 +145,6 @@ async def app(redis_server: FakeServer, outbox: Outbox) -> AsyncIterator[FastAPI
     )
     yield create_app(make_settings(), auth=auth, attempts=attempts, assessments=assessments)
     await redis.aclose()
-    await engine.dispose()
 
 
 @pytest.fixture

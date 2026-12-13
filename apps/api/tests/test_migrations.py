@@ -20,10 +20,12 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from src.application.dto.assessment import PartSubmission, QuestionSource, StoredTurn, Submission
 from src.application.dto.challenge import GeneratedChallenge
 from src.application.ports.certificate_repository import CertificateStored
 from src.domain.entities.account import Account
 from src.domain.entities.certificate import StoredCertificate
+from src.domain.entities.report import Report
 from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.identity_provider import IdentityProvider
 from src.domain.value_objects.track import Track
@@ -42,8 +44,8 @@ from tests.test_challenge_generation import PART
 API_DIR = Path(__file__).resolve().parents[1]
 POSTGRES_URL = os.environ.get("ATTEST_TEST_POSTGRES_URL", "")
 REQUIRED = os.environ.get("ATTEST_TEST_MIGRATIONS_REQUIRED") == "1"
-HEAD = "0003"
-MIGRATED_TABLES = {"accounts", "assessments", "certificates"}
+HEAD = "0004"
+MIGRATED_TABLES = {"accounts", "assessments", "certificates", "interview_turns"}
 
 if REQUIRED and not POSTGRES_URL:
     raise RuntimeError("ATTEST_TEST_MIGRATIONS_REQUIRED=1 but ATTEST_TEST_POSTGRES_URL is not set")
@@ -89,6 +91,19 @@ async def public_tables(database_url: str) -> set[str]:
         async with engine.connect() as conn:
             rows = await conn.execute(text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'"))
             return {name for (name,) in rows}
+    finally:
+        await engine.dispose()
+
+
+async def columns(database_url: str, table: str) -> set[str]:
+    engine = create_engine(database_url)
+    try:
+        async with engine.connect() as conn:
+            rows = await conn.execute(
+                text("SELECT column_name FROM information_schema.columns WHERE table_name = :table"),
+                {"table": table},
+            )
+            return {row[0] for row in rows}
     finally:
         await engine.dispose()
 
@@ -344,15 +359,148 @@ async def test_br014_the_migrated_assessments_table_allows_one_in_progress_per_a
 
 @needs_postgres
 @pytest.mark.anyio
-async def test_downgrading_one_step_removes_only_the_assessments_table(tmp_path: Path) -> None:
+async def test_downgrading_step_by_step_removes_each_change(tmp_path: Path) -> None:
     async with disposable_database(POSTGRES_URL) as url:
         database_url = url.render_as_string(hide_password=False)
         ok(alembic(database_url, tmp_path, "upgrade", "head"))
+        ok(alembic(database_url, tmp_path, "downgrade", "0003"))
+        assert await public_tables(database_url) == {
+            "accounts",
+            "assessments",
+            "certificates",
+            "alembic_version",
+        }
+        assert "name" not in await columns(database_url, "accounts")
+        assert "graded_at" not in await columns(database_url, "assessments")
         ok(alembic(database_url, tmp_path, "downgrade", "0002"))
         assert await public_tables(database_url) == {"accounts", "certificates", "alembic_version"}
         assert await current_revision(database_url) == "0002"
         ok(alembic(database_url, tmp_path, "upgrade", "head"))
         assert await current_revision(database_url) == HEAD
+
+
+@needs_postgres
+@pytest.mark.anyio
+async def test_0004_keeps_existing_rows_and_its_checks_hold_the_step_order(tmp_path: Path) -> None:
+    async with disposable_database(POSTGRES_URL) as url:
+        database_url = url.render_as_string(hide_password=False)
+        ok(alembic(database_url, tmp_path, "upgrade", "0003"))
+        engine = create_engine(database_url)
+        try:
+            account = _account(password_hash="x")
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text(
+                        "INSERT INTO accounts (id, email, password_hash, email_verified_at, created_at)"
+                        " VALUES (:id, :email, 'x', now(), now())"
+                    ),
+                    {"id": account.id, "email": account.email},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO assessments (id, account_id, track, status, started_at)"
+                        " VALUES (:id, :account, 'data_engineer', 'generating', now())"
+                    ),
+                    {"id": uuid.uuid4(), "account": account.id},
+                )
+            ok(alembic(database_url, tmp_path, "upgrade", "head"))
+            async with engine.connect() as conn:
+                kept = (await conn.execute(text("SELECT count(*) FROM assessments"))).scalar_one()
+                name = (await conn.execute(text("SELECT name FROM accounts"))).scalar_one()
+            assert (kept, name) == (1, None)
+
+            for broken, constraint in (
+                (
+                    "UPDATE assessments SET status = 'passed', ended_at = now()",
+                    "ck_assessments_passed_graded",
+                ),
+                (
+                    (
+                        "UPDATE assessments SET status = 'pending', interview_ended_at = now(),"
+                        " submitted_at = now(), submission = '{}', graded_at = now(), final_score = 1"
+                    ),
+                    "ck_assessments_pending_ungraded",
+                ),
+                ("UPDATE assessments SET final_score = 101, graded_at = now()", "ck_assessments_final_score"),
+                ("UPDATE assessments SET step_lease = gen_random_uuid()", "ck_assessments_step_lease"),
+            ):
+                with pytest.raises(IntegrityError, match=constraint):
+                    async with engine.begin() as conn:
+                        await conn.execute(text(broken))
+        finally:
+            await engine.dispose()
+
+
+@needs_postgres
+@pytest.mark.anyio
+async def test_concurrent_steps_take_the_lease_once_and_grade_once(tmp_path: Path) -> None:
+    async with disposable_database(POSTGRES_URL) as url:
+        database_url = url.render_as_string(hide_password=False)
+        ok(alembic(database_url, tmp_path, "upgrade", "head"))
+        engine = create_engine(database_url)
+        try:
+            sessions = create_session_factory(engine)
+            repository = SqlAssessmentRepository(sessions)
+            account = _account(password_hash="x")
+            assert await SqlAccountRepository(sessions).add(account)
+            now = datetime.now(UTC)
+            assessment = uuid.uuid4()
+            assert await repository.reserve(assessment, account.id, Track.DATA_ENGINEER, now)
+            challenge = GeneratedChallenge(Track.DATA_ENGINEER, 1, "Orders", (PART, PART))
+            assert await repository.show_challenge(assessment, challenge, now + timedelta(hours=1))
+
+            # Five requests at once, each on its own connection: one takes the lease.
+            leases = [uuid.uuid4() for _ in range(5)]
+            taken = await asyncio.gather(
+                *(
+                    repository.acquire_step(assessment, lease, now, now + timedelta(seconds=90))
+                    for lease in leases
+                )
+            )
+            assert sorted(taken) == [False, False, False, False, True]
+            await repository.release_step(assessment, leases[taken.index(True)])
+
+            submission = Submission(
+                parts=tuple(
+                    PartSubmission(
+                        code="SELECT 1",
+                        answered=True,
+                        visible_pass=True,
+                        visible_error=None,
+                        hidden_passed=1,
+                        hidden_total=1,
+                    )
+                    for _ in range(2)
+                ),
+                telemetry=None,
+                executions=0,
+                submitted_at=now,
+            )
+            assert await repository.record_submission(assessment, submission, ended_at=None)
+            turn = StoredTurn(
+                position=1,
+                question="Why?",
+                source=QuestionSource.PREPARED,
+                part=1,
+                citation=None,
+                answer=None,
+            )
+            assert await repository.add_turn(assessment, turn, now)
+            assert not await repository.add_turn(assessment, turn, now)  # one question per position
+            assert await repository.record_answer(assessment, 1, "Because.", now)
+            assert await repository.end_interview(assessment, now)
+
+            report = Report(technical=100, reasoning=80, independence=80, final=86, passed=True)
+            graded = await asyncio.gather(
+                *(repository.record_grade(assessment, report, now) for _ in range(5))
+            )
+            assert sorted(graded) == [False, False, False, False, True]
+            stored = await repository.get_owned(assessment, account.id)
+            assert stored is not None
+            assert (stored.status, stored.report, stored.ended_at) == (AssessmentStatus.PASSED, report, now)
+            assert stored.turns[0].citation is None
+        finally:
+            await engine.dispose()
 
 
 @needs_postgres

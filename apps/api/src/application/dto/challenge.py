@@ -108,10 +108,3 @@ class GeneratedChallenge:
     scenario: str
     parts: tuple[ChallengePart, ...]
     blueprint_ids: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True, slots=True)
-class SubmissionEvaluation:
-    technical_score: float
-    reasoning_score: float
-    initial_question: str

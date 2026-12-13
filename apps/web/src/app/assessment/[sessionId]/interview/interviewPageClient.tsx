@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
 import { TRACK_LABELS } from "@/constants/tracks";
 import { useAnswerQuestion } from "@/hooks/useAnswerQuestion";
+import { useAskQuestion } from "@/hooks/useAskQuestion";
 import { useInterview } from "@/hooks/useInterview";
 
 const UNAVAILABLE =
@@ -32,6 +33,7 @@ export function InterviewPageClient({ sessionId }: InterviewPageClientProps) {
   const [answer, setAnswer] = useState("");
   const router = useRouter();
   const answering = useAnswerQuestion();
+  const asking = useAskQuestion();
   const resultsUrl = `${ROUTES.RESULTS}/${sessionId}`;
 
   // No session: same as the other pages.
@@ -80,6 +82,30 @@ export function InterviewPageClient({ sessionId }: InterviewPageClientProps) {
         <main role="status" className="flex flex-1 items-center justify-center gap-2 px-4 py-16 text-sm">
           <Loader2 className="size-4 animate-spin" aria-hidden />
           Entrevista concluída. Gerando seu relatório...
+        </main>
+      </>
+    );
+  }
+
+  // No solution yet: the challenge comes first.
+  if (interview.data.status === "not_submitted") redirect(`${ROUTES.ASSESSMENT}/${sessionId}`);
+
+  // The solution or the last answer is stored, but the AI failed to write the next question: ask again.
+  if (interview.data.status === "waiting") {
+    return (
+      <>
+        {header}
+        <main className="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-16 text-center">
+          <p className="max-w-md text-sm">{UNAVAILABLE}</p>
+          <Button
+            variant="outline"
+            disabled={asking.isPending}
+            aria-busy={asking.isPending}
+            onClick={() => asking.mutate({ sessionId })}
+            className="h-11 sm:h-9"
+          >
+            Tentar de novo
+          </Button>
         </main>
       </>
     );

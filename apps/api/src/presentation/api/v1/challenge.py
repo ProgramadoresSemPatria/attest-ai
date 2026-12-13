@@ -2,9 +2,11 @@ from functools import partial
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue, ValidationError
 
+from src.application.dto.evaluation import TelemetryEvidence
 from src.domain.value_objects.track import Track
+from src.presentation.api.ai_deadline import route_ai_operation
 from src.presentation.dependencies.assessment import AssessmentsDep, private_no_store
 from src.presentation.dependencies.auth import CurrentAccountDep
 from src.presentation.dependencies.challenge import (
@@ -13,8 +15,16 @@ from src.presentation.dependencies.challenge import (
     SqlExecutorDep,
     admit_new_assessment,
     admit_part_execution,
+    count_part_executions,
 )
-from src.presentation.schemas.assessment import AssessmentResponse, assessment_response
+from src.presentation.schemas.assessment import (
+    AssessmentResponse,
+    InterviewStepResponse,
+    SubmitRequest,
+    TelemetryIn,
+    assessment_response,
+    step_response,
+)
 from src.presentation.schemas.challenge import ChallengeExecuteResponse, challenge_execute_response
 
 router = APIRouter(prefix="/challenge", tags=["Challenge"], dependencies=[Depends(private_no_store)])
@@ -71,3 +81,49 @@ async def execute_challenge_part(
         admit=partial(admit_part_execution, request, payload.assessment_id),
     )
     return challenge_execute_response(run)
+
+
+@router.post("/submit")
+async def submit_challenge(
+    payload: SubmitRequest,
+    request: Request,
+    account: CurrentAccountDep,
+    assessments: AssessmentsDep,
+    sql_executor: SqlExecutorDep,
+    code_executor: CodeExecutorDep,
+) -> InterviewStepResponse:
+    """Submit every part's code (blank for an unanswered part) until 30 s after the deadline (BR-017).
+
+    The tests run on the server, every answered part at once, outside the AI deadline (BR-004); then the first
+    question, within it (BR-006). Only the code and the telemetry are read. A test that could not be decided
+    answers 503 and stores nothing. With no part answered the assessment ends as not passed, with no
+    question. The same codes sent again answer what is stored.
+    """
+    assessment = await assessments.submit(
+        account.id,
+        payload.assessment_id,
+        tuple(payload.parts),
+        _telemetry(payload.telemetry),
+        sql=sql_executor,
+        sandbox=code_executor,
+        executions=partial(count_part_executions, request, payload.assessment_id),
+    )
+    with route_ai_operation():
+        assessment, question = await assessments.advance(account.id, assessment.id)
+    return step_response(assessment, question)
+
+
+def _telemetry(raw: JsonValue) -> TelemetryEvidence | None:
+    """BR-005: malformed telemetry is discarded and the assessment continues without it."""
+    if raw is None:
+        return None
+    try:
+        parsed = TelemetryIn.model_validate(raw)
+    except ValidationError:
+        return None
+    return TelemetryEvidence(
+        paste_count=parsed.paste_count,
+        pasted_snippets=parsed.pasted_snippets,
+        tab_switches=parsed.tab_switches,
+        time_spent_seconds=parsed.time_spent_seconds,
+    )

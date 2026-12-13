@@ -1,7 +1,27 @@
 import "server-only";
 
 export const API_PREFIX = "/api/v1";
+// How long the web waits for FastAPI. Mirrored in the API (`presentation/api/ai_deadline.py`): an interview
+// step fits in 8 s of the default 10 s. Four routes do more and get longer waits: generation (one AI call of up
+// to about 100 s, then the answer key checked in the sandbox), submission (every answered part's tests, then the
+// first question), and the grade and the feedback (60 s of AI: a stalled provider, then the other one).
+// `{id}` stands for the assessment's id.
 export const REQUEST_TIMEOUT_MS = 10_000;
+export const LONG_REQUEST_TIMEOUTS_MS: Readonly<Record<string, number>> = {
+  "POST /challenge/generate": 150_000,
+  "POST /challenge/submit": 60_000,
+  "POST /assessment/{id}/report": 70_000,
+  "POST /assessment/{id}/feedback": 70_000,
+};
+
+/** The wait for one call; `path` with or without the `/api/v1` prefix, without a query string. */
+export function requestTimeoutMs(method: string, path: string): number {
+  const route = (path.startsWith(API_PREFIX) ? path.slice(API_PREFIX.length) : path).replace(
+    /^\/assessment\/[^/]+\//,
+    "/assessment/{id}/",
+  );
+  return LONG_REQUEST_TIMEOUTS_MS[`${method.toUpperCase()} ${route}`] ?? REQUEST_TIMEOUT_MS;
+}
 
 export function apiBaseUrl(): string | null {
   const url = process.env.API_URL;

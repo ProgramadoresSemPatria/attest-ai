@@ -19,7 +19,7 @@ import { useSession } from "@/hooks/useSession";
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/utils/errorMessage";
 
-/** The account e-mail and "Sair". Logging out clears the session, so the page sends the person to login. */
+/** The account e-mail and "Sair". Logging out clears the session, and each page decides what to show then. */
 export function AccountMenu() {
   const session = useSession();
   const logout = useLogout();

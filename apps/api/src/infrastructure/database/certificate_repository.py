@@ -19,11 +19,16 @@ from datetime import datetime
 from typing import Final
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Insert, select
+from sqlalchemy import ColumnElement, Insert, and_, or_, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from src.application.ports.account_certificates import (
+    OwnedCertificate,
+    OwnedCertificatePage,
+    UnknownCursor,
+)
 from src.application.ports.certificate import CertificateHasher
 from src.application.ports.certificate_repository import (
     AddResult,
@@ -47,7 +52,7 @@ from src.domain.policies.certificate_record import (
     is_well_formed_certificate_hash,
 )
 from src.domain.value_objects.track import Track
-from src.infrastructure.database.models import CertificateRow
+from src.infrastructure.database.models import AssessmentRow, CertificateRow
 from src.utils.time import as_utc
 
 # What a driver or SQLAlchemy result processor raises for a stored value it cannot turn into the column's
@@ -92,6 +97,66 @@ class SqlCertificateRepository:
         if not isinstance(assessment_id, UUID):
             raise TypeError("assessment_id must be a UUID")
         return await self._lookup(CertificateRow.assessment_id == assessment_id)
+
+    async def owned_page(
+        self, account_id: UUID, after: str | None, limit: int
+    ) -> OwnedCertificatePage | UnknownCursor:
+        """`AccountCertificates`: the account's certificates through their assessments, newest first.
+
+        The ownership query fetches only the hash and the assessment id, ordering and the cursor's position
+        compared in SQL, so one undecodable row neither hides nor breaks the others: each row is then read and
+        checked as `get_by_hash` does, and one that fails is answered `StoredCertificateInvalid`.
+        """
+        if not isinstance(account_id, UUID):
+            raise TypeError("account_id must be a UUID")
+        if limit < 1:
+            raise ValueError("limit must be positive")
+        owned = (
+            select(CertificateRow.certificate_hash, AssessmentRow.id)
+            .join(AssessmentRow, AssessmentRow.id == CertificateRow.assessment_id)
+            .where(AssessmentRow.account_id == account_id)
+        )
+        async with self._sessions() as session:
+            if after is not None:
+                cursor = await session.scalar(
+                    select(CertificateRow.certificate_hash)
+                    .join(AssessmentRow, AssessmentRow.id == CertificateRow.assessment_id)
+                    .where(AssessmentRow.account_id == account_id, CertificateRow.certificate_hash == after)
+                )
+                if cursor is None:
+                    return UnknownCursor()
+                cursor_issued_at = (
+                    select(CertificateRow.issued_at)
+                    .where(CertificateRow.certificate_hash == after)
+                    .scalar_subquery()
+                )
+                owned = owned.where(
+                    or_(
+                        CertificateRow.issued_at < cursor_issued_at,
+                        and_(
+                            CertificateRow.issued_at == cursor_issued_at,
+                            CertificateRow.certificate_hash < after,
+                        ),
+                    )
+                )
+            statement = owned.order_by(
+                CertificateRow.issued_at.desc(), CertificateRow.certificate_hash.desc()
+            ).limit(limit + 1)
+            keys = [(row[0], row[1]) for row in (await session.execute(statement)).all()]
+        has_more = len(keys) > limit
+        certificates: list[OwnedCertificate] = []
+        for certificate_hash, assessment_id in keys[:limit]:
+            if not is_well_formed_certificate_hash(certificate_hash):
+                # The column's CHECK keeps 64 characters, not the alphabet. A key that cannot be a
+                # verification link is a storage fault: an error, never a listed certificate.
+                raise CertificateStorageError("malformed_listed_hash")
+            owning_assessment = _exact_uuid(assessment_id)
+            if owning_assessment is None:
+                raise CertificateStorageError("undecodable_assessment_id")
+            # One read per listed row (at most `limit`), through the same decoding and checks as a lookup.
+            lookup = await self._lookup(CertificateRow.certificate_hash == certificate_hash)
+            certificates.append(OwnedCertificate(certificate_hash, owning_assessment, lookup))
+        return OwnedCertificatePage(tuple(certificates), has_more)
 
     def _check_before_write(self, certificate: StoredCertificate) -> None:
         """Refuse, before any query, what could not be read back as a valid, consistent certificate.

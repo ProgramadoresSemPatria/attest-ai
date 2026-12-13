@@ -50,7 +50,7 @@ def _scenario(rng: Random) -> str:
 
 CATALOG = BlueprintCatalog(
     blueprints=tuple(
-        Blueprint(blueprint_id=f"de-{part}", track=Track.DATA_ENGINEER, part=part, fill=orders_fill)
+        Blueprint(blueprint_id=f"orders-{part}", track=Track.DATA_ENGINEER, part=part, fill=orders_fill)
         for part in (1, 2)
     ),
     scenarios={Track.DATA_ENGINEER: _scenario},
@@ -113,7 +113,7 @@ async def test_br002_without_an_ai_challenge_that_holds_blueprints_fill_it(
     ai: ChallengeGenerator | None, check: Check
 ) -> None:
     challenge = await fallback(ai, check, ai_seconds=0.05).generate_challenge(Track.DATA_ENGINEER)
-    assert challenge.blueprint_ids == ("de-1", "de-2")
+    assert challenge.blueprint_ids == ("orders-1", "orders-2")
     assert challenge == fill_challenge(CATALOG, Track.DATA_ENGINEER, challenge.seed)
     assert check.seen[-1] == challenge  # a filled challenge is checked too
 
@@ -232,7 +232,7 @@ async def test_br002_a_start_with_the_ai_down_gives_a_filled_challenge_without_i
     assert stored is not None
     assert stored.challenge is not None
     # Kept on the server for audit (BR-002) and for grading (BR-018)...
-    assert stored.challenge.blueprint_ids == ("de-1", "de-2")
+    assert stored.challenge.blueprint_ids == ("orders-1", "orders-2")
     for part in stored.challenge.parts:
         assert len(part.answer_points) == 2
         # ...and never in the answer.
@@ -240,7 +240,7 @@ async def test_br002_a_start_with_the_ai_down_gives_a_filled_challenge_without_i
         for secret in (part.expected_solution, *part.prepared_questions, *points):
             assert secret not in response.text
     assert "blueprint" not in response.text
-    assert "de-1" not in response.text
+    assert "orders-1" not in response.text
 
 
 async def test_br002_a_refused_start_leaves_no_assessment_and_does_not_lock_the_account(

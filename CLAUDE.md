@@ -15,7 +15,7 @@ API, from `apps/api` with the virtualenv active:
 - Types (mypy strict) → `mypy src`
 - Layers (ADR 0003) → `lint-imports`
 - Tests → `pytest -q`
-- Migrations, after a model or migration changes → `alembic check` and `ATTEST_TEST_POSTGRES_URL=... pytest -q tests/test_migrations.py` ("Migrations" in AGENTS.md)
+- Migrations, after a model or migration changes → `alembic check` and `ATTEST_TEST_POSTGRES_URL=... pytest -q tests/test_migrations.py tests/test_certificate_issue_migrated.py` ("Migrations" in AGENTS.md)
 - Known vulnerabilities → `pip-audit -r requirements.txt --require-hashes --disable-pip`
 - After editing dependencies in `pyproject.toml` → regenerate both `requirements*.txt` with the `uv pip compile`
   lines in AGENTS.md, then reinstall and rerun the gate.
@@ -35,8 +35,8 @@ Docs, from the repo root:
 
 - After any change to a `.md`, a BR, D-NN or ADR id, or a file path a doc cites → `node scripts/verify-docs.ts`.
 
-A green gate does not cover: the assessment BRs (only BR-003, BR-011 to BR-014, BR-016 and BR-017 have tests, BR-002 only for the answer key and the Blueprint drawing and fallback, BR-004 only its comparison and BR-007 only its score formula; the ADR 0004 certificate hash core, its storage and its verification use case are tested on their own, but BR-006, BR-008 and BR-009 are not covered), PostgreSQL and real Redis (tests use SQLite and fakeredis; only the migration tests and the certificate repository, verification and verification route tests can also run on PostgreSQL, with `ATTEST_TEST_POSTGRES_URL`, each in a database of its own), the e-mail provider (Resend, D-07, never called for real), Google and GitHub login (BR-016: faked in tests, never called for real), the real Gemini and Groq models, the memory and CPU
-limits of the SQL child process (Linux only, and no test goes past them), the Dockerfiles (never built) and the deploy. Say which of these your change
+A green gate does not cover: the assessment BRs beyond their tests (BR-002 to BR-007, BR-010, BR-014, BR-015, BR-017 and BR-018 are tested through the API on SQLite: a blank or starter-code part, no part answered, a late submission, both AIs down with prepared questions and a pending grade retried, passed and not passed; BR-008 through issue from a passed assessment; BR-009 through the verification route and page), PostgreSQL and real Redis (tests use SQLite and fakeredis; only the migration, certificate repository, verification, verification route, issue and candidate name tests can also run on PostgreSQL, with `ATTEST_TEST_POSTGRES_URL`, each in a database of its own; the web's verification service and results procedures run against the real API only with `ATTEST_TEST_BFF=1` (the results ones with scripted AI and `ATTEST_TEST_REDIS_URL`), and the verification page from Chrome to PostgreSQL only with `ATTEST_TEST_E2E=1`, and the candidate name form from Chrome to PostgreSQL and Redis only with `ATTEST_TEST_E2E=1` and `ATTEST_TEST_REDIS_URL`), the e-mail provider (Resend, D-07, never called for real), Google and GitHub login (BR-016: faked in tests, never called for real), the real Gemini and Groq models, the Railway sandbox for code parts (faked in tests; the AI Engineer Blueprints ran only in the test process),
+the memory and CPU limits of DuckDB execution (no test goes past them), the Dockerfiles (built and run locally once, not in CI) and the deploy. Say which of these your change
 touches instead of reporting it as verified.
 
 ## Commands you will use
