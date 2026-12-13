@@ -1,0 +1,32 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { LandingPage } from "@/components/landing/landingPage";
+
+// Rendered with no tRPC or query provider: the landing must not depend on the session or on the API.
+const markup = renderToStaticMarkup(<LandingPage />);
+
+describe("LandingPage", () => {
+  it("links only to pages that exist: home, login and sign-up", () => {
+    const hrefs = new Set([...markup.matchAll(/href="([^"]+)"/g)].map(([, href]) => href));
+    assert.deepEqual([...hrefs].sort(), ["/", "/login", "/signup"]);
+  });
+
+  it("states the BR-005 rule: no AI assistants, documentation and web search allowed", () => {
+    assert.match(markup, /Documentação e busca na web são permitidas; assistentes de IA, não/);
+  });
+
+  it("marks AI Engineer and Full Stack Engineer as not open yet (BR-001)", () => {
+    for (const track of ["AI Engineer", "Full Stack Engineer"]) {
+      assert.match(markup, new RegExp(`${track}</span><span[^>]*>Em breve`), track);
+    }
+    assert.equal(markup.match(/Em breve/g)?.length, 2);
+  });
+
+  it("has one h1 and says the code and its question are an example", () => {
+    assert.equal(markup.match(/<h1/g)?.length, 1);
+    assert.match(markup, /<figcaption[^>]*>Exemplo/);
+  });
+});

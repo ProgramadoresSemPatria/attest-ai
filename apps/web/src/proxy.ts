@@ -1,7 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 
 import { ROUTES } from "@/constants/routes";
-import { hasSessionCookie } from "@/server/utils/fastapi/config";
 import { isCertificateId } from "@/utils/certificateVerification";
 
 const VERIFY_PREFIX = `${ROUTES.VERIFY_CERTIFICATE}/`;
@@ -21,12 +20,11 @@ const NOT_FOUND_HEADERS = {
 };
 
 /**
- * - `/verify/<id>` is public: no session is needed or checked. An id that is not exactly 64 lowercase hex
- *   characters, as sent (still percent-encoded, never normalized), gets a real 404 here, before any
- *   rendering: with `cacheComponents`, `notFound()` inside the page would answer 200 with `noindex` once
- *   streaming started (BR-009). A well-formed id goes on to the page, which alone knows whether the
- *   certificate exists. The id is never logged.
- * - `/` without a session cookie redirects to `/login` (optimistic: FastAPI still decides on each call).
+ * `/verify/<id>` is public: no session is needed or checked. An id that is not exactly 64 lowercase hex
+ * characters, as sent (still percent-encoded, never normalized), gets a real 404 here, before any
+ * rendering: with `cacheComponents`, `notFound()` inside the page would answer 200 with `noindex` once
+ * streaming started (BR-009). A well-formed id goes on to the page, which alone knows whether the
+ * certificate exists. The id is never logged.
  */
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -36,14 +34,11 @@ export function proxy(request: NextRequest) {
     }
     return NextResponse.next();
   }
-  if (!hasSessionCookie(request.headers.get("cookie") ?? "")) {
-    return NextResponse.redirect(new URL(ROUTES.LOGIN, request.url));
-  }
   return NextResponse.next();
 }
 
 export const config = {
   // Literal values: Next reads the matcher statically at build time. `/verify/:path+` has no `missing`
   // condition, so client navigations (RSC requests) to a malformed id get the same 404.
-  matcher: [{ source: "/", missing: [{ type: "header", key: "rsc" }] }, "/verify/:path+"],
+  matcher: ["/verify/:path+"],
 };
