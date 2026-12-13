@@ -1,8 +1,6 @@
 # Product
 
-<!-- impeccable:product-schema 1 -->
-
-Design-facing product record for Impeccable. Requirements, limits and decisions live in `docs/PRD.md` (BR-NNN, D-NN) and the vocabulary in `CONTEXT.md`; when this file and the PRD disagree, the PRD wins and this file is fixed.
+Design-facing product record. Requirements, limits and decisions live in `docs/PRD.md` (BR-NNN, D-NN) and the vocabulary in `CONTEXT.md`; when this file and the PRD disagree, the PRD wins and this file is fixed.
 
 ## Platform
 

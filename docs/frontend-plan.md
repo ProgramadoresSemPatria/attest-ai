@@ -1,6 +1,6 @@
 # Front-end plan: pages, states, visual direction and copy
 
-Status: proposal, 2026-12-08; revised 2026-12-09 (dark theme, review adjustments). Every page in the page map is built (status 2026-12-13); where a page was settled differently, the PRD wins. The clickable mockup of every page and state is [mockups/index.html](mockups/index.html), opened in a browser. Requirements live in [PRD.md](PRD.md) (BR-NNN, D-NN) and the vocabulary in [CONTEXT.md](../CONTEXT.md); when this file disagrees with the PRD, the PRD wins and this file is fixed. Design context for the impeccable skill is in [PRODUCT.md](../PRODUCT.md).
+Status: proposal, 2026-12-08; revised 2026-12-09 (dark theme, review adjustments). Every page in the page map is built (status 2026-12-13); where a page was settled differently, the PRD wins. The clickable mockup of every page and state is [mockups/index.html](mockups/index.html), opened in a browser. Requirements live in [PRD.md](PRD.md) (BR-NNN, D-NN) and the vocabulary in [CONTEXT.md](../CONTEXT.md); when this file disagrees with the PRD, the PRD wins and this file is fixed. Design context is in [PRODUCT.md](../PRODUCT.md).
 
 This file is self-contained on purpose: a person or an AI tool can read only this file and produce mockups or layout suggestions. The last section has a ready prompt for that.
 
