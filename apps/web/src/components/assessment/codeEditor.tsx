@@ -4,6 +4,7 @@ import type { OnMount } from "@monaco-editor/react";
 import dynamic from "next/dynamic";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import type { SourceFile } from "@/schemas/assessment";
 
 // Monaco is heavy and only works in the browser: load it on its own, after the page, never on the server.
 const Editor = dynamic(() => import("@monaco-editor/react"), {
@@ -22,8 +23,15 @@ type MonacoApi = {
       theme: { base: "vs-dark"; inherit: boolean; rules: []; colors: Record<string, string> },
     ) => void;
     remeasureFonts: () => void;
+    getModel: (uri: MonacoUri) => object | null;
+    createModel: (value: string, language: string, uri: MonacoUri) => object;
   };
+  Uri: { parse: (value: string) => MonacoUri };
 };
+type MonacoUri = { readonly path: string };
+
+/** The file the candidate writes in a TypeScript part: the read-only files and the visible tests import it. */
+const TYPESCRIPT_SOLUTION = "solution.ts";
 
 // The page's own colours (globals.css), so the editor reads as part of the page and not a box inside it.
 function defineTheme(monaco: MonacoApi) {
@@ -38,6 +46,18 @@ function defineTheme(monaco: MonacoApi) {
       "editorLineNumber.activeForeground": "#9aa3b2",
     },
   });
+}
+
+/**
+ * A TypeScript part's read-only files as files of their own beside the candidate's, one folder per part (two
+ * parts may each have a `contract.ts`), so `import ... from "./contract"` resolves instead of being marked as
+ * an error, and the editor completes the contract's types. Only for Monaco: the server runs the code.
+ */
+function addPartFiles(monaco: MonacoApi, folder: string, files: SourceFile[]) {
+  for (const file of files) {
+    const uri = monaco.Uri.parse(`file:///${folder}/${file.path}`);
+    if (!monaco.editor.getModel(uri)) monaco.editor.createModel(file.content, "typescript", uri);
+  }
 }
 
 // Monaco measures the font once, when it starts: switch to Plex Mono, then measure again once it has loaded.
@@ -64,18 +84,35 @@ type CodeEditorProps = {
   readOnly?: boolean;
   /** What a screen reader announces, when the page has more than one editor. */
   ariaLabel?: string;
+  /**
+   * A TypeScript part's read-only files, and a folder name unique to the part: its imports resolve against
+   * them. Other languages ignore it.
+   */
+  workspace?: { folder: string; files: SourceFile[] };
 };
 
 /** The candidate's code for one part. Monaco loads in the browser; until then its space is held by a skeleton. */
-export function CodeEditor({ language, value, onChange, readOnly = false, ariaLabel = "Editor de código" }: CodeEditorProps) {
+export function CodeEditor({
+  language,
+  value,
+  onChange,
+  readOnly = false,
+  ariaLabel = "Editor de código",
+  workspace,
+}: CodeEditorProps) {
+  const files = language === "typescript" ? workspace : undefined;
   return (
     <Editor
       height="100%"
       language={LANGUAGES[language].id}
+      path={files ? `file:///${files.folder}/${TYPESCRIPT_SOLUTION}` : undefined}
       theme={THEME}
       value={value}
       onChange={(next) => onChange(next ?? "")}
-      beforeMount={defineTheme}
+      beforeMount={(monaco: MonacoApi) => {
+        defineTheme(monaco);
+        if (files) addPartFiles(monaco, files.folder, files.files);
+      }}
       onMount={applyMonoFont}
       loading={<Skeleton className="size-full rounded-none" />}
       options={{
