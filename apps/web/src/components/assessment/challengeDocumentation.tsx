@@ -40,6 +40,8 @@ export function ChallengeDocumentation({ track, className }: ChallengeDocumentat
         // react-doctor-disable-next-line react-doctor/iframe-missing-sandbox
         sandbox="allow-scripts allow-same-origin allow-forms"
         referrerPolicy="no-referrer"
+        // Focus moving into this frame is not leaving the assessment (useExamIntegrity, BR-021).
+        data-documentation-frame="true"
         className="min-h-0 w-full flex-1 bg-white"
       />
     </section>

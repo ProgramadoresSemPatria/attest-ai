@@ -382,9 +382,6 @@ async def test_route_issues_then_returns_the_same_certificate(issue_app: IssueAp
         "candidateName",
         "track",
         "issuedAt",
-        "technicalScore",
-        "reasoningScore",
-        "independenceScore",
     }
     assert body["certificate"]["candidateName"] == NAME
     assert body["certificate"]["issuedAt"] == "2026-12-12T14:03:07Z"
@@ -472,3 +469,15 @@ async def test_route_answers_503_without_an_assessment_store(client: AsyncClient
     assert response.status_code == 503
     assert error_code(response) == "SERVICE_UNAVAILABLE"
     assert response.headers["cache-control"] == "no-store"
+
+
+async def test_issue_response_omits_scores_br_009(issue_app: IssueApp, outbox: Outbox) -> None:
+    """BR-009: POST /certificate/generate returns the same scoreless summary as public verification."""
+    owner = await issue_app.login(outbox, "ana@example.com")
+    assessment_id = await _owned_assessment(issue_app, owner)
+    response = await issue_app.client.post(GENERATE, json={"assessmentId": str(assessment_id)})
+    assert response.status_code == 201
+    body = response.json()
+    assert set(body["certificate"]) == {"candidateName", "track", "issuedAt"}
+    for forbidden in ("technicalScore", "reasoningScore", "independenceScore", "finalScore"):
+        assert forbidden not in response.text

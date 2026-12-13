@@ -89,3 +89,22 @@ The amendment above left the canonical record to be fixed before the first certi
 - The account needs a name before the first certificate is issued, entered under the name rules above.
 - Changing v1 after the first certificate means a v2 format; before it, a change updates the reference vector in the same change.
 - Look-alike letters from other scripts, and invisible marks after a base character, are not refused; the name is self-declared.
+
+## Amendment (2026-12-13: scores stay in canonical record v1, omitted from public and issue responses)
+
+Product owner decision on 2026-12-13 (BR-009): assessment scores are private to the logged-in candidate on their results page and are never exposed on the public verification page or in certificate API responses.
+
+- **Canonical record v1 and storage do not change.** `technical_score`, `reasoning_score` and `independence_score` remain in `CertificateRecord`, in the `certificates` table and in the SHA-256 hash computation. Every existing certificate hash and reference vector stays valid, and no database migration is required.
+- **Server-enforced public summary.** `GET /api/v1/certificate/{certificate_hash}` and `POST /api/v1/certificate/generate` return only `candidateName`, `track` and `issuedAt` in `CertificateSummaryResponse` (three fields instead of six). Hiding scores only in the browser is rejected.
+- **Verification still checks tampered scores.** Because the three scores remain part of the canonical bytes hashed with the salt, altering any stored score column still causes digest verification to fail and answer `invalid` with no data.
+
+### Rejected in this amendment
+
+- **Dropping scores from canonical record v1 or migrating the table.** Would break every existing certificate hash, require a v2 format and a migration, and lose integrity detection over stored scores.
+- **Hiding scores only in the web UI.** Any caller querying `GET /api/v1/certificate/{hash}` directly would still receive the candidate's scores, violating BR-009.
+
+### Consequences of the amendment
+
+- The recruiter sees the certificate model (valid status, candidate name, track, issue date, identifier and QR Code) without scores.
+- The candidate sees their three scores and final score only when logged in on their results page.
+- Zero migrations and zero invalidation of issued certificates.

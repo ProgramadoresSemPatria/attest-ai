@@ -18,14 +18,12 @@ import { certificateVerificationUrl } from "@/utils/certificateVerification";
 import { at } from "./support/at";
 
 const ID = "0123456789abcdef".repeat(4);
+const ORIGIN = "https://attest.example";
 
 const SUMMARY: CertificateSummary = {
   candidateName: "Ana Souza",
   track: "data_engineer",
   issuedAt: "2026-12-08T14:03:07Z",
-  technicalScore: 88,
-  reasoningScore: 80,
-  independenceScore: 76,
 };
 
 // Values that must never reach the page, whatever the BFF or the API sends next to the summary.
@@ -37,10 +35,15 @@ const PRIVATE = {
   hiddenTests: "SENTINEL-HIDDEN-TESTS",
   providerResponse: "SENTINEL-PROVIDER-gemini",
   formatVersion: "SENTINEL-FORMAT-v1",
+  technicalScore: 88,
+  reasoningScore: 80,
+  independenceScore: 76,
 };
 
 function view(result: VerificationResult, retryHref?: string): string {
-  return renderToStaticMarkup(<CertificateVerificationView result={result} retryHref={retryHref} />);
+  return renderToStaticMarkup(
+    <CertificateVerificationView result={result} certificateId={ID} origin={ORIGIN} retryHref={retryHref} />,
+  );
 }
 
 /** A `verify` that breaks the BFF's contract, as a wrong or future `verify` could: the page must not trust it. */
@@ -49,7 +52,7 @@ function offContract(answer: unknown): VerifyCertificate {
 }
 
 async function page(certificateId: string, verify: VerifyCertificate): Promise<string> {
-  return renderToStaticMarkup(await CertificateVerificationResult({ certificateId, verify }));
+  return renderToStaticMarkup(await CertificateVerificationResult({ certificateId, verify, origin: ORIGIN }));
 }
 
 /** The visible text, tags removed and entities left as React wrote them. */
@@ -64,31 +67,56 @@ function assertNoCertificateData(markup: string) {
 }
 
 function assertNoPrivateData(markup: string) {
-  for (const value of Object.values(PRIVATE)) assert.ok(!markup.includes(value), `no private value (${value})`);
+  for (const value of Object.values(PRIVATE)) assert.ok(!markup.includes(String(value)), `no private value (${String(value)})`);
   assert.ok(!markup.includes("SENTINEL"), "no sentinel at all");
 }
 
 describe("valid certificate", () => {
   const markup = view({ status: "valid", certificate: SUMMARY });
 
-  it("shows the status, name, track, issue date and the three scores", () => {
+  it("shows the valid status, name, track, issue date, identifier and QR Code with no scores (BR-009)", () => {
     const visible = text(markup);
     assert.match(visible, /Certificado válido/);
     assert.match(visible, /Ana Souza/);
     assert.match(visible, /Trilha Data Engineer/);
+    assert.match(visible, /Emitido em 08\/12\/2026 \(UTC\)/);
+    assert.match(visible, new RegExp(`Identificador ${ID}`));
+    assert.match(markup, /data-slot="certificate-document"/);
+    for (const forbidden of ["Competência técnica", "Raciocínio", "Independence Score", "Pontuações"]) {
+      assert.ok(!visible.includes(forbidden), forbidden);
+    }
+  });
+
+  it("renders the certificate sheet model with valid status, identifier and QR Code and leaks no score in HTML (BR-009)", () => {
+    const withScores = {
+      ...SUMMARY,
+      technicalScore: 88,
+      reasoningScore: 80,
+      independenceScore: 76,
+      finalScore: 82,
+    } as unknown as CertificateSummary;
+    const html = renderToStaticMarkup(
+      <CertificateVerificationView
+        result={{ status: "valid", certificate: withScores }}
+        certificateId={ID}
+        origin="https://attest.example"
+      />,
+    );
+    const visible = text(html);
+    assert.match(visible, /Certificado válido/);
+    assert.match(visible, /Ana Souza/);
+    assert.match(visible, /Trilha Data Engineer/);
     assert.match(visible, /Emitido em 08\/12\/2026/);
-    assert.match(visible, /Competência técnica 88 de 100/);
-    assert.match(visible, /Raciocínio 80 de 100/);
-    assert.match(visible, /Independence Score 76 de 100/);
+    assert.match(visible, new RegExp(ID));
+    assert.match(html, /data-slot="certificate-document"/);
+    assert.match(html, /<svg\b[^>]*role="img"/);
+    for (const forbidden of ["Competência técnica", "Raciocínio", "Independence Score", "Pontuações", "88", "80", "76", "82"]) {
+      assert.ok(!html.includes(forbidden), `score leaked in public HTML: ${forbidden}`);
+    }
   });
 
   it("keeps the full UTC timestamp machine-readable", () => {
     assert.match(markup, /<time datetime="2026-12-08T14:03:07Z">08\/12\/2026<\/time>/i);
-  });
-
-  it("draws each score bar at its value, decorative only", () => {
-    for (const score of [88, 80, 76]) assert.match(markup, new RegExp(`style="width:${score}%"`));
-    assert.equal((markup.match(/aria-hidden="true" class="block h-1\.5/g) ?? []).length, 3);
   });
 
   it("labels every track by name", () => {
@@ -97,12 +125,6 @@ describe("valid certificate", () => {
       const rendered = view({ status: "valid", certificate: { ...SUMMARY, track: track as CertificateSummary["track"] } });
       assert.match(text(rendered), new RegExp(`Trilha ${label}`));
     }
-  });
-
-  it("shows the boundary scores 0 and 100", () => {
-    const rendered = text(view({ status: "valid", certificate: { ...SUMMARY, technicalScore: 0, reasoningScore: 100 } }));
-    assert.match(rendered, /Competência técnica 0 de 100/);
-    assert.match(rendered, /Raciocínio 100 de 100/);
   });
 
   it("describes record integrity checked by attest.ai, and its limits, never authenticity", () => {
@@ -180,16 +202,18 @@ describe("accessibility", () => {
       assert.equal(result.match(/<h1/g)?.length, 1);
       const labelledBy = /<main aria-labelledby="([^"]+)"/.exec(result)?.[1];
       assert.ok(labelledBy && result.includes(`<h1 id="${labelledBy}"`), "main is labelled by the h1");
-      for (const svg of result.match(/<svg[^>]*>/g) ?? []) assert.match(svg, /aria-hidden="true"/);
+      // Every SVG is either a decorative icon (aria-hidden="true") or the labelled QR Code image (role="img").
+      for (const svg of result.match(/<svg[^>]*>/g) ?? []) {
+        assert.match(svg, /aria-hidden="true"|role="img"/);
+      }
     }
   });
 
-  it("the valid state lists facts and scores as description lists, with a scores heading", () => {
+  it("the valid state lists facts and identifier as description lists with no scores", () => {
     const markup = view(at(all, 0));
     assert.equal(markup.match(/<dl/g)?.length, 2);
-    assert.equal(markup.match(/<dt/g)?.length, 5);
-    assert.equal(markup.match(/<dd/g)?.length, 5);
-    assert.match(markup, /<section aria-labelledby="certificate-scores-title"[^>]*><h2 id="certificate-scores-title"/);
+    assert.equal(markup.match(/<dt/g)?.length, 3);
+    assert.equal(markup.match(/<dd/g)?.length, 3);
     // A <dl> holds only <dt>/<dd> groups wrapped in <div>: nothing else sits between them.
     for (const dl of markup.match(/<dl[^>]*>.*?<\/dl>/g) ?? []) {
       assert.doesNotMatch(dl.replace(/<dd.*?<\/dd>/g, ""), /<(?!\/?(dl|dt|div)\b)[a-z]/);
@@ -203,10 +227,10 @@ describe("accessibility", () => {
     assert.doesNotMatch(markup, /válido|inválido|não encontrado/i);
   });
 
-  it("is mobile first: one column up to a reading width, long names wrap", () => {
+  it("wraps long names cleanly on the certificate sheet", () => {
     const markup = view(at(all, 0));
-    assert.match(markup, /class="flex w-full max-w-md flex-col gap-6"/);
-    assert.match(markup, /break-words/);
+    assert.match(markup, /max-w-3xl/);
+    assert.match(markup, /\[overflow-wrap:anywhere\]/);
   });
 });
 
@@ -251,7 +275,7 @@ describe("CertificateVerificationResult (with an injected verify)", () => {
     assertNoCertificateData(markup);
   });
 
-  it("drops every field outside the six public ones", async () => {
+  it("drops every field outside the three public ones (including scores, BR-009)", async () => {
     const markup = await page(ID, offContract({ status: "valid", ...PRIVATE, certificate: { ...SUMMARY, ...PRIVATE } }));
     assert.match(text(markup), /Certificado válido/);
     assertNoPrivateData(markup);
@@ -279,12 +303,6 @@ describe("CertificateVerificationResult (with an injected verify)", () => {
       { status: "valid", certificate: { ...SUMMARY, issuedAt: "08/12/2026" } },
       { status: "valid", certificate: { ...SUMMARY, issuedAt: "2026-12-08T14:03:07" } },
       { status: "valid", certificate: { ...SUMMARY, issuedAt: "2026-13-45T14:03:07Z" } },
-      { status: "valid", certificate: { ...SUMMARY, technicalScore: 101 } },
-      { status: "valid", certificate: { ...SUMMARY, reasoningScore: -1 } },
-      { status: "valid", certificate: { ...SUMMARY, independenceScore: 76.5 } },
-      { status: "valid", certificate: { ...SUMMARY, technicalScore: "88" } },
-      { status: "valid", certificate: { ...SUMMARY, reasoningScore: Number.NaN } },
-      { status: "valid", certificate: { ...SUMMARY, independenceScore: undefined } },
     ];
     for (const answer of broken) {
       assert.deepEqual(toViewResult(answer), { status: "unavailable" }, JSON.stringify(answer));

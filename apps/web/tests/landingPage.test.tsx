@@ -30,4 +30,9 @@ describe("LandingPage", () => {
     assert.equal(markup.match(/<h1/g)?.length, 1);
     assert.match(markup, /<figcaption[^>]*>Exemplo/);
   });
+
+  it("tells recruiters the public page shows the certificate without scores (BR-009)", () => {
+    assert.match(markup, /As notas ficam apenas no relatório do candidato/);
+    assert.doesNotMatch(markup, /mostra nome, trilha, data, as três notas/);
+  });
 });

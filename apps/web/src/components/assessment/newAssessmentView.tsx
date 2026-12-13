@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Loader2 } from "lucide-react";
+import { Camera, Check, Loader2 } from "lucide-react";
 import Link from "next/link";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
 import { TRACK_CHALLENGE_KIND, TRACK_LABELS } from "@/constants/tracks";
+import type { CameraCheckStatus } from "@/hooks/useCameraCheck";
 import { cn } from "@/lib/utils";
 import type { Track } from "@/schemas/assessment";
 import type { TrackAvailability } from "@/schemas/dashboard";
@@ -27,6 +28,8 @@ export type NewAssessmentViewProps = {
   track: Track | null;
   generating: boolean;
   notice: StartNotice | null;
+  /** Video-only camera access check required before generating the challenge (BR-021). */
+  camera?: { status: CameraCheckStatus; onRetry: () => void };
   onSelectTrack: (track: Track) => void;
   onContinue: () => void;
   onBack: () => void;
@@ -157,7 +160,9 @@ function TrackStep({ tracks, track, onSelectTrack, onContinue }: NewAssessmentVi
   );
 }
 
-function BeforeStartStep({ track, generating, notice, onBack, onGenerate }: NewAssessmentViewProps) {
+function BeforeStartStep({ track, generating, notice, camera, onBack, onGenerate }: NewAssessmentViewProps) {
+  const cameraStatus = camera?.status ?? "granted";
+  const cameraReady = cameraStatus === "granted";
   return (
     <section aria-labelledby="step-title" className="flex flex-col gap-6">
       <header className="flex flex-col gap-1.5">
@@ -194,7 +199,16 @@ function BeforeStartStep({ track, generating, notice, onBack, onGenerate }: NewA
             código.
           </dd>
         </div>
+        <div className="grid gap-2 py-5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-6">
+          <dt className="font-semibold">Câmera e tela cheia</dt>
+          <dd className="text-pretty text-muted-foreground">
+            Para começar e durante a prova, pedimos acesso à câmera (somente vídeo, sem áudio) e tela cheia quando o
+            navegador suportar. A imagem fica só no seu navegador como miniatura e nunca é gravada, fotografada,
+            enviada ou guardada.
+          </dd>
+        </div>
       </dl>
+      {camera && <CameraStatusBlock status={cameraStatus} onRetry={camera.onRetry} />}
       {notice && <StartNoticeAlert notice={notice} />}
       {generating && (
         <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -208,7 +222,7 @@ function BeforeStartStep({ track, generating, notice, onBack, onGenerate }: NewA
         </Button>
         <Button
           className="h-11 px-6"
-          disabled={generating || track === null}
+          disabled={generating || track === null || !cameraReady}
           aria-busy={generating || undefined}
           onClick={onGenerate}
         >
@@ -217,6 +231,44 @@ function BeforeStartStep({ track, generating, notice, onBack, onGenerate }: NewA
         </Button>
       </div>
     </section>
+  );
+}
+
+function CameraStatusBlock({ status, onRetry }: { status: CameraCheckStatus; onRetry: () => void }) {
+  if (status === "checking") {
+    return (
+      <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Loader2 aria-hidden className="size-4 animate-spin" />
+        Verificando acesso à câmera (somente vídeo, sem áudio)…
+      </p>
+    );
+  }
+  if (status === "granted") {
+    return (
+      <p role="status" className="flex items-center gap-2 text-sm text-success">
+        <Camera aria-hidden className="size-4 shrink-0" />
+        Câmera liberada. A imagem fica só no seu navegador e nunca é gravada nem enviada.
+      </p>
+    );
+  }
+  const title =
+    status === "unavailable"
+      ? "Nenhuma câmera disponível foi encontrada."
+      : "É preciso liberar a câmera para gerar o desafio.";
+  const description =
+    status === "unavailable"
+      ? "Conecte ou ative uma câmera (somente vídeo, sem áudio) e tente de novo. A imagem não é gravada nem enviada."
+      : "Permita o acesso à câmera (somente vídeo, sem áudio) nas permissões do navegador e tente de novo. A imagem fica só no seu navegador.";
+  return (
+    <Alert variant="destructive">
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <span>{description}</span>
+        <Button type="button" variant="outline" onClick={onRetry} className="h-11 px-4 sm:h-9">
+          Tentar de novo
+        </Button>
+      </AlertDescription>
+    </Alert>
   );
 }
 

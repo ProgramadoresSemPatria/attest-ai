@@ -20,7 +20,11 @@ export default defineConfig({
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
     // The Chrome already on the machine, with its sandbox on: nothing is downloaded.
-    launchOptions: { executablePath: stack.chrome, chromiumSandbox: true },
+    launchOptions: {
+      executablePath: stack.chrome,
+      chromiumSandbox: true,
+      args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
+    },
   },
   // Each run clears its own project's folder only, so the second keeps what the first left.
   projects: [

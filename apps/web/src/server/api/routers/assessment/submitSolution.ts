@@ -1,5 +1,5 @@
 import { ERROR_CODES } from "@/constants/errorCodes";
-import { type SubmitOutcome, SubmitSolutionInputSchema } from "@/schemas/assessment";
+import { ChallengeTelemetrySchema, type SubmitOutcome, SubmitSolutionInputSchema } from "@/schemas/assessment";
 import { AssessmentAnswerSchema, InterviewStepAnswerSchema, SubmitConflictSchema } from "@/schemas/assessmentJourney";
 import { toChallenge } from "@/server/utils/assessmentChallenge";
 import { stepConflict } from "@/server/utils/assessmentStepConflict";
@@ -24,11 +24,17 @@ import { protectedProcedure } from "../../trpc";
 export const submitSolution = protectedProcedure
   .input(SubmitSolutionInputSchema)
   .mutation(async ({ ctx, input }): Promise<SubmitOutcome> => {
+    const telemetry =
+      input.telemetry === undefined ? null : ChallengeTelemetrySchema.safeParse(input.telemetry);
+    const body =
+      telemetry && telemetry.success
+        ? { assessment_id: input.sessionId, parts: input.solutions, telemetry: telemetry.data }
+        : { assessment_id: input.sessionId, parts: input.solutions };
     try {
       const step = await callApi(ctx, {
         method: "POST",
         path: `${API_PREFIX}/challenge/submit`,
-        body: { assessment_id: input.sessionId, parts: input.solutions },
+        body,
         schema: InterviewStepAnswerSchema,
       });
       return { status: step.interview_finished ? "finished" : "submitted" };

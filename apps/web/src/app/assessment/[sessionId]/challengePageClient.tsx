@@ -2,19 +2,26 @@
 
 import { redirect } from "next/navigation";
 
+import { CameraPreview } from "@/components/assessment/cameraPreview";
 import { ChallengeSkeleton } from "@/components/assessment/challengeSkeleton";
 import { ChallengeTimer } from "@/components/assessment/challengeTimer";
 import { ChallengeWorkspace } from "@/components/assessment/challengeWorkspace";
+import { ExamIntegrityGate } from "@/components/assessment/examIntegrityGate";
 import { AppHeader } from "@/components/header/appHeader";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
 import { TRACK_LABELS } from "@/constants/tracks";
 import { useChallenge } from "@/hooks/useChallenge";
+import { useChallengeTelemetry } from "@/hooks/useChallengeTelemetry";
+import { useExamIntegrity } from "@/hooks/useExamIntegrity";
 
 type ChallengePageClientProps = { sessionId: string };
 
 export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
   const challenge = useChallenge(sessionId);
+  const open = challenge.data?.status === "open";
+  const integrity = useExamIntegrity(open);
+  const telemetry = useChallengeTelemetry();
   const status = challenge.error?.data?.httpStatus;
 
   // No session: same as the home page.
@@ -73,15 +80,33 @@ export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
 
   return (
     <div className="flex flex-1 flex-col lg:h-dvh lg:max-h-dvh">
-      <AppHeader>
-        <div className="flex items-center gap-4">
-          <p className="text-sm text-muted-foreground">{TRACK_LABELS[data.track]} · Desafio</p>
-          <ChallengeTimer deadline={data.deadline} />
-        </div>
-      </AppHeader>
-      <main className="flex flex-1 flex-col lg:min-h-0">
-        <ChallengeWorkspace challenge={data} />
-      </main>
+      <ExamIntegrityGate
+        stage="challenge"
+        blocked={integrity.blocked}
+        reason={integrity.reason}
+        fullscreenSupported={integrity.fullscreenSupported}
+        pending={integrity.pending}
+        error={integrity.error}
+        deadline={data.deadline}
+        onEnter={integrity.enter}
+      >
+        <AppHeader>
+          <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+            <p className="hidden truncate text-sm text-muted-foreground sm:block">
+              {TRACK_LABELS[data.track]} · Desafio
+            </p>
+            <ChallengeTimer deadline={data.deadline} />
+          </div>
+        </AppHeader>
+        <main className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+          <ChallengeWorkspace
+            challenge={data}
+            onEditorPaste={telemetry.recordPaste}
+            getTelemetry={() => telemetry.snapshot(integrity.getTabSwitches())}
+            toolbarAction={<CameraPreview stream={integrity.cameraStream} />}
+          />
+        </main>
+      </ExamIntegrityGate>
     </div>
   );
 }

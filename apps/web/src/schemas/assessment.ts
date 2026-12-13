@@ -72,13 +72,32 @@ export const ChallengeSchema = z.discriminatedUnion("status", [
 export const SOLUTION_MAX_CHARS = 300_000;
 export const SOLUTIONS_MAX = 5;
 
+/** FastAPI's `TelemetryIn` limits (BR-005): mirrored here so the browser stays within the contract. */
+export const TELEMETRY_COUNT_MAX = 100_000;
+export const TELEMETRY_SNIPPETS_MAX = 20;
+export const TELEMETRY_SNIPPET_MAX_CHARS = 2_000;
+export const TELEMETRY_SECONDS_MAX = 7 * 24 * 3600;
+
+/**
+ * Browser telemetry recorded during the challenge (BR-005): pastes, snippets, tab switches and elapsed time.
+ * Matches FastAPI's `TelemetryIn` (`apps/api/src/presentation/schemas/assessment.py`).
+ */
+export const ChallengeTelemetrySchema = z.strictObject({
+  paste_count: z.int().min(0).max(TELEMETRY_COUNT_MAX),
+  pasted_snippets: z.array(z.string().max(TELEMETRY_SNIPPET_MAX_CHARS)).max(TELEMETRY_SNIPPETS_MAX),
+  tab_switches: z.int().min(0).max(TELEMETRY_COUNT_MAX),
+  time_spent_seconds: z.int().min(0).max(TELEMETRY_SECONDS_MAX),
+});
+
 /**
  * The candidate's codes: one per part, in part order. A part left blank, or as its starter code, is sent as it
- * is: FastAPI counts it unanswered. The server runs them and decides (BR-004).
+ * is: FastAPI counts it unanswered. The server runs them and decides (BR-004). Telemetry is accepted loosely
+ * and validated on the server side of the BFF so malformed telemetry never blocks a submission (BR-005).
  */
 export const SubmitSolutionInputSchema = z.object({
   sessionId: z.uuid(),
   solutions: z.array(z.string().max(SOLUTION_MAX_CHARS)).min(1).max(SOLUTIONS_MAX),
+  telemetry: z.unknown().optional(),
 });
 
 /**
@@ -157,6 +176,7 @@ export type SourceFile = z.infer<typeof SourceFileSchema>;
 export type ChallengePart = z.infer<typeof ChallengePartSchema>;
 export type Challenge = z.infer<typeof ChallengeSchema>;
 export type OpenChallenge = Extract<Challenge, { status: "open" }>;
+export type ChallengeTelemetry = z.infer<typeof ChallengeTelemetrySchema>;
 export type SubmitSolutionInput = z.infer<typeof SubmitSolutionInputSchema>;
 export type RunPartInput = z.infer<typeof RunPartInputSchema>;
 export type PartRun = z.infer<typeof PartRunSchema>;

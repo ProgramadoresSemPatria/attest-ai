@@ -6,6 +6,7 @@ import { InterviewPageClient } from "@/app/assessment/[sessionId]/interview/inte
 import type { Interview } from "@/schemas/assessment";
 
 import { redirect, router } from "./support/navigation";
+import { mockExamBrowser } from "./support/examBrowser";
 import { apiError, held, renderApp, type Script } from "./support/renderApp";
 
 const ID = "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c";
@@ -17,7 +18,15 @@ function question(number: number, quotedCode: string | null = "SELECT 1"): Inter
 }
 
 function openInterview(script: Script) {
+  mockExamBrowser();
   return renderApp(<InterviewPageClient sessionId={ID} />, { "auth.getSession": () => null, ...script });
+}
+
+async function enterInterview(script: Script) {
+  const app = openInterview(script);
+  await app.user.click(await screen.findByRole("button", { name: "Entrar na prova" }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Entrar na prova" })).toBeNull());
+  return app;
 }
 
 const field = () => screen.getByLabelText<HTMLTextAreaElement>("Sua resposta");
@@ -25,7 +34,7 @@ const send = () => screen.getByRole<HTMLButtonElement>("button", { name: "Respon
 
 describe("answering (BR-006)", () => {
   it("does not send a blank answer", async () => {
-    const { user } = openInterview({ "assessment.getInterview": () => question(1) });
+    const { user } = await enterInterview({ "assessment.getInterview": () => question(1) });
     await screen.findByText("Question 1?");
     await user.type(field(), "   ");
     expect(send().disabled).toBe(true);
@@ -33,7 +42,7 @@ describe("answering (BR-006)", () => {
 
   it("sends the answer once, then shows the next question with an empty field", async () => {
     const { answer, release } = held<Interview>();
-    const { user, sentTo } = openInterview({
+    const { user, sentTo } = await enterInterview({
       "assessment.getInterview": () => question(1),
       "assessment.answerQuestion": () => answer,
     });
@@ -51,7 +60,7 @@ describe("answering (BR-006)", () => {
   });
 
   it("goes to the results after the last answer", async () => {
-    const { user } = openInterview({
+    const { user } = await enterInterview({
       "assessment.getInterview": () => question(2),
       "assessment.answerQuestion": () => FINISHED,
     });
@@ -62,7 +71,7 @@ describe("answering (BR-006)", () => {
   });
 
   it("keeps the answer in the field when sending it fails", async () => {
-    const { user } = openInterview({
+    const { user } = await enterInterview({
       "assessment.getInterview": () => question(1),
       "assessment.answerQuestion": () => {
         throw apiError(500, "INTERNAL_ERROR");
@@ -77,7 +86,7 @@ describe("answering (BR-006)", () => {
 
   it("shows the current question when another tab already answered this one", async () => {
     const stored = [question(1), question(2)];
-    const { user } = openInterview({
+    const { user } = await enterInterview({
       "assessment.getInterview": () => stored.shift() ?? question(2),
       "assessment.answerQuestion": () => {
         throw apiError(409, "ASSESSMENT_STEP_CONFLICT");
@@ -93,7 +102,7 @@ describe("answering (BR-006)", () => {
 
 describe("when the AI does not answer", () => {
   it("marks a prepared question, which quotes no code", async () => {
-    openInterview({ "assessment.getInterview": () => question(1, null) });
+    await enterInterview({ "assessment.getInterview": () => question(1, null) });
     expect(await screen.findByText("Pergunta preparada sobre a parte 1 do desafio")).toBeTruthy();
   });
 
@@ -103,6 +112,8 @@ describe("when the AI does not answer", () => {
       "assessment.askQuestion": () => question(1),
     });
     await user.click(await screen.findByRole("button", { name: "Tentar de novo" }));
+    await user.click(await screen.findByRole("button", { name: "Entrar na prova" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Entrar na prova" })).toBeNull());
     expect(await screen.findByText("Question 1?")).toBeTruthy();
     expect(sentTo("assessment.askQuestion")).toEqual([{ sessionId: ID }]);
     expect(sentTo("assessment.answerQuestion")).toEqual([]);

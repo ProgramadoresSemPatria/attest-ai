@@ -83,7 +83,7 @@ characters long.
 
 If `server_facts.must_cover_pasted_snippet` is true, cite the lines of one of \
 `candidate_content.telemetry.pasted_snippets` that is still in the submitted code. Never accuse the \
-candidate: a paste may come from allowed documentation or web search.
+candidate: a paste may come from the documentation opened inside the assessment.
 
 Never state or hint at the expected solution, a hidden test, an expected result or a score, and never write \
 a code block.

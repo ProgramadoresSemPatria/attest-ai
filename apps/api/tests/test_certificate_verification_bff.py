@@ -105,9 +105,6 @@ def _valid(certificate: StoredCertificate) -> dict[str, object]:
             "candidateName": record.candidate_name,
             "track": record.track.value,
             "issuedAt": record.issued_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "technicalScore": record.technical_score,
-            "reasoningScore": record.reasoning_score,
-            "independenceScore": record.independence_score,
         },
     }
 

@@ -8,7 +8,6 @@ export const CERTIFICATE_DOCUMENT_COPY = {
   statement: "concluiu com aprovação a avaliação técnica do attest.ai.",
   track: "Trilha",
   issuedAt: "Emitido em",
-  scores: "Pontuações",
   verification: "Verificação",
   identifier: "Identificador",
   howToVerify:

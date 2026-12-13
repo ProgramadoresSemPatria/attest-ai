@@ -249,8 +249,7 @@ async def test_the_public_certificate_route_answers_from_a_database_built_by_the
             assert valid.status_code == 200
             assert valid.content == (
                 b'{"status":"valid","certificate":{"candidateName":"Maria Silva","track":"data_engineer",'
-                b'"issuedAt":"2026-12-12T14:03:07Z","technicalScore":87,"reasoningScore":74,'
-                b'"independenceScore":91}}'
+                b'"issuedAt":"2026-12-12T14:03:07Z"}}'
             )
             unknown = client.get(route.format("0" * 64))
             assert unknown.status_code == 404
