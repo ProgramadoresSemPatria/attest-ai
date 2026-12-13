@@ -15,6 +15,7 @@ Stack: Next.js 16 + React 19 + TypeScript + Tailwind CSS + shadcn/ui (Base UI pr
 - `docs/PRD.md`: product scope, requirements (BR-NNN, each with rule, reason and acceptance criteria), release plan, task list (done / to do), out of scope and open decisions (D-NN).
 - `CONTEXT.md`: the glossary. One word per concept, the words to avoid, and each term's name in the code.
 - `docs/assessment-api.md`: the assessment routes' wire contract for the web and the BFF; `docs/ai-smoke-test.md`: the manual, approved run against the real models.
+- `docs/technical-debt.md`: the known technical debt (TD-NN), with its priority, its order and what closes each item. Tick an item in the change that closes it.
 - `docs/adr/`: hard-to-reverse decisions with the rejected alternatives. `docs/adr/README.md` has the bar and the index.
 - This file: the rules for any agent. `CLAUDE.md` adds only what is specific to Claude Code.
 

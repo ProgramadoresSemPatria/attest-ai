@@ -417,6 +417,10 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Submit and run a TypeScript or Python part through the API, then open both tracks with `CODE_TRACKS_OPEN` (BR-001)
 - [x] Full Stack Blueprints, 1 for each part: the body of a request turned into a checked order priced from the catalog, a page of a list with only the logged-in person's records, and an operation done once however many times it is sent; each tested with Vitest over several seeds (the expected solution passes, the starter code and common mistakes do not solve the part) and with the points a good answer to each prepared question covers (BR-002, BR-018)
 
+### After the delivery
+
+- [ ] Pay the technical debt in the order of [technical-debt.md](technical-debt.md): first the four items that can reach a candidate (TD-01 to TD-04), then the structure of the API and the web
+
 ## Out of scope
 
 ### Deferred
