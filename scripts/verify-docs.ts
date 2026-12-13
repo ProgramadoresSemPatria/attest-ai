@@ -20,7 +20,7 @@ const SKIP_DIRS = new Set([
   ".pytest_cache",
   ".ruff_cache",
 ]);
-// PRODUCT.md is the impeccable design context, read from the root by that skill.
+// PRODUCT.md is the design-facing product record, kept at the root.
 const ROOT_DOCS = new Set(["README.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md", "CONTEXT.md", "PRODUCT.md"]);
 const ADR_DIR = "docs/adr";
 const ADR_FILE = /^(\d{4})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
