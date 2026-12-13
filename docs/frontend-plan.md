@@ -1,6 +1,6 @@
 # Front-end plan: pages, states, visual direction and copy
 
-Status: proposal, 2026-12-08; revised 2026-12-09 (dark theme, review adjustments). Nothing here is built yet. The clickable mockup of every page and state is [mockups/index.html](mockups/index.html), opened in a browser. Requirements live in [PRD.md](PRD.md) (BR-NNN, D-NN) and the vocabulary in [CONTEXT.md](../CONTEXT.md); when this file disagrees with the PRD, the PRD wins and this file is fixed. Design context for the impeccable skill is in [PRODUCT.md](../PRODUCT.md).
+Status: proposal, 2026-12-08; revised 2026-12-09 (dark theme, review adjustments). Every page in the page map is built (status 2026-12-13); where a page was settled differently, the PRD wins. The clickable mockup of every page and state is [mockups/index.html](mockups/index.html), opened in a browser. Requirements live in [PRD.md](PRD.md) (BR-NNN, D-NN) and the vocabulary in [CONTEXT.md](../CONTEXT.md); when this file disagrees with the PRD, the PRD wins and this file is fixed. Design context for the impeccable skill is in [PRODUCT.md](../PRODUCT.md).
 
 This file is self-contained on purpose: a person or an AI tool can read only this file and produce mockups or layout suggestions. The last section has a ready prompt for that.
 
@@ -14,11 +14,11 @@ Taken with the product owner on 2026-12-08. Items marked **(PRD update pending)*
 
 - The logged-in `/` is the candidate dashboard: assessment in progress, history and certificates. The logged-out `/` is a public landing page with "Criar conta" and "Entrar".
 - Sign-up asks for the full name, kept for the certificate (BR-009). **(PRD update pending: BR-011 and the account record have no name today.)**
-- Sign-up has a consent line linking to a static privacy page, opened in a modal. **(PRD update pending: no task covers it.)**
+- Sign-up has a consent line linking to a static privacy page, opened in a modal. (In the PRD since, as the privacy policy task, and built.)
 - No hints, now or later. **(PRD update pending: CONTEXT "Hint", BR-007 and D-05.)**
 - An "Executar" button is still open (D-05). The layout keeps a place for it; nothing depends on it.
 - The candidate gets no result before the end: after "Enviar solução" comes the interview (BR-006), then the report with the score and the feedback (BR-007, BR-015).
-- A 60-minute timer runs across the assessment pages, counted from the server's start time. **(PRD update pending: no BR has a time limit.)**
+- A 60-minute timer runs on the challenge, counted from the server's start time. (Settled in the PRD since: BR-017, which leaves the interview outside the time.)
 - The candidate is told what the telemetry records before the challenge is generated (BR-005).
 - AI assistants are not allowed; documentation and web search are (BR-005, decided 2026-12-09, replacing the earlier "using AI is allowed"). The screen states the rule neutrally, without the words "cola" or "proibido"; how it is enforced is still open in the PRD.
 - Interview answers come back whole, with a loading indicator; no streaming.
@@ -37,7 +37,7 @@ Taken with the product owner on 2026-12-08. Items marked **(PRD update pending)*
 - **The certificate's own page.** Decided after the certificate service works; for now it is a block inside the report. The download is the browser's print dialog ("Salvar como PDF") on the certificate sheet, `CertificateDocument` in `apps/web/src/components/certificate/`, whichever page shows it.
 - **"Executar" (D-05)** and what an execution shows, if it exists.
 
-The mockup shows two alternatives for each of these, as separate states. Settled in the PRD since: the 60 minutes cover only the challenge, counted from the moment it is shown (BR-017), and when the AI cannot grade, the assessment waits as pending and opening the result tries the grading again (BR-018). The mockup does not show these two yet. Proposed but not in the PRD: at zero the server grades the last saved draft (no draft: not passed), and "Executar" runs on the visible data and shows rows and visible tests.
+The mockup shows two alternatives for each of these, as separate states. Settled in the PRD since: the 60 minutes cover only the challenge, counted from the moment it is shown (BR-017), and when the AI cannot grade, the assessment waits as pending and opening the result tries the grading again (BR-018). The mockup does not show these two yet. Settled differently since: a draft stays in the browser and is never graded (BR-020), so when the time ends without a submission the assessment ends as not passed (BR-017); "Executar" runs on the visible data and shows rows and visible tests (BR-019).
 
 ## Review of 2026-12-09
 
@@ -274,7 +274,7 @@ Components: Card, Textarea ➕, Progress ➕ or text, Alert, Button, Spinner.
 Its procedures read and write the real API (`docs/assessment-api.md`, "What the BFF has today"): the
 interview is `question`, `finished` (redirect to `/results/[sessionId]`, which asks for the report and the
 feedback itself), `waiting` (the 503 state above; "Tentar de novo" calls `askQuestion`) or `not_submitted`
-(back to the challenge). The page is not built yet.
+(back to the challenge). Built (`apps/web/src/app/assessment/[sessionId]/interview/`).
 
 ### Report (`/results/[sessionId]`)
 
