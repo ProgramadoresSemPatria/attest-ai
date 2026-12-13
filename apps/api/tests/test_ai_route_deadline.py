@@ -4,7 +4,7 @@ The grade and the feedback wait long enough for a stalled first provider to be g
 to answer (ADR 0001, BR-018). An interview step runs its AI inside one route operation of
 `SYNC_AI_ROUTE_SECONDS`; when the provider stalls, the candidate gets a prepared question within the budget
 instead of a timeout (BR-006). Generation and the submission's tests run outside these operations. The BFF
-waits longer for these four routes only.
+waits longer for these, for one run of a part and for no other route.
 """
 
 import asyncio
@@ -31,6 +31,7 @@ from src.infrastructure.ai import gemini_client
 from src.infrastructure.ai.gemini_client import GeminiTextModel
 from src.presentation.api import ai_deadline
 from src.presentation.api.ai_deadline import (
+    BFF_EXECUTE_TIMEOUT_SECONDS,
     BFF_GENERATE_TIMEOUT_SECONDS,
     BFF_GRADING_TIMEOUT_SECONDS,
     BFF_REQUEST_TIMEOUT_SECONDS,
@@ -92,6 +93,7 @@ def web_timeouts() -> dict[str, int]:
     found = {"default": re.search(r"REQUEST_TIMEOUT_MS\s*=\s*([\d_]+)", source)}
     for route in (
         "/challenge/generate",
+        "/challenge/execute",
         "/challenge/submit",
         "/assessment/{id}/report",
         "/assessment/{id}/feedback",
@@ -112,6 +114,7 @@ def test_the_mirrored_bff_limits_match_the_web() -> None:
     assert web_timeouts() == {
         "default": BFF_REQUEST_TIMEOUT_SECONDS * 1000,
         "/challenge/generate": BFF_GENERATE_TIMEOUT_SECONDS * 1000,
+        "/challenge/execute": BFF_EXECUTE_TIMEOUT_SECONDS * 1000,
         "/challenge/submit": BFF_SUBMIT_TIMEOUT_SECONDS * 1000,
         "/assessment/{id}/report": BFF_GRADING_TIMEOUT_SECONDS * 1000,
         "/assessment/{id}/feedback": BFF_GRADING_TIMEOUT_SECONDS * 1000,

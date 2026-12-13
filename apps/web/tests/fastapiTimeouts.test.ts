@@ -19,6 +19,10 @@ describe("how long the web waits for FastAPI", () => {
     assert.equal(requestTimeoutMs("POST", `${API_PREFIX}/challenge/submit`), 60_000);
   });
 
+  it("waits for a run of one part as long as for a submission: both open a sandbox (BR-019)", () => {
+    assert.equal(requestTimeoutMs("POST", `${API_PREFIX}/challenge/execute`), 60_000);
+  });
+
   it("keeps the default for every other call on an assessment", () => {
     assert.equal(requestTimeoutMs("GET", `${API_PREFIX}/assessment/${ID}`), REQUEST_TIMEOUT_MS);
     assert.equal(requestTimeoutMs("GET", `${API_PREFIX}/assessment/${ID}/report`), REQUEST_TIMEOUT_MS);

@@ -19,9 +19,10 @@ fix this page in the same change.
   below in snake_case. Each code has its pt-BR message in `apps/web/src/constants/errorCodes.ts`.
 - Ownership: an assessment that belongs to another account, or that does not exist, answers the same 404
   `NOT_FOUND`. The BFF must not tell the two apart.
-- Timeouts toward FastAPI: 150 s for `POST /challenge/generate`, 60 s for `POST /challenge/submit`, 70 s for
-  `POST /assessment/{id}/report` and `/feedback`, 10 s for every other call (`LONG_REQUEST_TIMEOUTS_MS` in
-  `apps/web/src/server/utils/fastapi/config.ts`, mirrored in `apps/api/src/presentation/api/ai_deadline.py`).
+- Timeouts toward FastAPI: 150 s for `POST /challenge/generate`, 60 s for `POST /challenge/execute` and
+  `/challenge/submit`, 70 s for `POST /assessment/{id}/report` and `/feedback`, 10 s for every other call
+  (`LONG_REQUEST_TIMEOUTS_MS` in `apps/web/src/server/utils/fastapi/config.ts`, mirrored in
+  `apps/api/src/presentation/api/ai_deadline.py`).
   An interview question runs inside an 8 s deadline (`route_ai_operation`), the grade and the feedback inside
   60 s (`grading_ai_operation`); the tests of a submission run outside both.
 - 503 `SERVICE_UNAVAILABLE` means "retry the same call", never a refusal. What was already done stays stored,

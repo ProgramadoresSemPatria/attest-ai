@@ -2,13 +2,15 @@ import "server-only";
 
 export const API_PREFIX = "/api/v1";
 // How long the web waits for FastAPI. Mirrored in the API (`presentation/api/ai_deadline.py`): an interview
-// step fits in 8 s of the default 10 s. Four routes do more and get longer waits: generation (one AI call of up
-// to about 100 s, then the answer key checked in the sandbox), submission (every answered part's tests, then the
-// first question), and the grade and the feedback (60 s of AI: a stalled provider, then the other one).
+// step fits in 8 s of the default 10 s. Five routes do more and get longer waits: generation (one AI call of up
+// to about 100 s, then the answer key checked in the sandbox), one run of a part (a sandbox opened, then up to
+// 15 s per visible test), submission (every answered part's tests, then the first question), and the grade and
+// the feedback (60 s of AI: a stalled provider, then the other one).
 // `{id}` stands for the assessment's id.
 export const REQUEST_TIMEOUT_MS = 10_000;
 export const LONG_REQUEST_TIMEOUTS_MS: Readonly<Record<string, number>> = {
   "POST /challenge/generate": 150_000,
+  "POST /challenge/execute": 60_000,
   "POST /challenge/submit": 60_000,
   "POST /assessment/{id}/report": 70_000,
   "POST /assessment/{id}/feedback": 70_000,
