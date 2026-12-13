@@ -241,6 +241,16 @@ New ids continue from the highest one; a removed requirement keeps its id retire
   - An execution after the challenge time ended, or after the assessment left `in_progress`, is refused with status 409.
   - An execution for another account's assessment answers 404.
 
+### BR-020: Moving between parts before submitting
+
+- **Rule:** while the challenge time runs, the candidate moves freely between the parts, forward and back, as many times as they like, and edits any of them; the 60 minutes of BR-017 cover the whole challenge, not each part. The code of each part is kept as a draft in the candidate's browser, so moving between parts or reloading the page does not lose it; a draft is never graded and never reaches the server before the submission. The submission sends the code of every part at once, and after it no part can change: the candidate goes to the interview and cannot come back to the challenge. A draft that only lives on the server, surviving a change of device, is left for a later version.
+- **Why:** a candidate solves the parts in the order that suits them, as in any written test, and goes back to one after solving another. Sending everything once keeps the interview about one fixed solution (BR-006). The browser draft costs no server work and survives the usual accidents (a reload, a closed tab); since only the submission is graded (BR-004), a lost or forged draft changes nothing on the server.
+- **Acceptance criteria:**
+  - A candidate who writes in part 1, moves to part 2 and back finds part 1's code as they left it.
+  - Reloading the challenge page in the same browser shows each part's code as it was before the reload.
+  - The submission carries the code of every part; a part left blank or as its starter code counts as unanswered (BR-006).
+  - After the submission the challenge page no longer accepts changes, and the browser no longer keeps the drafts.
+
 ## Release plan
 
 Steps in order. A step starts only when the steps it depends on are `done`.
@@ -315,6 +325,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Check every generated part before it is shown: the expected solution passes and the starter code does not already solve the part (BR-002, BR-007)
 - [ ] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004)
 - [x] Monaco Editor on the challenge screen, with the statement, the tables and a confirmed submission; the web serves sample data until the API serves a challenge by assessment id
+- [x] Challenge screen in parts: move freely between them, a browser draft per part and one submission of every part (BR-020); the web serves a sample challenge in parts until the API serves one
 - [ ] Challenge timer and the mobile tabs (Enunciado, Tabelas, Editor) on the challenge screen
 - [x] Per-IP and per-assessment limits (BR-010): 20 assessments per IP per hour on `POST /challenge/generate` and 30 executions per assessment on `POST /challenge/execute`
 
