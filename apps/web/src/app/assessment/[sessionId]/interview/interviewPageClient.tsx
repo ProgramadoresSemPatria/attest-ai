@@ -73,7 +73,7 @@ export function InterviewPageClient({ sessionId }: InterviewPageClientProps) {
   const { track } = interview.data;
   const header = (
     <AppHeader>
-      <p className="text-sm text-muted-foreground">{TRACK_LABELS[track]} · Entrevista</p>
+      <p className="truncate text-sm text-muted-foreground">{TRACK_LABELS[track]} · Entrevista</p>
     </AppHeader>
   );
 

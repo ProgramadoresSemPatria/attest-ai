@@ -17,6 +17,7 @@ import { TRACK_LABELS } from "@/constants/tracks";
 import { useChallenge } from "@/hooks/useChallenge";
 import { useChallengeTelemetry } from "@/hooks/useChallengeTelemetry";
 import { useExamIntegrity } from "@/hooks/useExamIntegrity";
+import { cn } from "@/lib/utils";
 
 type ChallengePageClientProps = { sessionId: string };
 
@@ -99,14 +100,18 @@ export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
         deadline={data.deadline}
         onEnter={integrity.enter}
       >
-        <AppHeader>
-          <div className="flex items-center gap-4">
-            <p className="text-sm text-muted-foreground">{TRACK_LABELS[data.track]} · Desafio</p>
-            <ChallengeTimer deadline={data.deadline} />
-          </div>
-        </AppHeader>
+        <div className={cn(docsOpen && "max-lg:invisible")}>
+          <AppHeader>
+            <div className="flex min-w-0 items-center gap-2 sm:gap-4">
+              <p className="hidden truncate text-sm text-muted-foreground sm:block">
+                {TRACK_LABELS[data.track]} · Desafio
+              </p>
+              <ChallengeTimer deadline={data.deadline} />
+            </div>
+          </AppHeader>
+        </div>
         <main className="flex min-w-0 flex-1 flex-col lg:min-h-0 lg:flex-row">
-          <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+          <div className={cn("flex min-w-0 flex-1 flex-col lg:min-h-0", docsOpen && "max-lg:invisible")}>
             <ChallengeWorkspace
               challenge={data}
               onEditorPaste={telemetry.recordPaste}
