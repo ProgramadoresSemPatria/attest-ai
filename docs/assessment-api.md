@@ -147,7 +147,7 @@ what is stored.
 Every assessment procedure in `apps/web/src/server/api/routers/assessment/` reads this contract: `getOverview`
 (the account's list), `startAssessment`
 (generate), `getChallenge` (the assessment's `parts` mapped by `kind`), `runPart` (execute), `submitSolution`
-(every part's code, blank included; no telemetry sent yet, BR-005), `getInterview`, `answerQuestion` (the
+(every part's code, blank included, and the browser's telemetry, dropped when malformed, BR-005), `getInterview`, `answerQuestion` (the
 screen's `number` sent as `turn`), `askQuestion`, `getResults`, `requestReport`, `requestFeedback` and
 `abandonAssessment`. Each parses its answer strictly (`apps/web/src/schemas/assessmentJourney.ts` and
 `assessmentResults.ts`) and hands the browser camelCase. `getOverview` reads `GET /assessment` into the
