@@ -153,6 +153,7 @@ jobs:
   # (`attest_disposable_<random>`) on the service, so the password below guards a throwaway service, not data.
   # Also the live BFF suites: uvicorn from a scratch directory with a minimal environment, the web's procedures
   # run by node against it; the results suite serves `tests.scripted_api:app`, so no AI provider is called.
+  # And the Full Stack Blueprints, which need no service but run on the web's Vitest.
   # Every suite here skips when its variable or tool is missing; --forbid-skip turns such a skip into a failure,
   # so a misconfigured job never reads as a pass. The per-dialect skips (a test's SQLite variant) stay allowed.
   api-postgres:
@@ -203,6 +204,7 @@ jobs:
           tests/test_certificate_issue.py tests/test_candidate_name.py tests/test_assessment_progress.py
           tests/test_certificate_verification_bff.py tests/test_assessment_results_bff.py
           tests/test_assessment_journey_bff.py tests/test_certificate_list_bff.py
+          tests/test_full_stack_blueprints.py
 
       - name: Test report (completion, counts, no skip for a missing service)
         if: ${{ !cancelled() }}
