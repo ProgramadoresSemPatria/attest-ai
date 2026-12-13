@@ -26,6 +26,8 @@ API_DIR = Path(__file__).resolve().parents[1]
 WEB_DIR = API_DIR.parent / "web"
 NODE = shutil.which("node")
 WEB_DEPENDENCIES = (WEB_DIR / "node_modules" / "typescript").is_dir()
+# What every process below starts from. Windows needs SYSTEMROOT to open a socket, TEMP for a browser profile.
+BASE_ENV = {name: os.environ[name] for name in ("PATH", "SYSTEMROOT", "TEMP") if name in os.environ}
 
 # Run by a node test between two reads: deletes one certificate row, standing in for removal (BR-009, not
 # built). The database URL comes from `ATTEST_LIVE_DATABASE_URL`, the hash from argv.
@@ -104,7 +106,7 @@ def running_api(
     logs in. `target` serves another app object, such as `tests.scripted_api:app` (scripted AI).
     """
     port = free_port()
-    env = {"PATH": os.environ["PATH"], "ENVIRONMENT": "test", "COOKIE_SECURE": "false", **(extra_env or {})}
+    env = {**BASE_ENV, "ENVIRONMENT": "test", "COOKIE_SECURE": "false", **(extra_env or {})}
     if database_url is not None:
         env["DATABASE_URL"] = database_url
     log_path = scratch / f"api-{port}.log"
@@ -131,7 +133,7 @@ def running_web(
     port = port or free_port()
     url = f"http://127.0.0.1:{port}"
     env = {
-        "PATH": os.environ["PATH"],
+        **BASE_ENV,
         "NODE_ENV": "production",
         "NEXT_TELEMETRY_DISABLED": "1",
         "API_URL": api_url,
@@ -152,7 +154,7 @@ def run_node_test(test_file: str, env: dict[str, str], *, expected_passes: int, 
     result = subprocess.run(  # noqa: S603 (fixed argv: node and this repository's test file)
         [NODE, "--import", "./tests/support/register.mjs", "--test", "--test-reporter=tap", test_file],
         cwd=WEB_DIR,
-        env={"PATH": os.environ["PATH"], **env},
+        env={**BASE_ENV, **env},
         capture_output=True,
         check=False,
         text=True,

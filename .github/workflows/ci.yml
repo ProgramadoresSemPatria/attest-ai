@@ -221,7 +221,8 @@ jobs:
 
   # The browser suites: headless Chrome (preinstalled on ubuntu-latest) against `next start`, FastAPI, PostgreSQL
   # and Redis. The verification page runs on the production build, the candidate name form on the end-to-end
-  # build (`ATTEST_E2E_PAGES=1`, its own directory), so both are built. Synthetic accounts only.
+  # build (`ATTEST_E2E_PAGES=1`, its own directory), so both are built. test_journeys_e2e.py runs the Playwright
+  # journeys, on a desktop and on a phone, in the same Chrome. Synthetic accounts only.
   web-e2e:
     name: web (browser end to end)
     runs-on: ubuntu-latest
@@ -274,7 +275,18 @@ jobs:
         run: >-
           pytest -q -ra -p no:cacheprovider -p ci_pytest_completion --junitxml="$RUNNER_TEMP/pytest.xml"
           tests/test_certificate_verification_e2e.py tests/test_candidate_name_e2e.py tests/test_assessment_results_e2e.py
-          tests/test_assessment_challenge_e2e.py
+          tests/test_assessment_challenge_e2e.py tests/test_journeys_e2e.py
+
+      # What Playwright keeps of a failed journey: open trace.zip on trace.playwright.dev or with
+      # `pnpm exec playwright show-trace`. It holds this run's throwaway accounts and nothing else.
+      - name: Traces and screenshots of failed journeys
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: failed-journeys
+          path: apps/web/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Test report (completion, counts, no skip for a missing service or build)
         if: ${{ !cancelled() }}

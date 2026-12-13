@@ -13,6 +13,8 @@ pnpm test              # node --test over tests/
 pnpm test:ui           # Vitest over tests/ui/: components and hooks in jsdom
 ```
 
+The browser journeys in `tests/journeys/` (Playwright) need the API, PostgreSQL and Redis, so pytest starts them: see the commands in [AGENTS.md](../../AGENTS.md).
+
 ## How it reaches FastAPI
 
 - `/api/trpc`: typed procedures (`src/server/api/routers/`, one per file), used from components through `useTRPC` and the hooks in `src/hooks/`.
