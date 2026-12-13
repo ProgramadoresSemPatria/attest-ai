@@ -152,12 +152,13 @@ export function PrivacyPolicyContent() {
         </h2>
         <p className="text-base leading-relaxed text-pretty text-muted-foreground">
           Um certificado só é emitido quando você solicita após uma avaliação aprovada. Quem abre o link ou o QR Code na
-          página de verificação vê exclusivamente seis informações: seu nome, a trilha, a data de emissão, as três notas
-          e se o certificado é válido.
+          página de verificação vê exclusivamente o certificado com seu nome, a trilha, a data de emissão, o
+          identificador, o QR Code e se o certificado é válido. As notas aparecem apenas para você, na sua página de
+          resultados.
         </p>
         <p className="text-base leading-relaxed text-pretty text-muted-foreground">
-          A página de verificação é marcada para não aparecer em mecanismos de busca e jamais exibe seu e-mail, seu
-          código, as execuções, a telemetria, a entrevista ou o feedback.
+          A página de verificação é marcada para não aparecer em mecanismos de busca e jamais exibe seu e-mail, suas
+          notas, seu código, as execuções, a telemetria, a entrevista ou o feedback.
         </p>
       </section>
 

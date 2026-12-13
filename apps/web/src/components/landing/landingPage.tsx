@@ -144,7 +144,8 @@ export function LandingPage() {
               </h2>
               <p className="mt-2 max-w-2xl leading-relaxed text-pretty text-muted-foreground">
                 Confira um certificado pelo link ou QR Code que o candidato compartilhou, sem criar conta. A página
-                mostra nome, trilha, data, as três notas e se o certificado é válido.
+                mostra o certificado com nome, trilha, data de emissão, identificador, QR Code e se o certificado é
+                válido. As notas ficam apenas no relatório do candidato.
               </p>
             </div>
           </div>

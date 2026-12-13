@@ -288,9 +288,6 @@ describe("CertificateDocumentView", () => {
     candidateName: "Ana Exemplo",
     track: "data_engineer",
     issuedAt: "2026-12-11T10:00:00Z",
-    technicalScore: REPORT.technicalScore,
-    reasoningScore: REPORT.reasoningScore,
-    independenceScore: REPORT.independenceScore,
   };
   const HASH = "ab".repeat(32);
 

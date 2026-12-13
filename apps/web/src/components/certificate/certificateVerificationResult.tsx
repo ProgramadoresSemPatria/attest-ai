@@ -16,6 +16,8 @@ type CertificateVerificationResultProps = {
   /** The route param exactly as received: never trimmed, lower-cased or decoded again. */
   certificateId: string;
   verify: VerifyCertificate;
+  /** Configured `PUBLIC_ORIGIN` read on the server, never from the request. */
+  origin?: string | null;
 };
 
 /**
@@ -27,7 +29,11 @@ type CertificateVerificationResultProps = {
  * that throws, or answers anything other than one of the four agreed results with a well-formed summary,
  * shows "unavailable", never a certificate. Nothing about the failure reaches the page.
  */
-export async function CertificateVerificationResult({ certificateId, verify }: CertificateVerificationResultProps) {
+export async function CertificateVerificationResult({
+  certificateId,
+  verify,
+  origin = null,
+}: CertificateVerificationResultProps) {
   if (!isCertificateId(certificateId)) return <CertificateVerificationView result={NOT_FOUND} />;
 
   // `unknown`: `toViewResult` re-checks the answer whatever `verify`'s type promises.
@@ -40,6 +46,8 @@ export async function CertificateVerificationResult({ certificateId, verify }: C
   return (
     <CertificateVerificationView
       result={toViewResult(answer)}
+      certificateId={certificateId}
+      origin={origin}
       retryHref={`${ROUTES.VERIFY_CERTIFICATE}/${certificateId}`}
     />
   );

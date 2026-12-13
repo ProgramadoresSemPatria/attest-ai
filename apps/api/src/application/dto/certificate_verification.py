@@ -16,19 +16,17 @@ from src.domain.value_objects.track import Track
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PublicCertificateSummary:
-    """The BR-009 summary of a valid certificate: exactly these six fields, and nothing else.
+    """The BR-009 summary of a valid certificate: exactly these three fields, and nothing else.
 
-    Never the salt, the assessment id, the format, the identifier, an account id or any assessment data. Built
-    field by field from a record that verified, never by copying a record or a row wholesale. No field shows
-    in the repr: the name and scores are candidate data, kept out of logs and tracebacks.
+    Never the scores (owner-only, on the candidate's report), the salt, the assessment id, the format,
+    the identifier, an account id or any assessment data. Built field by field from a record that verified,
+    never by copying a record or a row wholesale. No field shows in the repr: the name is candidate data,
+    kept out of logs and tracebacks.
     """
 
     candidate_name: str = field(repr=False)
     track: Track = field(repr=False)
     issued_at: datetime = field(repr=False)
-    technical_score: int = field(repr=False)
-    reasoning_score: int = field(repr=False)
-    independence_score: int = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)

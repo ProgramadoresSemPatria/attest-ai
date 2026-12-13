@@ -90,12 +90,9 @@ class CertificateVerification:
 
 
 def _public_summary(record: CertificateRecord) -> PublicCertificateSummary:
-    """The BR-009 fields, copied one by one from a record that verified."""
+    """The BR-009 fields, copied one by one from a record that verified (no scores)."""
     return PublicCertificateSummary(
         candidate_name=record.candidate_name,
         track=record.track,
         issued_at=record.issued_at,
-        technical_score=record.technical_score,
-        reasoning_score=record.reasoning_score,
-        independence_score=record.independence_score,
     )

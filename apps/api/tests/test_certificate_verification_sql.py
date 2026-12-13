@@ -108,9 +108,6 @@ async def test_stored_golden_vectors_verify(
             candidate_name=record.candidate_name,
             track=record.track,
             issued_at=record.issued_at,
-            technical_score=record.technical_score,
-            reasoning_score=record.reasoning_score,
-            independence_score=record.independence_score,
         )
     )
 
@@ -129,8 +126,6 @@ async def test_read_back_values_keep_their_exact_types(
     assert type(summary.issued_at) is datetime
     assert summary.issued_at.utcoffset() is not None
     assert summary.issued_at == datetime(2026, 12, 12, 14, 3, 7, tzinfo=UTC)
-    for score in (summary.technical_score, summary.reasoning_score, summary.independence_score):
-        assert type(score) is int
 
 
 async def test_unknown_identifier_is_not_found(

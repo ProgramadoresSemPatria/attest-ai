@@ -73,9 +73,6 @@ SUMMARY_FIELDS = (
     "candidate_name",
     "track",
     "issued_at",
-    "technical_score",
-    "reasoning_score",
-    "independence_score",
 )
 
 
@@ -148,9 +145,6 @@ async def test_golden_vectors_verify_with_their_exact_summary(stored: StoredCert
             candidate_name=record.candidate_name,
             track=record.track,
             issued_at=record.issued_at,
-            technical_score=record.technical_score,
-            reasoning_score=record.reasoning_score,
-            independence_score=record.independence_score,
         )
     )
     assert certificates.lookups == [stored.certificate_hash]
@@ -161,13 +155,9 @@ async def test_reference_vector_summary_holds_each_value_in_its_own_field() -> N
 
     assert isinstance(result, VerificationValid)
     summary = result.summary
-    # Literal ADR values: three distinct scores catch any swap between them.
     assert summary.candidate_name == "Maria Silva"
     assert summary.track is Track.DATA_ENGINEER
     assert summary.issued_at == datetime(2026, 12, 12, 14, 3, 7, tzinfo=UTC)
-    assert summary.technical_score == 87
-    assert summary.reasoning_score == 74
-    assert summary.independence_score == 91
 
 
 async def test_name_refused_only_at_issue_still_verifies() -> None:
@@ -447,7 +437,17 @@ async def test_summary_holds_no_private_value() -> None:
 
     assert isinstance(result, VerificationValid)
     summary = result.summary
-    for private in ("salt", "assessment_id", "format", "certificate_hash", "account_id", "record"):
+    for private in (
+        "salt",
+        "assessment_id",
+        "format",
+        "certificate_hash",
+        "account_id",
+        "record",
+        "technical_score",
+        "reasoning_score",
+        "independence_score",
+    ):
         assert not hasattr(summary, private)
     values = [getattr(summary, name) for name in SUMMARY_FIELDS]
     assert V1_SALT not in values
@@ -460,7 +460,7 @@ async def test_summary_is_immutable() -> None:
 
     assert isinstance(result, VerificationValid)
     with pytest.raises(dataclasses.FrozenInstanceError):
-        result.summary.technical_score = 100  # type: ignore[misc]
+        result.summary.candidate_name = "Other"  # type: ignore[misc]
 
 
 async def test_reprs_show_no_candidate_data_or_score() -> None:

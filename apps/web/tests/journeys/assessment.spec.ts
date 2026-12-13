@@ -63,9 +63,18 @@ test("an assessment goes from its start to a certificate anyone can check (BR-00
     await expect(recruiter.getByRole("heading", { name: "Certificado válido" })).toBeVisible();
     await expect(recruiter.getByText(stack.candidateName)).toBeVisible();
     await expect(recruiter.getByText("Data Engineer")).toBeVisible();
-    // Only the summary: nothing of the account, the code or the interview (BR-009).
+    // Only the summary: nothing of the account, scores, code or interview (BR-009).
     const shown = await recruiter.locator("body").innerText();
-    for (const hidden of [stack.accounts.candidate, "shop_orders", ...stack.answers]) expect(shown).not.toContain(hidden);
+    for (const hidden of [
+      stack.accounts.candidate,
+      "shop_orders",
+      "Competência técnica",
+      "Raciocínio",
+      "Independence Score",
+      ...stack.answers,
+    ]) {
+      expect(shown).not.toContain(hidden);
+    }
     await expectNoSidewaysScroll(recruiter);
     await recruiter.context().close();
   });

@@ -34,7 +34,7 @@ describe("PrivacyPolicyView", () => {
     assert.match(text, /telemetria/);
     assert.match(text, /não bloqueia o envio nem reprova ninguém por conta própria/);
     assert.match(text, /não aparecer em mecanismos de busca/);
-    assert.match(text, /jamais exibe seu e-mail, seu código, as execuções, a telemetria, a entrevista ou o feedback/);
+    assert.match(text, /jamais exibe seu e-mail, suas notas, seu código, as execuções, a telemetria, a entrevista ou o feedback/);
   });
 
   it("explains session cookies and browser drafts in plain language and avoids forbidden CONTEXT.md terms", () => {

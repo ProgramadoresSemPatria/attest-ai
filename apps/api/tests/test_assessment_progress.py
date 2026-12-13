@@ -217,7 +217,8 @@ async def test_br007_both_parts_solved_a_good_defense_passes_and_the_certificate
     assert (await client.put("/api/v1/account/name", json={"name": NAME})).status_code == 200
     issued = await client.post("/api/v1/certificate/generate", json=issue)
     assert issued.status_code == 201, issued.text
-    assert issued.json()["certificate"]["technicalScore"] == 100
+    assert set(issued.json()["certificate"]) == {"candidateName", "track", "issuedAt"}
+    assert issued.json()["certificate"]["candidateName"] == NAME
 
     # Feedback after the end, on a finished assessment (BR-015).
     written = await client.post(f"{ASSESSMENTS}/{assessment}/feedback")
