@@ -4,15 +4,19 @@ import { BookOpen } from "lucide-react";
 import { redirect } from "next/navigation";
 import { useState } from "react";
 
+import { CameraPreview } from "@/components/assessment/cameraPreview";
 import { ChallengeSkeleton } from "@/components/assessment/challengeSkeleton";
 import { ChallengeTimer } from "@/components/assessment/challengeTimer";
 import { ChallengeWorkspace } from "@/components/assessment/challengeWorkspace";
 import { DocumentationPanel } from "@/components/assessment/documentationPanel";
+import { ExamIntegrityGate } from "@/components/assessment/examIntegrityGate";
 import { AppHeader } from "@/components/header/appHeader";
 import { Button } from "@/components/ui/button";
 import { ROUTES } from "@/constants/routes";
 import { TRACK_LABELS } from "@/constants/tracks";
 import { useChallenge } from "@/hooks/useChallenge";
+import { useChallengeTelemetry } from "@/hooks/useChallengeTelemetry";
+import { useExamIntegrity } from "@/hooks/useExamIntegrity";
 
 type ChallengePageClientProps = { sessionId: string };
 
@@ -20,6 +24,9 @@ export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
   const challenge = useChallenge(sessionId);
   // Once opened, the panel stays mounted when closed so the iframe keeps its page and never reloads (BR-005).
   const [docsState, setDocsState] = useState<"closed" | "open" | "hidden">("closed");
+  const open = challenge.data?.status === "open";
+  const integrity = useExamIntegrity(open);
+  const telemetry = useChallengeTelemetry();
   const status = challenge.error?.data?.httpStatus;
 
   // No session: same as the home page.
@@ -82,35 +89,51 @@ export function ChallengePageClient({ sessionId }: ChallengePageClientProps) {
 
   return (
     <div className="flex flex-1 flex-col lg:h-dvh lg:max-h-dvh">
-      <AppHeader>
-        <div className="flex items-center gap-4">
-          <p className="text-sm text-muted-foreground">{TRACK_LABELS[data.track]} · Desafio</p>
-          <ChallengeTimer deadline={data.deadline} />
-        </div>
-      </AppHeader>
-      <main className="flex min-w-0 flex-1 flex-col lg:min-h-0 lg:flex-row">
-        <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
-          <ChallengeWorkspace
-            challenge={data}
-            toolbarAction={
-              <Button
-                type="button"
-                variant={docsOpen ? "secondary" : "outline"}
-                size="sm"
-                aria-expanded={docsOpen}
-                onClick={toggleDocs}
-                className="h-11 gap-1.5 px-3 sm:h-9"
-              >
-                <BookOpen aria-hidden className="size-4" />
-                Documentação
-              </Button>
-            }
-          />
-        </div>
-        {docsMounted && (
-          <DocumentationPanel track={data.track} open={docsOpen} onClose={() => setDocsState("hidden")} />
-        )}
-      </main>
+      <ExamIntegrityGate
+        stage="challenge"
+        blocked={integrity.blocked}
+        reason={integrity.reason}
+        fullscreenSupported={integrity.fullscreenSupported}
+        pending={integrity.pending}
+        error={integrity.error}
+        deadline={data.deadline}
+        onEnter={integrity.enter}
+      >
+        <AppHeader>
+          <div className="flex items-center gap-4">
+            <p className="text-sm text-muted-foreground">{TRACK_LABELS[data.track]} · Desafio</p>
+            <ChallengeTimer deadline={data.deadline} />
+          </div>
+        </AppHeader>
+        <main className="flex min-w-0 flex-1 flex-col lg:min-h-0 lg:flex-row">
+          <div className="flex min-w-0 flex-1 flex-col lg:min-h-0">
+            <ChallengeWorkspace
+              challenge={data}
+              onEditorPaste={telemetry.recordPaste}
+              getTelemetry={() => telemetry.snapshot(integrity.getTabSwitches())}
+              toolbarAction={
+                <div className="flex items-center gap-2">
+                  <CameraPreview stream={integrity.cameraStream} />
+                  <Button
+                    type="button"
+                    variant={docsOpen ? "secondary" : "outline"}
+                    size="sm"
+                    aria-expanded={docsOpen}
+                    onClick={toggleDocs}
+                    className="h-11 gap-1.5 px-3 sm:h-9"
+                  >
+                    <BookOpen aria-hidden className="size-4" />
+                    Documentação
+                  </Button>
+                </div>
+              }
+            />
+          </div>
+          {docsMounted && (
+            <DocumentationPanel track={data.track} open={docsOpen} onClose={() => setDocsState("hidden")} />
+          )}
+        </main>
+      </ExamIntegrityGate>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ClipboardEvent, type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
 import { ChallengeBrief, ChallengeMaterials } from "@/components/assessment/challengeStatement";
@@ -15,10 +15,15 @@ import { ROUTES } from "@/constants/routes";
 import { cn } from "@/lib/utils";
 import { useDrafts } from "@/hooks/useDrafts";
 import { useSubmitSolution } from "@/hooks/useSubmitSolution";
-import type { ChallengePart, OpenChallenge } from "@/schemas/assessment";
+import type { ChallengePart, ChallengeTelemetry, OpenChallenge } from "@/schemas/assessment";
 import { getErrorMessage } from "@/utils/errorMessage";
 
-type ChallengeWorkspaceProps = { challenge: OpenChallenge; toolbarAction?: ReactNode };
+type ChallengeWorkspaceProps = {
+  challenge: OpenChallenge;
+  toolbarAction?: ReactNode;
+  onEditorPaste?: (event: ClipboardEvent<HTMLDivElement>) => void;
+  getTelemetry?: () => ChallengeTelemetry;
+};
 
 const isBlank = (code: string) => code.trim() === "";
 
@@ -37,7 +42,7 @@ const LANGUAGE_LABELS = { sql: "SQL", typescript: "TypeScript", python: "Python"
  * at a time (statement, tables or files, editor) and the submit bar stays at the bottom; every section stays
  * mounted, so the editor keeps its code and undo history.
  */
-export function ChallengeWorkspace({ challenge, toolbarAction }: ChallengeWorkspaceProps) {
+export function ChallengeWorkspace({ challenge, toolbarAction, onEditorPaste, getTelemetry }: ChallengeWorkspaceProps) {
   const { id: sessionId, scenario, parts } = challenge;
   // Each part's code, kept in this browser too: moving between parts or reloading keeps it (BR-020).
   const { codes, setCode, clear } = useDrafts(sessionId, parts);
@@ -54,8 +59,9 @@ export function ChallengeWorkspace({ challenge, toolbarAction }: ChallengeWorksp
   const multiple = parts.length > 1;
 
   function handleSubmit() {
+    const telemetry = getTelemetry?.();
     submission.mutate(
-      { sessionId, solutions: codes },
+      telemetry ? { sessionId, solutions: codes, telemetry } : { sessionId, solutions: codes },
       {
         onSuccess: ({ status }) => {
           // Taken: the drafts are not needed any more, and must not stay on a shared computer.
@@ -118,7 +124,7 @@ export function ChallengeWorkspace({ challenge, toolbarAction }: ChallengeWorksp
               </div>
             </div>
             <div className={cn("flex flex-col lg:min-h-0", view !== "editor" && "max-md:hidden")}>
-              <div className="h-96 lg:h-auto lg:min-h-0 lg:flex-1">
+              <div className="h-96 lg:h-auto lg:min-h-0 lg:flex-1" onPasteCapture={onEditorPaste}>
                 <CodeEditor
                   language={part.kind}
                   value={codes[index] ?? ""}

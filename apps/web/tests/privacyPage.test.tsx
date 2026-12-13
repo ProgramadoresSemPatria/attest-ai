@@ -52,4 +52,11 @@ describe("PrivacyPolicyView", () => {
   it("warns that the contact repository is public, so a data request carries no personal data", () => {
     assert.match(text, /O repositório é público: ao abrir a solicitação, não inclua seu e-mail, seu nome/);
   });
+
+  it("states why the camera is requested and that video is never recorded, photographed, sent or stored (BR-021)", () => {
+    assert.match(text, /câmera/i);
+    assert.match(text, /sem áudio/i);
+    assert.match(text, /nunca é gravada/i);
+    assert.match(text, /enviada/i);
+  });
 });

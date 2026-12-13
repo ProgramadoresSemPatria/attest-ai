@@ -28,6 +28,11 @@ const SUMMARY_ROWS: ReadonlyArray<SummaryRow> = [
     visibility: "Uso interno na avaliação (nunca público).",
   },
   {
+    data: "Câmera durante a prova",
+    purpose: "Apoiar a integridade do ambiente de prova enquanto você resolve o desafio e a entrevista (somente vídeo, sem áudio).",
+    visibility: "Só o seu navegador (nunca gravada, fotografada, enviada ou guardada).",
+  },
+  {
     data: "Resumo do certificado",
     purpose: "Permitir que um recrutador confirme a autenticidade pelo link ou QR Code.",
     visibility: "Quem tiver o link ou QR Code do certificado (fora de buscadores).",
@@ -131,6 +136,13 @@ export function PrivacyPolicyContent() {
           quando você cola texto (e o trecho colado), quando troca de aba e o tempo gasto. Isso não bloqueia o envio nem
           reprova ninguém por conta própria: serve apenas para orientar perguntas da entrevista sobre o que foi entregue
           e compor o Independence Score.
+        </p>
+        <p className="text-base leading-relaxed text-pretty text-muted-foreground">
+          Antes de iniciar e durante o desafio e a entrevista, também pedimos acesso à{" "}
+          <span className="text-foreground">câmera</span> (somente vídeo, sem áudio) para apoiar a integridade do
+          ambiente da prova. A imagem aparece apenas em uma miniatura local para você no próprio navegador: ela nunca é
+          gravada, fotografada, enviada aos nossos servidores nem guardada em nenhum lugar, e a câmera é desligada
+          assim que você sai da prova.
         </p>
       </section>
 
