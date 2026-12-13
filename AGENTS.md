@@ -106,7 +106,7 @@ apps/api/
 apps/web/src/
 ├── app/                 # routes only: each page.tsx is a server component (metadata) rendering the
 │                        # xxxPageClient.tsx beside it; login, signup, forgotPassword, verifyEmail,
-│                        # resetPassword, / (the landing or the dashboard, by session:
+│                        # resetPassword, privacy (public, no session or API), / (the landing or the dashboard, by session:
 │                        # `utils/homeView.ts`), not-found, error, global-error; api/ (tRPC and the /api/v1 proxy),
 │                        # verify/[certificateId] (public, no login), assessment/new (track and rules,
 │                        # then the start), assessment/[sessionId] and results/[sessionId] (the
@@ -119,6 +119,7 @@ apps/web/src/
 │   │                    # here (doctor.config.json)
 │   ├── providers/       # Providers.tsx: TanStack Query, the tRPC client and the toasts (sonner)
 │   ├── landing/         # the logged-out /: server components that read no session and call no API
+│   ├── privacy/         # the static privacy policy (/privacy) and its sign-up dialog; reads no session and calls no API
 │   ├── dashboard/       # the logged-in dashboard's view (in progress, certificates, history; each list
 │                        # loading, unavailable, failed or ready) and the abandon dialog; view types in
 │                        # schemas/dashboard.ts, which the BFF maps FastAPI's lists into once they exist

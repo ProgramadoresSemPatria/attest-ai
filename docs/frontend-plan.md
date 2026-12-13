@@ -128,7 +128,7 @@ Built. Mode: persuade, but sober. No invented numbers, customers or testimonials
 +--------------------------------------------------------------------+
 ```
 
-States: none; it opens with the API down. The privacy link waits for `/privacy`: the page never links to a route that does not exist. Components: Button, Badge.
+States: none; it opens with the API down. Its footer links to `/privacy`. Components: Button, Badge.
 
 ### Dashboard (`/`, logged in)
 
@@ -162,7 +162,11 @@ States: none; it opens with the API down. The privacy link waits for `/privacy`:
 
 ### Sign-up (`/signup`)
 
-Already built; adds the "Nome completo" field (help text "Aparece no seu certificado.") and a required Checkbox ➕ "Li e aceito a Política de privacidade", the link opening a Dialog ➕. Existing states stay (validation, 429, 503).
+Already built; adds a notice opening the privacy policy in a Dialog, covering both e-mail sign-up and Google or GitHub login. Collecting the candidate's name stays at certificate issue (`CertificatePanel`) until the PRD's name-screen task settles whether an earlier step asks for it. Existing states stay (validation, 429, 503).
+
+### Privacy policy (`/privacy`)
+
+Built. Mode: read (`max-w-180`, 720 px). Public, reads no session and calls no API: a summary table (cards on phones) followed by prose sections covering account data, assessment data and telemetry (BR-005), what is public on `/verify/[certificateId]` and what never is (BR-009), session cookies and local drafts (BR-012, BR-016, BR-020), the AI and execution services (ADR 0001, ADR 0002, ADR 0011), and candidate controls under LGPD. The same content renders inside the Dialog on `/signup`.
 
 ### Start an assessment (`/assessment/new`)
 

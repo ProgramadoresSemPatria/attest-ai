@@ -9,9 +9,9 @@ import { LandingPage } from "@/components/landing/landingPage";
 const markup = renderToStaticMarkup(<LandingPage />);
 
 describe("LandingPage", () => {
-  it("links only to pages that exist: home, login and sign-up", () => {
+  it("links only to pages that exist: home, login, privacy and sign-up", () => {
     const hrefs = new Set([...markup.matchAll(/href="([^"]+)"/g)].map(([, href]) => href));
-    assert.deepEqual([...hrefs].sort(), ["/", "/login", "/signup"]);
+    assert.deepEqual([...hrefs].sort(), ["/", "/login", "/privacy", "/signup"]);
   });
 
   it("states the BR-005 rule: no AI assistants, documentation and web search allowed", () => {

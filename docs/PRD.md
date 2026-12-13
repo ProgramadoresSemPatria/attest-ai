@@ -305,7 +305,8 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [ ] Decide D-07 (e-mail provider): Resend over its HTTP API wired as the provisional choice; closes once the sender domain is verified and D-04 is decided. Without `RESEND_API_KEY` and `EMAIL_FROM` auth answers 503 in prod and e-mails are printed to the log outside prod
 - [x] Sign-up, login and recovery screens in the web
 - [x] Auth screens on their own routes (`/login`, `/signup`, `/forgotPassword`, `/verifyEmail`, `/resetPassword`), forms validated with react-hook-form and zod, toasts for confirmations, pt-BR 404 and error pages
-- [x] Landing page on `/` for whoever has no session, with "Entrar" and "Criar conta"; a session opens the dashboard on the same address. It mentions the public verification page (BR-009) and has no privacy link until that page exists
+- [x] Landing page on `/` for whoever has no session, with "Entrar" and "Criar conta"; a session opens the dashboard on the same address. It mentions the public verification page (BR-009) and links to `/privacy` in the footer
+- [x] Static privacy policy on `/privacy` and in a dialog on `/signup` (BR-005, BR-008, BR-009, BR-011, BR-012, BR-016, BR-020): what is stored for the account, the assessment and the certificate, what appears on the public verification page and what never does, the session cookies and browser drafts, the AI and execution services, and the PoC controls; reads no session and calls no API
 - [x] Logged-in header: the wordmark, a centre slot for the assessment pages and an account menu with the e-mail and logout
 - [x] Login with Google and GitHub: accounts linked by the provider's id, one account per e-mail, each provider off without its credentials (BR-016, ADR 0007)
 - [x] Tests for BR-016, with the providers faked
