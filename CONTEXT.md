@@ -55,7 +55,7 @@ The scenario written by the AI for an assessment, or filled from **Blueprints** 
 _Avoid_: question, exercise, problem.
 
 **Part**:
-One step of a challenge's scenario, solved in order: a statement, the starter code the candidate edits, the visible tables or files and tests, and, kept on the server, the expected solution, the hidden checks and the **Prepared questions** (BR-002). Code: `ChallengePart`, `parts`.
+One step of a challenge's scenario, solved in any order: the candidate moves between parts freely until the **Submission** (BR-020). It holds a statement, the starter code the candidate edits, the visible tables or files and tests, and, kept on the server, the expected solution, the hidden checks and the **Prepared questions** (BR-002). Code: `ChallengePart`, `parts`.
 _Avoid_: step, stage, task, section, exercise.
 
 **Blueprint**:
@@ -69,6 +69,10 @@ _Avoid_: question bank, quiz, follow-up.
 **Seed**:
 The value that generates the challenge; it draws the **Blueprints** of a filled one and fills their gaps.
 _Avoid_: template.
+
+**Draft**:
+The code of one **Part** kept in the candidate's browser while the challenge time runs, so moving between parts or reloading keeps it; never graded and never sent before the **Submission**, cleared after it (BR-020). Code: `drafts`, `useDrafts`.
+_Avoid_: autosave, cache, saved answer.
 
 **Execution**:
 Running the candidate's solution in the isolated environment and getting the test results (BR-003, BR-004, ADR 0002). Code: `SqlExecutor`, `SqlRun`.

@@ -241,6 +241,15 @@ New ids continue from the highest one; a removed requirement keeps its id retire
   - An execution after the challenge time ended, or after the assessment left `in_progress`, is refused with status 409.
   - An execution for another account's assessment answers 404.
 
+### BR-020: Moving between parts before submitting
+
+- **Rule:** while the challenge time runs, the candidate moves freely between the parts, forward and back, as many times as they like, and edits any of them; the 60 minutes of BR-017 cover the whole challenge, not each part. The code of each part is kept as a draft in the candidate's browser, so moving between parts or reloading the page does not lose it; a draft is never graded and never reaches the server before the submission. The submission sends the code of every part at once, and after it no part can change: the candidate goes to the interview and cannot come back to the challenge. A draft kept on the server, surviving a change of device, is left for a later version.
+- **Why:** a candidate solves the parts in the order that suits them, as in any written test, and goes back to one after solving another. Sending everything once keeps the interview about one fixed solution (BR-006). The browser draft costs no server work and survives the usual accidents (a reload, a closed tab); since only the submission is graded (BR-004), a lost or forged draft changes nothing on the server.
+- **Acceptance criteria:**
+  - A candidate who writes in part 1, moves to part 2 and back finds part 1's code as they left it.
+  - Reloading the challenge page in the same browser shows each part's code as it was before the reload.
+  - The submission carries the code of every part; a part left blank or as its starter code counts as unanswered (BR-006).
+  - Once the submission is taken, the browser no longer keeps the drafts, and the challenge page no longer opens for editing.
 ## Release plan
 
 Steps in order. A step starts only when the steps it depends on are `done`.
@@ -317,6 +326,7 @@ Steps in order. A step starts only when the steps it depends on are `done`.
 - [x] Check every generated part before it is shown: the expected solution passes and the starter code does not already solve the part (BR-002, BR-007)
 - [x] `POST /challenge/submit`: runs the tests on the server and returns the result (BR-004, BR-017). One code per part, blank allowed; a blank part or the starter code is unanswered (0 hidden tests, no question); the parts run in parallel through `run_part_tests`, outside the AI deadline; accepted until 30 s after the deadline; `ExecutionBusy` and `ChallengeDefect` answer 503 and store nothing; no part answered ends the assessment as not passed with no interview; the 30 executions block `/challenge/execute`, never the submission; a result sent by the browser is ignored
 - [x] Monaco Editor on the challenge screen, with the statement, the tables and a confirmed submission, on the real API: the scenario, then one tab per part by its kind (SQL with its visible tables; TypeScript or Python with the read-only files and visible tests), each with its own editor seeded with the starter code and a run on the visible data or tests; a blank or unchanged part can be sent, and the confirmation says it counts unanswered (and that none answered ends the assessment as not passed); every part goes in one submission, then the interview or the results open
+- [x] Challenge drafts in the browser: each part's code is kept in localStorage per assessment, so moving between parts or reloading keeps it, and cleared once the submission is taken (BR-020)
 - [ ] Challenge timer and the mobile tabs (Enunciado, Tabelas, Editor) on the challenge screen. The timer is built: the time left from the deadline FastAPI stored, a display only (BR-017); the mobile tabs are not
 - [x] The web's assessment BFF on the real API: every procedure (start, challenge, run, submit, interview, results, abandon) reads the contract in `docs/assessment-api.md`, checked against a scripted FastAPI and, with scripted AI, against the real API over HTTP and through the challenge and results screens in a browser (2026-12-12, PostgreSQL 16 and Redis 7 in local containers). The browser's telemetry is the task below (BR-005)
 - [x] Per-IP and per-assessment limits (BR-010): 20 assessments per IP per hour on `POST /challenge/generate` and 30 executions per assessment on `POST /challenge/execute`
