@@ -16,7 +16,7 @@ import { httpStatus } from "@/utils/assessmentResults";
 type ResultsPageClientProps = { sessionId: string; origin: string | null };
 
 export function ResultsPageClient({ sessionId, origin }: ResultsPageClientProps) {
-  const { results, report, feedback, retryReport, retryFeedback, reload } = useAssessmentResults(sessionId);
+  const { results, report, feedback, tracks, retryReport, retryFeedback, reload } = useAssessmentResults(sessionId);
   const status = results.error ? httpStatus(results.error) : null;
 
   // No session: same as the other logged-in pages.
@@ -73,6 +73,7 @@ export function ResultsPageClient({ sessionId, origin }: ResultsPageClientProps)
         results={results.data}
         report={report}
         feedback={feedback}
+        tracks={tracks}
         onRetryReport={retryReport}
         onRetryFeedback={retryFeedback}
         onReload={reload}

@@ -53,8 +53,8 @@ export function AbandonAssessmentDialog({ trackLabel, pending, onConfirm }: Aban
         <AlertDialogHeader>
           <AlertDialogTitle>Abandonar a avaliação?</AlertDialogTitle>
           <AlertDialogDescription>
-            Ela conta como não aprovada e nenhum certificado será emitido. Uma nova avaliação de {trackLabel} só
-            abre depois do período de espera.
+            Ela conta como não aprovada e nenhum certificado será emitido. Uma nova avaliação, de{" "}
+            {trackLabel} ou de outra trilha, só abre depois do período de espera.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

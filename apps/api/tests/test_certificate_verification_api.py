@@ -50,9 +50,6 @@ SUMMARY_KEYS = {
     "candidateName",
     "track",
     "issuedAt",
-    "technicalScore",
-    "reasoningScore",
-    "independenceScore",
 }
 NOT_FOUND_BODY = {"error": {"code": "NOT_FOUND", "message": "Not found."}}
 INVALID_BODY = {"status": "invalid"}
@@ -142,9 +139,6 @@ async def test_golden_vectors_answer_valid_with_the_public_summary(
             "candidateName": record.candidate_name,
             "track": record.track.value,
             "issuedAt": record.issued_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "technicalScore": record.technical_score,
-            "reasoningScore": record.reasoning_score,
-            "independenceScore": record.independence_score,
         },
     }
     _assert_no_store(response)
@@ -157,10 +151,10 @@ async def test_reference_vector_body_is_exact(
 
     response = await http.get(ROUTE.format(V1_DIGEST))
 
-    # Literal ADR 0004 values; the raw bytes, so a key order or a format change shows here.
+    # Literal ADR 0004 values; raw bytes catch key order or format changes (no scores, BR-009).
     assert response.content == (
         b'{"status":"valid","certificate":{"candidateName":"Maria Silva","track":"data_engineer",'
-        b'"issuedAt":"2026-12-12T14:03:07Z","technicalScore":87,"reasoningScore":74,"independenceScore":91}}'
+        b'"issuedAt":"2026-12-12T14:03:07Z"}}'
     )
 
 
@@ -583,3 +577,26 @@ def test_unreachable_database_answers_500_no_store_and_shuts_down_cleanly(
     assert V1_DIGEST not in _server_log(caplog)
     assert len(engines.created) == 1
     assert engines.disposed_once_each()
+
+
+async def test_public_verification_omits_all_scores_br_009(
+    repository: SqlCertificateRepository, http: AsyncClient
+) -> None:
+    """BR-009: scores stay in the stored canonical record and hash, never in the public API response."""
+    await _store(repository, V1)
+    response = await http.get(ROUTE.format(V1_DIGEST))
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body["certificate"]) == {"candidateName", "track", "issuedAt"}
+    raw = response.text
+    forbidden_values = (
+        "technicalScore",
+        "reasoningScore",
+        "independenceScore",
+        "finalScore",
+        "87",
+        "74",
+        "91",
+    )
+    for forbidden in forbidden_values:
+        assert forbidden not in raw, f"score leaked in public verification response: {forbidden}"

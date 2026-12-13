@@ -89,3 +89,40 @@ The amendment above left the canonical record to be fixed before the first certi
 - The account needs a name before the first certificate is issued, entered under the name rules above.
 - Changing v1 after the first certificate means a v2 format; before it, a change updates the reference vector in the same change.
 - Look-alike letters from other scripts, and invisible marks after a base character, are not refused; the name is self-declared.
+
+## Amendment (2026-12-13: scores stay in canonical record v1, omitted from public and issue responses)
+
+Product owner decision on 2026-12-13 (BR-009): assessment scores are private to the logged-in candidate on their results page and are never exposed on the public verification page or in certificate API responses.
+
+- **Canonical record v1 and storage do not change.** `technical_score`, `reasoning_score` and `independence_score` remain in `CertificateRecord`, in the `certificates` table and in the SHA-256 hash computation. Every existing certificate hash and reference vector stays valid, and no database migration is required.
+- **Server-enforced public summary.** `GET /api/v1/certificate/{certificate_hash}` and `POST /api/v1/certificate/generate` return only `candidateName`, `track` and `issuedAt` in `CertificateSummaryResponse` (three fields instead of six). Hiding scores only in the browser is rejected.
+- **Verification still checks tampered scores.** Because the three scores remain part of the canonical bytes hashed with the salt, altering any stored score column still causes digest verification to fail and answer `invalid` with no data.
+
+### Rejected in this amendment
+
+- **Dropping scores from canonical record v1 or migrating the table.** Would break every existing certificate hash, require a v2 format and a migration, and lose integrity detection over stored scores.
+- **Hiding scores only in the web UI.** Any caller querying `GET /api/v1/certificate/{hash}` directly would still receive the candidate's scores, violating BR-009.
+
+### Consequences of the amendment
+
+- The recruiter sees the certificate model (valid status, candidate name, track, issue date, identifier and QR Code) without scores.
+- The candidate sees their three scores and final score only when logged in on their results page.
+- Zero migrations and zero invalidation of issued certificates.
+
+## Amendment (2026-12-13: the language is how a certificate is shown, not part of its record)
+
+The product owner wants the certificate in Portuguese and, after the MVP, in English too (D-14). The sheet and the verification page are in Portuguese today, and this fixes how the second language is added.
+
+- **One certificate, two ways to show it.** The language changes only the labels and the date format. The record, the salt, the hash, the link and the QR Code stay the same, and BR-008's one certificate per assessment holds. The candidate and the recruiter switch the language on the page; nothing is requested, approved or issued again.
+- **The labels are translated by hand.** The public summary has no free text, so no translation service takes part (D-08). The candidate's name is never translated.
+- **The link carries no language.** QR Codes already issued open `/verify/<id>` and must keep opening.
+
+### Rejected in this amendment
+
+- **A second certificate in English.** It looks natural to a recruiter, but it gives one result two identifiers, breaks BR-008, and a removal would have to find both.
+- **The language as a field of record v1.** Every certificate would state it, but v1 is frozen once the first certificate is issued, and the language of the labels says nothing about the result.
+
+### Consequences of the amendment
+
+- A certificate issued before English exists can be shown in English with no migration.
+- An English page of an assessment taken in Portuguese may read as proof of English. If assessments are offered in English, whether the certificate states the language of the assessment is still open (D-14): that is a fact about the result, so it would need a new record format, and certificates already issued would not have it.

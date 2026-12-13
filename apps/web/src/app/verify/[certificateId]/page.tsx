@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { CertificateVerificationResult } from "@/components/certificate/certificateVerificationResult";
 import { CertificateVerificationSkeleton } from "@/components/certificate/certificateVerificationSkeleton";
 import { verifyCertificate } from "@/server/services/certificateVerification";
+import { publicOrigin } from "@/server/utils/publicOrigin";
 
 // Every state, valid included, stays out of search results: a certificate link is shared on purpose, not
 // published (BR-009). The proxy also sends `X-Robots-Tag: noindex` on this route.
@@ -34,5 +35,11 @@ export default function CertificateVerificationPage({ params }: PageProps<"/veri
 async function VerifiedCertificate({ params }: Pick<PageProps<"/verify/[certificateId]">, "params">) {
   await connection();
   const { certificateId } = await params;
-  return <CertificateVerificationResult certificateId={certificateId} verify={verifyCertificate} />;
+  return (
+    <CertificateVerificationResult
+      certificateId={certificateId}
+      verify={verifyCertificate}
+      origin={publicOrigin()}
+    />
+  );
 }

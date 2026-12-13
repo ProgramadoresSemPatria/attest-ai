@@ -4,6 +4,7 @@ from math import floor
 
 from src.domain.entities.report import PartResult, Report
 from src.domain.exceptions.report import InvalidScoreInput
+from src.domain.value_objects.not_passed_reason import NotPassedReason
 from src.domain.value_objects.track import Track
 
 PART_WEIGHTS: Mapping[Track, tuple[int, ...]] = {
@@ -45,18 +46,32 @@ def grade(track: Track, parts: Sequence[PartResult], *, reasoning: int, independ
         technical * TECHNICAL_WEIGHT + reasoning * REASONING_WEIGHT + independence * INDEPENDENCE_WEIGHT
     )
     final = weighted / 100
-    passed = (
-        final >= PASSING_FINAL
-        and reasoning >= PASSING_REASONING
-        and sum(is_solved(part) for part in parts) >= MIN_SOLVED_PARTS[track]
-    )
     return Report(
         technical=floor(technical),
         reasoning=reasoning,
         independence=independence,
         final=floor(final),
-        passed=passed,
+        passed=not _missed_rules(track, parts, reasoning=reasoning, final=final),
     )
+
+
+def not_passed_reasons(
+    track: Track, parts: Sequence[PartResult], report: Report
+) -> tuple[NotPassedReason, ...]:
+    """Every BR-007 pass rule a stored grade missed; empty when it passed. The minimum final score is a whole
+    number, so the shown score, rounded down, misses it exactly when the exact one does."""
+    return _missed_rules(track, parts, reasoning=report.reasoning, final=Fraction(report.final))
+
+
+def _missed_rules(
+    track: Track, parts: Sequence[PartResult], *, reasoning: int, final: Fraction
+) -> tuple[NotPassedReason, ...]:
+    missed = {
+        NotPassedReason.FEW_SOLVED_PARTS: sum(is_solved(part) for part in parts) < MIN_SOLVED_PARTS[track],
+        NotPassedReason.LOW_REASONING: reasoning < PASSING_REASONING,
+        NotPassedReason.LOW_FINAL_SCORE: final < PASSING_FINAL,
+    }
+    return tuple(reason for reason, is_missed in missed.items() if is_missed)
 
 
 def is_solved(part: PartResult) -> bool:

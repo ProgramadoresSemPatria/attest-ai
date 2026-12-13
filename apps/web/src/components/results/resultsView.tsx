@@ -9,8 +9,10 @@ import { Button } from "@/components/ui/button";
 import { RESULTS_COPY as COPY } from "@/constants/assessmentResults";
 import { ROUTES } from "@/constants/routes";
 import { TRACK_LABELS } from "@/constants/tracks";
-import type { AssessmentResults, Feedback, ReportScores as Scores } from "@/schemas/assessmentResults";
+import type { TrackAvailability } from "@/schemas/dashboard";
+import type { AssessmentResults, Feedback, NotPassedReason, ReportScores as Scores } from "@/schemas/assessmentResults";
 import { formatStartDate, type StepState } from "@/utils/assessmentResults";
+import { formatOpensOn } from "@/utils/dashboard";
 
 export const RESULTS_TITLE_ID = "results-title";
 
@@ -18,6 +20,8 @@ type ResultsViewProps = {
   results: AssessmentResults;
   report: StepState<Scores>;
   feedback: StepState<Feedback>;
+  /** Each track's availability as FastAPI says it; empty until read, or when it could not be. */
+  tracks: TrackAvailability[];
   onRetryReport: () => void;
   onRetryFeedback: () => void;
   onReload: () => void;
@@ -39,11 +43,13 @@ export function ResultsView({
   results,
   report,
   feedback,
+  tracks,
   onRetryReport,
   onRetryFeedback,
   onReload,
   certificate,
 }: ResultsViewProps) {
+  const endedWithoutPass = results.status === "not_passed" || results.status === "abandoned";
   const interviewOpen = OPEN_STATUSES.has(results.status) && !results.interviewFinished;
   return (
     <main aria-labelledby={RESULTS_TITLE_ID} className="mx-auto flex w-full max-w-180 flex-1 flex-col gap-8 px-4 py-8">
@@ -69,6 +75,7 @@ export function ResultsView({
           </Notice>
         ) : null}
         {results.status === "abandoned" ? <Notice>{COPY.abandoned}</Notice> : null}
+        {results.notPassedReasons.length > 0 ? <NotPassedReasons reasons={results.notPassedReasons} /> : null}
 
         <Step
           state={report}
@@ -89,6 +96,8 @@ export function ResultsView({
         >
           {(written) => <ReportFeedback feedback={written} />}
         </Step>
+
+        {endedWithoutPass ? <NextAttempt tracks={tracks} /> : null}
       </div>
 
       {results.status === "passed" ? certificate : null}
@@ -124,6 +133,48 @@ function Verdict({ results }: { results: AssessmentResults }) {
     return <p className="max-w-60 text-sm text-pretty text-muted-foreground sm:text-right">{COPY.verdictOpen}</p>;
   }
   return null;
+}
+
+const REASONS_TITLE_ID = "results-reasons-title";
+const NEXT_TITLE_ID = "results-next-title";
+
+/** Why it did not pass, as FastAPI says it: also when there is no score or feedback to show (BR-015). */
+function NotPassedReasons({ reasons }: { reasons: NotPassedReason[] }) {
+  return (
+    <section
+      aria-labelledby={REASONS_TITLE_ID}
+      className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-4 py-3"
+    >
+      <h2 id={REASONS_TITLE_ID} className="text-sm font-medium">
+        {COPY.notPassedTitle}
+      </h2>
+      <ul className="flex flex-col gap-1.5 text-sm text-pretty">
+        {reasons.map((reason) => (
+          <li key={reason}>{COPY.notPassedReasons[reason]}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** The tracks in their waiting period, with the day the server says each opens (BR-014). */
+function NextAttempt({ tracks }: { tracks: TrackAvailability[] }) {
+  const waiting = tracks.filter((track) => track.availability === "waiting");
+  if (waiting.length === 0) return null;
+  return (
+    <section aria-labelledby={NEXT_TITLE_ID} className="flex flex-col gap-1.5">
+      <h2 id={NEXT_TITLE_ID} className="text-base font-medium">
+        {COPY.nextAttempt}
+      </h2>
+      <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
+        {waiting.map((track) => (
+          <li key={track.track}>
+            <span translate="no">{TRACK_LABELS[track.track]}</span> reabre em {formatOpensOn(track.opensAt)}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 function Notice({ children }: { children: ReactNode }) {

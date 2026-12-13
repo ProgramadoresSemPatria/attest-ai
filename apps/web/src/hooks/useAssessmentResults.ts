@@ -52,8 +52,16 @@ export function useAssessmentResults(sessionId: string) {
   });
   const feedback = data === undefined ? null : feedbackState(data, reportValue, feedbackRequest);
 
+  // Read fresh, never from the dashboard's cache: this assessment's end is what starts the waits (BR-014).
+  const overview = useQuery({
+    ...trpc.assessment.getOverview.queryOptions(),
+    staleTime: 0,
+    enabled: data?.status === "not_passed" || data?.status === "abandoned",
+  });
+
   return {
     results,
+    tracks: overview.data?.tracks ?? [],
     report,
     feedback,
     retryReport: () => void reportRequest.refetch(),

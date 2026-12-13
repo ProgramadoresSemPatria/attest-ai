@@ -1,6 +1,14 @@
 import { expect, test } from "@playwright/test";
 
-import { expectDashboard, expectNoSidewaysScroll, logIn, openEditor, startAssessment, writeCode } from "./support/actions";
+import {
+  enterExam,
+  expectDashboard,
+  expectNoSidewaysScroll,
+  logIn,
+  openEditor,
+  startAssessment,
+  writeCode,
+} from "./support/actions";
 import { stack } from "./support/stack";
 
 test("an assessment is resumed from the dashboard with its draft, then abandoned (BR-014, BR-020)", async ({ page }) => {
@@ -17,6 +25,7 @@ test("an assessment is resumed from the dashboard with its draft, then abandoned
     await expectNoSidewaysScroll(page);
     await page.getByRole("link", { name: "Retomar" }).click();
     await expect(page).toHaveURL(challenge);
+    await enterExam(page);
     await openEditor(page, 1);
     await expect(page.getByText("kept_draft").filter({ visible: true })).toBeVisible();
   });

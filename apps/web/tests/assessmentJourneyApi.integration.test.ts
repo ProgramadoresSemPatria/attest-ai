@@ -224,6 +224,7 @@ describe("the candidate's journey through the BFF against a running FastAPI", { 
     });
     const results = await blank().assessment.getResults({ sessionId: started.assessmentId });
     assert.equal(results.status, "not_passed");
+    assert.deepEqual(results.notPassedReasons, ["nothing_answered"]);
     assert.equal(results.interviewFinished, true);
     assert.deepEqual(await blank().assessment.getInterview({ sessionId: started.assessmentId }), {
       status: "finished",

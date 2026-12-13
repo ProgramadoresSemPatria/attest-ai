@@ -18,6 +18,7 @@ from src.application.services.submission_document import answered_codes, locate
 from src.application.use_cases.assessments import AccountAssessments, Availability
 from src.domain.entities.report import Report
 from src.domain.value_objects.assessment_status import AssessmentStatus
+from src.domain.value_objects.not_passed_reason import NotPassedReason
 from src.domain.value_objects.track import Track
 from src.presentation.schemas.challenge import PartResponse, part_response
 
@@ -150,6 +151,7 @@ class AssessmentResponse(BaseModel):
     started_at: datetime
     deadline: datetime | None = Field(description="When the challenge time ends, set by the server (BR-017)")
     ended_at: datetime | None
+    not_passed_reasons: list[NotPassedReason]
     scenario: str | None
     parts: list[PartResponse]
     submission: SubmissionResponse | None
@@ -179,6 +181,7 @@ def assessment_response(assessment: StoredAssessment) -> AssessmentResponse:
         started_at=assessment.started_at,
         deadline=assessment.deadline,
         ended_at=assessment.ended_at,
+        not_passed_reasons=list(assessment.not_passed_reasons),
         scenario=challenge.scenario if challenge else None,
         parts=[part_response(part) for part in challenge.parts] if challenge else [],
         submission=None

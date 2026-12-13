@@ -9,7 +9,6 @@ import { CERTIFICATE_QR_CODE_LABEL } from "@/components/certificate/certificateQ
 import { PrintCertificateButton } from "@/components/certificate/printCertificateButton";
 import { CERTIFICATE_DOCUMENT_COPY as COPY } from "@/constants/certificateDocument";
 import type { CertificateSummary } from "@/schemas/certificateVerification";
-import { SCORE_LABELS } from "@/utils/certificateSummary";
 import { certificateVerificationUrl } from "@/utils/certificateVerification";
 
 import { decodeSvg } from "./support/decodeQrSvg";
@@ -23,9 +22,6 @@ const SUMMARY: CertificateSummary = {
   candidateName: "Ana Souza",
   track: "data_engineer",
   issuedAt: "2026-12-08T14:03:07Z",
-  technicalScore: 88,
-  reasoningScore: 80,
-  independenceScore: 76,
 };
 
 // What the issue answer, the database row or the report may carry next to the summary: never rendered.
@@ -37,6 +33,9 @@ const PRIVATE = {
   hiddenTests: "SENTINEL-HIDDEN-TESTS",
   providerResponse: "SENTINEL-PROVIDER-gemini",
   email: "sentinel@example.invalid",
+  technicalScore: 88,
+  reasoningScore: 80,
+  independenceScore: 76,
 };
 
 function render(certificate: object = SUMMARY, props: { certificateId?: string; headingLevel?: 1 | 2 } = {}): string {
@@ -75,9 +74,10 @@ describe("CertificateDocument", () => {
     }
   });
 
-  it("shows the identity, the six summary fields, the identifier and the link, in that order", () => {
+  it("shows the identity, the three public summary fields (no scores), the identifier and the link, in that order (BR-009)", () => {
+    const rendered = text(render());
     assert.equal(
-      text(render()),
+      rendered,
       [
         "attest.ai",
         COPY.title,
@@ -85,10 +85,6 @@ describe("CertificateDocument", () => {
         COPY.statement,
         `${COPY.track} Data Engineer`,
         `${COPY.issuedAt} 08/12/2026 (UTC)`,
-        `${COPY.scores} (de 0 a 100)`,
-        "Competência técnica 88 de 100",
-        "Raciocínio 80 de 100",
-        "Independence Score 76 de 100",
         COPY.verification,
         COPY.howToVerify,
         `${COPY.identifier} ${ID}`,
@@ -97,6 +93,9 @@ describe("CertificateDocument", () => {
         URL_FOR_ID,
       ].join(" "),
     );
+    for (const forbidden of ["Competência técnica", "Raciocínio", "Independence Score", "Pontuações"]) {
+      assert.ok(!rendered.includes(forbidden), forbidden);
+    }
   });
 
   it("draws a QR Code that decodes to exactly the verification URL, and links to it", () => {
@@ -106,9 +105,9 @@ describe("CertificateDocument", () => {
     assert.equal(markup.match(/<a /g)?.length, 1, "one link, to the verification page only");
   });
 
-  it("never renders what the object carries beyond the six fields", () => {
+  it("never renders what the object carries beyond the three public fields (scores included, BR-009)", () => {
     const markup = render({ ...SUMMARY, ...PRIVATE });
-    for (const value of Object.values(PRIVATE)) assert.ok(!markup.includes(value), value);
+    for (const value of Object.values(PRIVATE)) assert.ok(!markup.includes(String(value)), String(value));
     assert.equal(markup, render(SUMMARY));
   });
 
@@ -137,26 +136,7 @@ describe("CertificateDocument", () => {
     assert.match(markup, /<bdi>&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;<\/bdi>/);
   });
 
-  it("draws 0 and 100 at the bar's ends, with the number as text", () => {
-    const markup = render({ ...SUMMARY, technicalScore: 0, reasoningScore: 100, independenceScore: 50 });
-    assert.deepEqual(
-      [...markup.matchAll(/style="width:([^"]+)"/g)].map(([, width]) => width),
-      ["0%", "100%", "50%"],
-    );
-    assert.match(text(markup), /Competência técnica 0 de 100 Raciocínio 100 de 100 Independence Score 50 de 100/);
-  });
-
-  it("keeps the bars out of the accessibility tree and labels every score", () => {
-    const markup = render();
-    assert.equal(markup.match(/<span aria-hidden="true"/g)?.length, 3);
-    for (const { label } of SCORE_LABELS) assert.match(markup, new RegExp(`<dt[^>]*>${label}</dt>`));
-  });
-
   for (const [field, value] of [
-    ["technicalScore", 101],
-    ["reasoningScore", -1],
-    ["independenceScore", 50.5],
-    ["technicalScore", "88"],
     ["track", "devops_engineer"],
     ["candidateName", "   "],
     ["candidateName", ""],
@@ -200,11 +180,11 @@ describe("CertificateDocument", () => {
     const [, labelledBy] = /<article data-slot="certificate-document" aria-labelledby="([^"]+)"/.exec(markup) ?? [];
     assert.ok(labelledBy);
     assert.match(markup, new RegExp(`<h2 id="${labelledBy}"[^>]*>${COPY.title}</h2>`));
-    assert.deepEqual(markup.match(/<h\d/g), ["<h2", "<h3", "<h3"]);
+    assert.deepEqual(markup.match(/<h\d/g), ["<h2", "<h3"]);
   });
 
   it("takes h1 with h2 sections when it is the page's main content", () => {
-    assert.deepEqual(render(SUMMARY, { headingLevel: 1 }).match(/<h\d/g), ["<h1", "<h2", "<h2"]);
+    assert.deepEqual(render(SUMMARY, { headingLevel: 1 }).match(/<h\d/g), ["<h1", "<h2"]);
   });
 
   it("refuses a malformed id before drawing anything", () => {

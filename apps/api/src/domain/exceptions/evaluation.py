@@ -12,6 +12,7 @@ class EvaluationRule(StrEnum):
     REWRITTEN_CODE = "rewritten_code"
     ANSWER_KEY_LEAK = "answer_key_leak"
     MISSING_QUESTION = "missing_question"
+    MISSING_ENTRY = "missing_entry"
     PASTED_SNIPPET_NOT_COVERED = "pasted_snippet_not_covered"
     INTERVIEW_OVER = "interview_over"
     REPEATED_QUESTION = "repeated_question"

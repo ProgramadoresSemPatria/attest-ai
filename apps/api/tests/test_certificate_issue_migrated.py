@@ -43,7 +43,7 @@ GENERATE = "/api/v1/certificate/generate"
 VERIFY = "/api/v1/certificate/{}"
 NAME = "/api/v1/account/name"
 LIST = "/api/v1/account/certificates"
-SUMMARY_KEYS = {"candidateName", "track", "issuedAt", "technicalScore", "reasoningScore", "independenceScore"}
+SUMMARY_KEYS = {"candidateName", "track", "issuedAt"}
 
 # Each state as the assessment row stores it, after `0004_assessment_progress`. Only the grade completion
 # writes `passed` and a graded `not_passed` in production; here SQL stands in for it, within the CHECKs.
@@ -223,9 +223,6 @@ async def test_concurrent_requests_issue_one_certificate_with_a_name_snapshot_pu
         "candidateName": "Maria Silva",
         "track": "data_engineer",
         "issuedAt": None,
-        "technicalScore": 87,
-        "reasoningScore": 74,
-        "independenceScore": 91,
     }
     assert await migrated.certificates(assessment_id) == 1
 

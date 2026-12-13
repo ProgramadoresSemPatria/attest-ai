@@ -54,6 +54,20 @@ describe("challenge screen, browser to database", { skip: fixture ? false : "ATT
   const clickTab = (part: number) =>
     page.evaluate(`[...document.querySelectorAll("[role=tab]")].find((t) => t.innerText.startsWith("Parte ${part}")).click()`);
   const submitButton = `[...document.querySelectorAll("footer button")].find((b) => b.innerText.includes("Enviar solução"))`;
+  async function enterExam() {
+    await page.waitUntil(
+      `[...document.querySelectorAll("button")].some((b) => b.innerText.includes("Entrar na prova"))`,
+      "the entry button",
+    );
+    await page.evaluate(
+      `[...document.querySelectorAll("button")].find((b) => b.innerText.includes("Entrar na prova")).click()`,
+      { userGesture: true },
+    );
+    await page.waitUntil(
+      `![...document.querySelectorAll("button")].some((b) => b.innerText.includes("Entrar na prova"))`,
+      "leaving the entry overlay",
+    );
+  }
 
   before(async () => {
     chrome = await Chrome.launch(f.chrome);
@@ -79,6 +93,7 @@ describe("challenge screen, browser to database", { skip: fixture ? false : "ATT
 
   it("shows the scenario and one tab per part, each part's editor seeded with its starter query", async () => {
     await page.visit(challenge());
+    await enterExam();
     await page.waitUntil(has(f.scenario), "the scenario");
     await page.waitUntil(`window.monaco?.editor.getEditors().length === ${f.starters.length}`, "one editor per part");
     const tabs = await page.evaluate<string[]>(`[...document.querySelectorAll("[role=tab]")].map((t) => t.innerText)`);
@@ -141,6 +156,7 @@ describe("challenge screen, browser to database", { skip: fixture ? false : "ATT
       `[...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.innerText.includes("Enviar solução")).click()`,
     );
     await page.waitUntil(`location.pathname === "/assessment/${f.assessmentId}/interview"`, "the interview page");
+    await enterExam();
     await page.waitUntil(has(f.firstQuestion), "the first question");
     assert.equal(submits, 1);
   });
@@ -148,6 +164,7 @@ describe("challenge screen, browser to database", { skip: fixture ? false : "ATT
   it("sends a reopened, submitted challenge to its interview", async () => {
     await page.visit(challenge());
     await page.waitUntil(`location.pathname === "/assessment/${f.assessmentId}/interview"`, "the redirect to the interview");
+    await enterExam();
     await page.waitUntil(has(f.firstQuestion), "the first question again");
     assert.equal(submits, 1);
   });

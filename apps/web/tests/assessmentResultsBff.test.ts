@@ -55,6 +55,7 @@ function view(overrides: Record<string, unknown> = {}) {
     status: "passed",
     started_at: "2026-12-11T10:00:00.123456Z",
     ended_at: "2026-12-11T10:20:00Z",
+    not_passed_reasons: [],
     interview_finished: true,
     report: REPORT_WIRE,
     feedback: FEEDBACK,
@@ -130,6 +131,7 @@ describe("assessment.getResults", () => {
       track: "data_engineer",
       status: "passed",
       createdAt: "2026-12-11T10:00:00.123456Z",
+      notPassedReasons: [],
       interviewFinished: true,
       report: REPORT,
       feedback: FEEDBACK,
@@ -156,6 +158,12 @@ describe("assessment.getResults", () => {
     });
   }
 
+  it("hands over why it was not passed, as FastAPI says it (BR-015)", async () => {
+    script = [{ status: 200, body: view({ status: "not_passed", not_passed_reasons: ["few_solved_parts", "low_reasoning"] }) }];
+    const results = await api().assessment.getResults({ sessionId: ID });
+    assert.deepEqual(results.notPassedReasons, ["few_solved_parts", "low_reasoning"]);
+  });
+
   it("refuses without a session cookie, before calling FastAPI", async () => {
     await rejectsWith(api(null).assessment.getResults({ sessionId: ID }), "UNAUTHORIZED");
     assert.equal(calls.length, 0);
@@ -172,6 +180,7 @@ describe("assessment.getResults", () => {
   });
 
   for (const [label, body] of [
+    ["an unknown reason", view({ status: "not_passed", not_passed_reasons: ["bad_luck"] })],
     ["an unknown status", view({ status: "finished" })],
     ["a score above 100", view({ report: { ...REPORT_WIRE, technical_score: 101 } })],
     ["an extra report field", view({ report: { ...REPORT_WIRE, weights: [30, 45, 25] } })],

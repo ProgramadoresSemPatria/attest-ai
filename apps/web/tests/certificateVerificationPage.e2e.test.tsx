@@ -122,14 +122,7 @@ describe("public certificate verification, browser to database", { skip: fixture
   function assertValid(view: Snapshot, certificate: Certificate): void {
     assert.deepEqual(view.h1, [TITLES.valid]);
     assert.equal(view.name, certificate.name, "the name, exactly as stored");
-    const [technical, reasoning, independence] = certificate.scores;
-    assert.deepEqual(view.dd, [
-      certificate.track,
-      certificate.date,
-      `${technical} de 100`,
-      `${reasoning} de 100`,
-      `${independence} de 100`,
-    ]);
+    assert.deepEqual(view.dd, [certificate.track, `${certificate.date} (UTC)`, certificate.id]);
     assert.equal(view.dateTime, certificate.issuedAt);
     assert.equal(view.robots, "noindex, nofollow");
     assert.equal(view.injected, 0, "nothing in the name became markup");
@@ -314,14 +307,26 @@ describe("public certificate verification, browser to database", { skip: fixture
     }
   });
 
-  it("sends no private certificate field in HTML or RSC", async () => {
+  it("sends no private certificate field or score in HTML or RSC (BR-009)", async () => {
     for (const certificate of f.valid) {
       for (const headers of DOCUMENT_AND_RSC) {
         const { status, body } = await get(path(certificate.id), headers);
         assert.equal(status, 200);
         assert.ok(body.includes(certificate.issuedAt), "the answer is in this body");
-        for (const value of [...f.privateValues, "assessmentId", "assessment_id", '"salt"']) {
-          assert.ok(!body.includes(value), `a private value reached the ${headers.RSC ? "RSC" : "HTML"} response`);
+        for (const value of [
+          ...f.privateValues,
+          "assessmentId",
+          "assessment_id",
+          '"salt"',
+          "technicalScore",
+          "reasoningScore",
+          "independenceScore",
+          "finalScore",
+          "Competência técnica",
+          "Raciocínio",
+          "Independence Score",
+        ]) {
+          assert.ok(!body.includes(value), `a private value (${value}) reached the ${headers.RSC ? "RSC" : "HTML"} response`);
         }
       }
     }

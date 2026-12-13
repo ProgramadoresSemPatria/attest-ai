@@ -8,6 +8,7 @@ import { AppHeader } from "@/components/header/appHeader";
 import { ROUTES } from "@/constants/routes";
 import { Button } from "@/components/ui/button";
 import { useAssessmentOverview } from "@/hooks/useAssessmentOverview";
+import { useCameraCheck } from "@/hooks/useCameraCheck";
 import { useSession } from "@/hooks/useSession";
 import { useStartAssessment } from "@/hooks/useStartAssessment";
 import type { Track } from "@/schemas/assessment";
@@ -30,6 +31,7 @@ export function NewAssessmentPageClient() {
   const [step, setStep] = useState<1 | 2>(1);
   const [chosen, setChosen] = useState<Track | null>(null);
   const [notice, setNotice] = useState<StartNotice | null>(null);
+  const camera = useCameraCheck(step === 2);
 
   // No session, or it ended while starting: log in again.
   if (account === null || httpStatus(start.error) === 401) redirect(ROUTES.LOGIN);
@@ -63,7 +65,7 @@ export function NewAssessmentPageClient() {
   const generating = start.isPending || start.data?.status === "started";
 
   function generate() {
-    if (track === null) return;
+    if (track === null || camera.status !== "granted") return;
     setNotice(null);
     start.mutate(
       { track },
@@ -87,6 +89,7 @@ export function NewAssessmentPageClient() {
         track={track}
         generating={generating}
         notice={notice}
+        camera={{ status: camera.status, onRetry: camera.retry }}
         onSelectTrack={setChosen}
         onContinue={() => setStep(2)}
         onBack={() => {

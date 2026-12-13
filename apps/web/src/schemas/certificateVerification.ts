@@ -32,9 +32,6 @@ export const CertificateSummarySchema = z.strictObject({
   candidateName: CandidateNameSchema,
   track: TrackSchema,
   issuedAt: IssuedAtSchema,
-  technicalScore: ScoreSchema,
-  reasoningScore: ScoreSchema,
-  independenceScore: ScoreSchema,
 });
 export type CertificateSummary = z.infer<typeof CertificateSummarySchema>;
 

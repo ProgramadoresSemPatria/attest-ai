@@ -1,3 +1,5 @@
+import type { NotPassedReason } from "@/schemas/assessmentResults";
+
 /** pt-BR copy of the results page (docs/frontend-plan.md, "Report"). States only what FastAPI stored. */
 export const RESULTS_COPY = {
   title: "Relatório",
@@ -10,6 +12,16 @@ export const RESULTS_COPY = {
   backToAssessment: "Voltar para a avaliação",
   abandoned: "Avaliação abandonada. Ela conta como não aprovada e não gera certificado.",
   verdict: { passed: "Aprovado", not_passed: "Não aprovado" },
+  notPassedTitle: "Por que não foi aprovada",
+  notPassedReasons: {
+    time_over: "O tempo do desafio acabou antes do envio. Sem solução enviada, não há entrevista, nota nem feedback.",
+    nothing_answered:
+      "Você não enviou nenhuma resolução: todas as partes ficaram em branco ou com o código inicial. Por isso não há entrevista, nota nem feedback.",
+    few_solved_parts: "Partes resolvidas abaixo do mínimo da trilha. Uma parte conta como resolvida quando passa em pelo menos 75% dos testes ocultos.",
+    low_reasoning: "Raciocínio abaixo do mínimo de 60. Ele mede as suas respostas na entrevista.",
+    low_final_score: "Nota final abaixo do mínimo de 70.",
+  } satisfies Record<NotPassedReason, string>,
+  nextAttempt: "Quando você pode tentar de novo",
   // A pending assessment has no verdict yet (BR-018): the page says so and nothing more.
   verdictOpen: "O resultado final, aprovado ou não, ainda não foi definido.",
   scores: "Pontuações",

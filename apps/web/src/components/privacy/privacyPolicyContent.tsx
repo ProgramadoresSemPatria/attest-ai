@@ -28,6 +28,11 @@ const SUMMARY_ROWS: ReadonlyArray<SummaryRow> = [
     visibility: "Uso interno na avaliação (nunca público).",
   },
   {
+    data: "Câmera durante a prova",
+    purpose: "Apoiar a integridade do ambiente de prova enquanto você resolve o desafio e a entrevista (somente vídeo, sem áudio).",
+    visibility: "Só o seu navegador (nunca gravada, fotografada, enviada ou guardada).",
+  },
+  {
     data: "Resumo do certificado",
     purpose: "Permitir que um recrutador confirme a autenticidade pelo link ou QR Code.",
     visibility: "Quem tiver o link ou QR Code do certificado (fora de buscadores).",
@@ -132,6 +137,13 @@ export function PrivacyPolicyContent() {
           reprova ninguém por conta própria: serve apenas para orientar perguntas da entrevista sobre o que foi entregue
           e compor o Independence Score.
         </p>
+        <p className="text-base leading-relaxed text-pretty text-muted-foreground">
+          Antes de iniciar e durante o desafio e a entrevista, também pedimos acesso à{" "}
+          <span className="text-foreground">câmera</span> (somente vídeo, sem áudio) para apoiar a integridade do
+          ambiente da prova. A imagem aparece apenas em uma miniatura local para você no próprio navegador: ela nunca é
+          gravada, fotografada, enviada aos nossos servidores nem guardada em nenhum lugar, e a câmera é desligada
+          assim que você sai da prova.
+        </p>
       </section>
 
       <section aria-labelledby="privacy-public-title" className="flex max-w-prose flex-col gap-3">
@@ -140,12 +152,13 @@ export function PrivacyPolicyContent() {
         </h2>
         <p className="text-base leading-relaxed text-pretty text-muted-foreground">
           Um certificado só é emitido quando você solicita após uma avaliação aprovada. Quem abre o link ou o QR Code na
-          página de verificação vê exclusivamente seis informações: seu nome, a trilha, a data de emissão, as três notas
-          e se o certificado é válido.
+          página de verificação vê exclusivamente o certificado com seu nome, a trilha, a data de emissão, o
+          identificador, o QR Code e se o certificado é válido. As notas aparecem apenas para você, na sua página de
+          resultados.
         </p>
         <p className="text-base leading-relaxed text-pretty text-muted-foreground">
-          A página de verificação é marcada para não aparecer em mecanismos de busca e jamais exibe seu e-mail, seu
-          código, as execuções, a telemetria, a entrevista ou o feedback.
+          A página de verificação é marcada para não aparecer em mecanismos de busca e jamais exibe seu e-mail, suas
+          notas, seu código, as execuções, a telemetria, a entrevista ou o feedback.
         </p>
       </section>
 
@@ -188,6 +201,12 @@ export function PrivacyPolicyContent() {
             apenas para entregar códigos de confirmação, recuperação de senha e avisos de segurança da conta.
           </li>
         </ul>
+        <p className="text-base leading-relaxed text-pretty text-muted-foreground">
+          Na tela do desafio, seu navegador também carrega o editor de código de uma rede pública de distribuição e, se
+          você abrir a documentação da trilha, a página oficial do DuckDB, do Python ou do TypeScript. Esses sites
+          recebem o que todo site recebe de um visitante, como seu endereço IP, e podem usar cookies próprios, segundo
+          as políticas deles. Não enviamos a eles seu nome, seu e-mail nem seu código.
+        </p>
       </section>
 
       <section aria-labelledby="privacy-rights-title" className="flex max-w-prose flex-col gap-3">
