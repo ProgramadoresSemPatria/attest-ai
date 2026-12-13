@@ -43,7 +43,7 @@ describe("proxy matcher", () => {
     }
   });
 
-  it("runs on no other route: / decides between the landing and the dashboard itself", () => {
+  it("does not run on / (public: the landing or the dashboard) nor on other routes", () => {
     for (const path of ["/", "/login", "/signup", "/verifyEmail", "/api/trpc/x", "/_next/static/a.js", "/verifyx"]) {
       assert.equal(matches(path), false, path);
     }
@@ -96,12 +96,5 @@ describe("proxy on /verify/<id>", () => {
   it("never logs the id, valid or not", () => {
     for (const path of [`/verify/${ID}`, `/verify/${ID.toUpperCase()}`]) proxy(request(path));
     assert.deepEqual(logs, []);
-  });
-});
-
-describe("proxy on /", () => {
-  it("never redirects a visitor without a session to /login: the landing is public", () => {
-    assert.equal(passesThrough(proxy(request("/"))), true);
-    assert.equal(passesThrough(proxy(request("/", SESSION))), true);
   });
 });

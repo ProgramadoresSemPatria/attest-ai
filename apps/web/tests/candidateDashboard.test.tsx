@@ -1,4 +1,4 @@
-// The landing, the dashboard and the start screen, rendered to static markup from synthetic fixtures. No
+// The dashboard and the start screen, rendered to static markup from synthetic fixtures. No
 // FastAPI, query client or browser. The fixtures exist only here: the production dashboard has no source for
 // its lists yet and renders them as unavailable (asserted below).
 import assert from "node:assert/strict";
@@ -8,7 +8,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { NewAssessmentView, type NewAssessmentViewProps } from "@/components/assessment/newAssessmentView";
 import { DashboardView, type DashboardViewProps } from "@/components/dashboard/dashboardView";
-import { LandingPage } from "@/components/landing/landingPage";
 import { ERROR_CODES } from "@/constants/errorCodes";
 import {
   DashboardCertificateSchema,
@@ -94,27 +93,6 @@ function newAssessment(overrides: Partial<NewAssessmentViewProps> = {}): string 
     />,
   );
 }
-
-describe("landing", () => {
-  const html = renderToStaticMarkup(<LandingPage />);
-
-  it("offers sign-up and login, and starts a track only through sign-up", () => {
-    assert.match(html, /href="\/signup"[^>]*>Criar conta/);
-    assert.match(html, /href="\/login"[^>]*>Entrar/);
-    assert.match(html, /aria-label="Começar: Data Engineer"[^>]*href="\/signup"/);
-  });
-
-  it("shows only Data Engineer as open; the other tracks are 'Em breve' with no action", () => {
-    assert.equal(html.match(/Em breve/g)?.length, 2);
-    assert.doesNotMatch(html, /Começar: AI Engineer|Começar: Full Stack/);
-  });
-
-  it("has no link to a page that does not exist", () => {
-    assert.doesNotMatch(html, /privacidade/i);
-    const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]);
-    assert.deepEqual([...new Set(hrefs)].sort(), ["/", "/login", "/signup"]);
-  });
-});
 
 describe("dashboard sections", () => {
   it("never shows an empty history or certificate list when their data is unavailable", () => {

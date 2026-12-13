@@ -1,26 +1,39 @@
 "use client";
 
-import { redirect } from "next/navigation";
+import type { ReactNode } from "react";
 import { toast } from "sonner";
 
 import { DashboardView } from "@/components/dashboard/dashboardView";
 import { AppHeader } from "@/components/header/appHeader";
 import { Button } from "@/components/ui/button";
-import { ROUTES } from "@/constants/routes";
 import { useAbandonAssessment } from "@/hooks/useAbandonAssessment";
 import { useAssessmentOverview } from "@/hooks/useAssessmentOverview";
 import { useCandidateName } from "@/hooks/useCandidateName";
 import { useMyCertificates } from "@/hooks/useMyCertificates";
 import { useSession } from "@/hooks/useSession";
 import { greeting } from "@/utils/dashboard";
+import { homeView } from "@/utils/homeView";
 import { certificatesSection, overviewSections } from "@/utils/overviewSections";
 
-type HomePageClientProps = {
+type DashboardProps = {
   /** `PUBLIC_ORIGIN`, read by the server page per request: certificate links never come from the request. */
   origin: string | null;
 };
 
-export function HomePageClient({ origin }: HomePageClientProps) {
+type HomePageClientProps = DashboardProps & {
+  landing: ReactNode;
+  hasSessionCookie: boolean;
+};
+
+/** `/`: the dashboard for a logged-in candidate, the landing for everyone else. */
+export function HomePageClient({ landing, hasSessionCookie, origin }: HomePageClientProps) {
+  const session = useSession();
+  // Right after logout too: it sets the session to null.
+  return homeView(session.data, hasSessionCookie) === "landing" ? landing : <Dashboard origin={origin} />;
+}
+
+/** Apart from the page, so the landing never asks for the candidate's name, assessments or certificates. */
+function Dashboard({ origin }: DashboardProps) {
   const session = useSession();
   const account = session.data;
   const name = useCandidateName();
@@ -28,9 +41,6 @@ export function HomePageClient({ origin }: HomePageClientProps) {
   const overview = useAssessmentOverview();
   const { assessments, tracks } = overviewSections(overview);
   const certificates = certificatesSection(useMyCertificates());
-
-  // No session (an expired cookie, or right after logout): go to login.
-  if (account === null) redirect(ROUTES.LOGIN);
 
   if (session.isError) {
     // Fail closed: an unanswered session check never counts as logged in.

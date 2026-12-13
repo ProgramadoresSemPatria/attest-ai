@@ -20,14 +20,11 @@ const NOT_FOUND_HEADERS = {
 };
 
 /**
- * - `/verify/<id>` is public: no session is needed or checked. An id that is not exactly 64 lowercase hex
- *   characters, as sent (still percent-encoded, never normalized), gets a real 404 here, before any
- *   rendering: with `cacheComponents`, `notFound()` inside the page would answer 200 with `noindex` once
- *   streaming started (BR-009). A well-formed id goes on to the page, which alone knows whether the
- *   certificate exists. The id is never logged.
- *
- * `/` is not handled here: the page itself shows the public landing without a session cookie and the
- * dashboard with one (FastAPI still decides on each call).
+ * `/verify/<id>` is public: no session is needed or checked. An id that is not exactly 64 lowercase hex
+ * characters, as sent (still percent-encoded, never normalized), gets a real 404 here, before any
+ * rendering: with `cacheComponents`, `notFound()` inside the page would answer 200 with `noindex` once
+ * streaming started (BR-009). A well-formed id goes on to the page, which alone knows whether the
+ * certificate exists. The id is never logged.
  */
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
