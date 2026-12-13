@@ -7,7 +7,7 @@ from datetime import timedelta
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from src.application.blueprints import CATALOG
+from src.application.blueprints.catalog import CATALOG
 from src.application.dto.challenge import GeneratedChallenge
 from src.application.ports.ai import ModelsFor, TextModel
 from src.application.ports.auth import AttemptCounter, IdentityProviderClient, Mailer

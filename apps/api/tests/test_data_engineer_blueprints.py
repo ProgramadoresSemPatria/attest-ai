@@ -7,7 +7,7 @@ from functools import cache
 
 import pytest
 
-from src.application.blueprints import CATALOG
+from src.application.blueprints.catalog import CATALOG
 from src.application.dto.challenge import ChallengePart, GeneratedChallenge, SqlPartContent, TableData
 from src.application.ports.execution import ExecutionFailed, ExecutionFailure, ExecutionResult
 from src.application.services.blueprint_selection import fill_challenge

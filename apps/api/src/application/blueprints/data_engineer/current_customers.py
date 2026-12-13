@@ -4,7 +4,8 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from random import Random
 
-from src.application.blueprints.data_engineer.common import SOURCES, fill
+from src.application.blueprints.data_engineer.common import SOURCES
+from src.application.blueprints.text import fill
 from src.application.dto.blueprint import Blueprint
 from src.application.dto.challenge import (
     ChallengePart,
