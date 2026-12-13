@@ -15,6 +15,7 @@ from pydantic import Field
 from src.application.dto.evaluation import EvaluationEvidence, ModelPrompt
 from src.application.services.evaluation_content import (
     CANDIDATE_CONTENT_RULE,
+    Json,
     Quotes,
     StrictSchema,
     base_server_facts,
@@ -52,7 +53,10 @@ GRADING_SYSTEM_PROMPT = f"""You grade one finished technical assessment of attes
 
 Score two dimensions, each an integer from 0 to 100. Technical correctness is measured by the server's \
 hidden tests, whose counts are in `server_facts` for context only: do not score it.
-- reasoning: how well the interview answers explain and justify concrete decisions in the submitted code.
+- reasoning: how well the interview answers explain and justify concrete decisions in the submitted code. \
+When `server_facts.good_answer_points` lists a question, its `points` are what the team expects a good \
+answer to cover: judge that answer by how many it covers and how well, in the candidate's own words; a \
+correct point that is not listed counts too.
 - independence: whether the candidate solved and defended the work on their own, from the hints used, \
 the number of executions, the telemetry and the quality of the defense. Telemetry can be forged and a paste \
 may come from allowed documentation or web search: never treat telemetry alone as proof of AI assistance.
@@ -67,9 +71,15 @@ Reply with JSON only, exactly in this shape and with no other field:
 
 def grading_prompt(evidence: EvaluationEvidence) -> ModelPrompt:
     require_finished_interview(evidence)
-    return ModelPrompt(
-        system=GRADING_SYSTEM_PROMPT, user=candidate_document(evidence, base_server_facts(evidence))
-    )
+    facts = base_server_facts(evidence)
+    points: list[Json] = [
+        {"question": turn.question, "points": list(turn.answer_points)}
+        for turn in evidence.turns
+        if turn.answer_points
+    ]
+    if points:
+        facts["good_answer_points"] = points
+    return ModelPrompt(system=GRADING_SYSTEM_PROMPT, user=candidate_document(evidence, facts))
 
 
 def accept_grading(proposal: GradingProposal, evidence: EvaluationEvidence) -> AiScores:

@@ -5,6 +5,8 @@
 schema. It is a test helper, not a port: retries, fallback and deadlines belong to the AI platform.
 """
 
+from dataclasses import replace
+
 from pydantic import BaseModel
 
 from src.application.dto.evaluation import (
@@ -79,6 +81,16 @@ def evidence(
             InterviewTurn(question=f"Question {index + 1}?", answer=texts[index]) for index in range(turns)
         ),
     )
+
+
+# The team's points for the second question, as a prepared question of a Blueprint has them (BR-018).
+GOOD_ANSWER_POINTS = ("Refunds would change the latest order", "The filter runs before the window")
+
+
+def evidence_with_points() -> EvaluationEvidence:
+    case = evidence()
+    prepared = replace(case.turns[1], answer_points=GOOD_ANSWER_POINTS)
+    return replace(case, turns=(case.turns[0], prepared))
 
 
 ANSWER_KEY = AnswerKey(

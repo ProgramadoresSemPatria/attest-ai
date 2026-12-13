@@ -18,6 +18,7 @@ from tests.evaluation_fakes import (
     EXPECTED_SOLUTION,
     ScriptedTextModel,
     evidence,
+    evidence_with_points,
     parse_structured,
 )
 
@@ -135,6 +136,12 @@ def test_the_model_never_sees_the_answer_key() -> None:
     assert "with ranked" not in everything
     assert all(test.casefold() not in everything for test in ANSWER_KEY.hidden_tests)
     assert EXPECTED_SOLUTION.casefold() not in everything
+
+
+def test_br018_the_points_of_a_good_answer_never_reach_the_feedback_prompt() -> None:
+    prompt = feedback_prompt(evidence_with_points(), SCORES)
+
+    assert prompt == feedback_prompt(evidence(), SCORES)
 
 
 def test_feedback_is_written_from_the_accepted_scores() -> None:
