@@ -12,7 +12,7 @@ import {
 } from "./support/actions";
 import { stack } from "./support/stack";
 
-test("a visitor signs up, confirms the e-mailed code, logs out and logs in again (BR-011, BR-012)", async ({ page }) => {
+test("a visitor signs up, confirms the e-mailed code, changes the password, logs out and logs in again (BR-011, BR-012, BR-022)", async ({ page }) => {
   const email = stack.accounts.newcomer;
 
   await test.step("sign up from the landing page", async () => {
@@ -45,6 +45,24 @@ test("a visitor signs up, confirms the e-mailed code, logs out and logs in again
     await expect(page.getByText("Você ainda não fez nenhuma avaliação.")).toBeVisible();
   });
 
+  const newPassword = `${stack.password}New1`;
+  await test.step("change the password and stay logged in", async () => {
+    await page.getByRole("button", { name: "Conta" }).click();
+    await page.getByRole("menuitem", { name: "Trocar senha" }).click();
+    await expect(page).toHaveURL("/changePassword");
+    await formReady(page);
+    await expectNoSidewaysScroll(page);
+    await field(page, "Senha atual").fill(`${stack.password}x`);
+    await field(page, "Nova senha").fill(newPassword);
+    await page.getByRole("button", { name: "Salvar nova senha" }).click();
+    await expect(page.getByText("A senha atual está incorreta.")).toBeVisible();
+    await field(page, "Senha atual").fill(stack.password);
+    await page.getByRole("button", { name: "Salvar nova senha" }).click();
+    await expectDashboard(page);
+    await page.reload();
+    await expectDashboard(page);
+  });
+
   await test.step("log out", async () => {
     await page.getByRole("button", { name: "Conta" }).click();
     await expect(page.getByText(email)).toBeVisible();
@@ -54,11 +72,11 @@ test("a visitor signs up, confirms the e-mailed code, logs out and logs in again
     await expectLanding(page);
   });
 
-  await test.step("log in: refused with a wrong password, then in, and still in after a reload", async () => {
+  await test.step("log in: refused with the old password, then in, and still in after a reload", async () => {
     await openForm(page, "/login");
-    await submitLogin(page, email, `${stack.password}x`);
-    await expect(page.getByText("E-mail ou senha incorretos.")).toBeVisible();
     await submitLogin(page, email, stack.password);
+    await expect(page.getByText("E-mail ou senha incorretos.")).toBeVisible();
+    await submitLogin(page, email, newPassword);
     await expectDashboard(page);
     await page.reload();
     await expectDashboard(page);

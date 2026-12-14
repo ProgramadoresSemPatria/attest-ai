@@ -1,6 +1,6 @@
 # Technical debt
 
-Status: mapped on 2026-12-13 by reading the code; nothing here is fixed yet. Each item says where it is, what it costs and what closes it. Product scope stays in [PRD.md](PRD.md), and the layers are in [ADR 0003](adr/0003-layered-api-domain-application-infrastructure-presentation.md).
+Status: mapped on 2026-12-13 by reading the code; an item is ticked in the change that closes it. Each item says where it is, what it costs and what closes it. Product scope stays in [PRD.md](PRD.md), and the layers are in [ADR 0003](adr/0003-layered-api-domain-application-infrastructure-presentation.md).
 
 Priority: **P1** can reach a candidate or a security control; **P2** makes the next change slower or riskier; **P3** is tidying. No P2 or P3 changes what a candidate sees, so none should enter a release on its last day.
 
@@ -13,7 +13,7 @@ Priority: **P1** can reach a candidate or a security control; **P2** makes the n
 
 ## P1: can reach a candidate
 
-- [ ] **TD-01: The web sends no security headers.** `apps/web/next.config.ts` sets none, so another site can show the login or the assessment inside a frame (clickjacking). **Closes when:** every page answers with `frame-ancestors 'none'`, `nosniff` and HSTS, and a test reads them. Start with those; a full Content-Security-Policy also has to allow the editor's CDN (TD-02) and the documentation frames.
+- [x] **TD-01: The web sends no security headers.** `apps/web/next.config.ts` sets none, so another site can show the login or the assessment inside a frame (clickjacking). **Closes when:** every page answers with `frame-ancestors 'none'`, `nosniff` and HSTS, and a test reads them. **Closed 2026-12-13** with a fixed Content-Security-Policy too, which allows the editor's CDN path (remove it with TD-02) and the documentation frames.
 - [ ] **TD-02: The code editor loads from a public CDN.** `apps/web/src/components/assessment/codeEditor.tsx` uses the default of `@monaco-editor/react`. If that CDN is down or blocked by a company network, the candidate has no editor while the time runs. **Closes when:** the web serves the editor's files itself. Cost: a larger web image.
 - [ ] **TD-03: PostgreSQL down answers 500, not 503.** No handler maps a lost connection, so the screen shows the generic error instead of "unavailable, try again". **Closes when:** a connection failure answers 503 and a query bug still answers 500. The message of a database error is never logged (AGENTS.md).
 - [ ] **TD-04: Redis down looks like a logout.** When the session refresh fails because the API is unavailable, `apps/web/src/server/utils/fastapi/client.ts` returns the original 401 and the candidate is sent to the login. **Closes when:** only a refused refresh ends the session, and an unavailable one shows "try again".

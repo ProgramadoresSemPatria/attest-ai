@@ -19,11 +19,11 @@ describe("LandingPage", () => {
     assert.doesNotMatch(markup, /busca na web são permitidas/);
   });
 
-  it("marks AI Engineer and Full Stack Engineer as not open yet (BR-001)", () => {
-    for (const track of ["AI Engineer", "Full Stack Engineer"]) {
-      assert.match(markup, new RegExp(`${track}</span><span[^>]*>Em breve`), track);
+  it("shows the three tracks with what each challenge is written in (BR-001)", () => {
+    for (const [track, kind] of [["Data Engineer", "SQL"], ["AI Engineer", "Python"], ["Full Stack Engineer", "TypeScript"]]) {
+      assert.match(markup, new RegExp(`${track}</h3><p[^>]*>Desafio em ${kind}`), track);
     }
-    assert.equal(markup.match(/Em breve/g)?.length, 2);
+    assert.doesNotMatch(markup, /Em breve/);
   });
 
   it("has one h1 and says the code and its question are an example", () => {

@@ -38,5 +38,6 @@ export function toOverview(answer: AccountAssessmentsAnswer): AssessmentOverview
     if (item.opens_at === null) throw BAD_RESPONSE();
     return { track: item.track, availability: "waiting", opensAt: item.opens_at };
   });
-  return { current: currentOut, history, tracks };
+  const waitDays = { sameTrack: answer.wait_days.same_track, otherTracks: answer.wait_days.other_tracks };
+  return { current: currentOut, history, tracks, waitDays };
 }

@@ -28,7 +28,7 @@ class SessionTokens:
 
 
 class AuthUseCases:
-    """Sign-up, login, session and password recovery (BR-011, BR-012, BR-013).
+    """Sign-up, login, session, password recovery and change (BR-011, BR-012, BR-013, BR-022).
 
     Answers never tell whether an e-mail has an account: sign-up, resend and reset requests
     return the same way for both, and login fails with one error for a wrong password or
@@ -155,6 +155,24 @@ class AuthUseCases:
         # before `now` end on their next request or refresh, with no Redis lookup needed.
         await self._accounts.set_password(account.id, password_hash, account.email_verified_at or now, now)
         await self._attempts.reset(f"login_failures:{email}")
+
+    async def change_password(
+        self, account: Account, current_password: str, new_password: str
+    ) -> tuple[Account, SessionTokens]:
+        """Swap the password of a logged-in account (BR-022): every other session ends, and the returned
+        one replaces the caller's. An account with no password never matches, so it is refused."""
+        _require_strong(new_password)
+        failures_key = f"password_change_failures:{account.id}"
+        if await self._attempts.count(failures_key) >= limits.LOGIN_MAX_FAILURES:
+            raise AppError(ErrorCode.TOO_MANY_ATTEMPTS)
+        if not await self._hasher.verify(current_password, account.password_hash):
+            await self._attempts.increment(failures_key, limits.LOGIN_WINDOW)
+            raise AppError(ErrorCode.CURRENT_PASSWORD_INCORRECT)
+        password_hash = await self._hasher.hash(new_password)
+        now = utc_now()
+        await self._accounts.set_password(account.id, password_hash, account.email_verified_at or now, now)
+        await self._attempts.reset(failures_key)
+        return account, await self._open_session(account, now)
 
     async def open_session(self, account: Account) -> SessionTokens:
         """A new login for an account another flow already authenticated (provider login, BR-016)."""

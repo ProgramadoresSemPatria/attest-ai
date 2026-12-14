@@ -23,6 +23,7 @@ import type {
   DashboardOverview,
   DashboardSection,
   TrackAvailability,
+  WaitDays,
 } from "@/schemas/dashboard";
 import { formatStartDate } from "@/utils/assessmentResults";
 import { certificateVerificationUrl } from "@/utils/certificateVerification";
@@ -89,7 +90,13 @@ export function DashboardView({
         </div>
       </div>
 
-      {current && <CurrentAssessmentCard assessment={current} abandon={abandon} />}
+      {assessments.status === "ready" && assessments.data.current && (
+        <CurrentAssessmentCard
+          assessment={assessments.data.current}
+          waitDays={assessments.data.waitDays}
+          abandon={abandon}
+        />
+      )}
       {preparing && (
         <Alert>
           <Info aria-hidden />
@@ -185,9 +192,11 @@ function TimeLeft({ deadline }: { deadline: string }) {
 
 function CurrentAssessmentCard({
   assessment,
+  waitDays,
   abandon,
 }: {
   assessment: DashboardCurrentAssessment;
+  waitDays: WaitDays;
   abandon: DashboardViewProps["abandon"];
 }) {
   const done = doneStages(assessment.status);
@@ -249,7 +258,7 @@ function CurrentAssessmentCard({
           Retomar
         </Link>
         <AbandonAssessmentDialog
-          trackLabel={trackLabel}
+          waitDays={waitDays}
           pending={abandon.pending}
           onConfirm={() => abandon.onConfirm(assessment.assessmentId)}
         />

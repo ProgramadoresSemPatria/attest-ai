@@ -13,6 +13,7 @@ const EMAIL = "candidate@example.com";
 const IN_PROGRESS: AssessmentOverview = {
   current: { assessmentId: ID, track: "data_engineer", status: "submitted", startedAt: "2026-12-13T12:00:00Z", deadline: null },
   history: [],
+  waitDays: { sameTrack: 7, otherTracks: 7 },
   tracks: [
     { track: "data_engineer", availability: "in_progress" },
     { track: "ai_engineer", availability: "in_progress" },
@@ -23,7 +24,7 @@ const NONE: AssessmentOverview = { ...IN_PROGRESS, current: null };
 
 async function openDashboard(script: Script = {}) {
   const app = renderApp(<HomePageClient landing={<p>Landing</p>} hasSessionCookie origin="http://localhost:3000" />, {
-    "auth.getSession": () => ({ id: ID, email: EMAIL, emailVerified: true }),
+    "auth.getSession": () => ({ id: ID, email: EMAIL, emailVerified: true, hasPassword: true }),
     "account.getCandidateName": () => ({ name: "Synthetic Candidate" }),
     "assessment.getOverview": () => IN_PROGRESS,
     "certificate.listMine": () => ({ items: [], nextCursor: null }),

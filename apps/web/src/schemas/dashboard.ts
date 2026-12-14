@@ -56,10 +56,17 @@ export const TrackAvailabilitySchema = z.discriminatedUnion("availability", [
   z.object({ track: TrackSchema, availability: z.literal("waiting"), opensAt: ServerTimeSchema }),
 ]);
 
+/**
+ * The waits BR-014 applies after an assessment ends, in days, as the server is configured (0 is no wait):
+ * `sameTrack` whatever the outcome, `otherTracks` only after not passing, abandoning included.
+ */
+export const WaitDaysSchema = z.object({ sameTrack: z.int().min(0), otherTracks: z.int().min(0) });
+
 /** The candidate's assessments: at most one in progress (BR-014) and the finished ones, newest first. */
 export const DashboardOverviewSchema = z.object({
   current: DashboardCurrentAssessmentSchema.nullable(),
   history: z.array(DashboardHistoryEntrySchema),
+  waitDays: WaitDaysSchema,
 });
 
 /**
@@ -74,6 +81,7 @@ export type TrackAvailability = z.infer<typeof TrackAvailabilitySchema>;
 export type DashboardCurrentAssessment = z.infer<typeof DashboardCurrentAssessmentSchema>;
 export type DashboardEndedStatus = z.infer<typeof DashboardEndedStatusSchema>;
 export type DashboardHistoryEntry = z.infer<typeof DashboardHistoryEntrySchema>;
+export type WaitDays = z.infer<typeof WaitDaysSchema>;
 export type DashboardOverview = z.infer<typeof DashboardOverviewSchema>;
 export type DashboardCertificate = z.infer<typeof DashboardCertificateSchema>;
 

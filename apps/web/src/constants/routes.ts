@@ -6,6 +6,8 @@ export const ROUTES = {
   FORGOT_PASSWORD: "/forgotPassword",
   VERIFY_EMAIL: "/verifyEmail",
   RESET_PASSWORD: "/resetPassword",
+  /** Logged in only (BR-022). */
+  CHANGE_PASSWORD: "/changePassword",
   /** Followed by `/<session id>`: the challenge; `/<session id>/interview`: the interview. */
   ASSESSMENT: "/assessment",
   /** Picks the track and shows the rules before the challenge is generated. */

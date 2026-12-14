@@ -289,13 +289,22 @@ class TrackAvailabilityResponse(BaseModel):
     assessment_id: UUID | None
 
 
+class WaitDaysResponse(BaseModel):
+    """The configured waits of BR-014, in days, so the candidate reads the rule before starting. `same_track`
+    after any outcome; `other_tracks` only after not passing (abandoned included); 0 is no wait."""
+
+    same_track: int
+    other_tracks: int
+
+
 class AccountAssessmentsResponse(BaseModel):
     """The account's assessment in progress (generating ones left out), its finished ones newest first, and
-    each track's availability."""
+    each track's availability, with the waits that will apply after the next one."""
 
     current: AssessmentSummaryResponse | None
     history: list[AssessmentSummaryResponse]
     tracks: list[TrackAvailabilityResponse]
+    wait_days: WaitDaysResponse
 
 
 def _summary(item: AssessmentSummary) -> AssessmentSummaryResponse:
@@ -323,4 +332,7 @@ def account_assessments_response(overview: AccountAssessments) -> AccountAssessm
             )
             for item in overview.tracks
         ],
+        wait_days=WaitDaysResponse(
+            same_track=overview.wait.days, other_tracks=overview.other_tracks_wait.days
+        ),
     )

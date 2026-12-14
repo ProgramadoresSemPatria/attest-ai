@@ -1,6 +1,6 @@
 "use client";
 
-import { Camera, Check, Loader2 } from "lucide-react";
+import { Camera, Check, Clock, Loader2 } from "lucide-react";
 import Link from "next/link";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -11,9 +11,10 @@ import { TRACK_CHALLENGE_KIND, TRACK_LABELS } from "@/constants/tracks";
 import type { CameraCheckStatus } from "@/hooks/useCameraCheck";
 import { cn } from "@/lib/utils";
 import type { Track } from "@/schemas/assessment";
-import type { TrackAvailability } from "@/schemas/dashboard";
+import type { TrackAvailability, WaitDays } from "@/schemas/dashboard";
 import { formatOpensOn } from "@/utils/dashboard";
 import { formatOpensAt, type StartFailure } from "@/utils/startAssessment";
+import { waitRules } from "@/utils/waitDays";
 
 /** What the last "Gerar desafio" answered, besides success (which leaves the page). */
 export type StartNotice =
@@ -25,6 +26,8 @@ export type NewAssessmentViewProps = {
   step: 1 | 2;
   /** Each track and whether the candidate can start it now, as the server says; never decided here. */
   tracks: TrackAvailability[];
+  /** BR-014's waits, as the server is configured; shown before starting, never applied here. */
+  waitDays: WaitDays;
   track: Track | null;
   generating: boolean;
   notice: StartNotice | null;
@@ -99,7 +102,8 @@ function closedReason(track: TrackAvailability): string | null {
   }
 }
 
-function TrackStep({ tracks, track, onSelectTrack, onContinue }: NewAssessmentViewProps) {
+function TrackStep({ tracks, waitDays, track, onSelectTrack, onContinue }: NewAssessmentViewProps) {
+  const rules = waitRules(waitDays);
   return (
     <section aria-labelledby="step-title" className="flex flex-col gap-6">
       <header className="flex flex-col gap-1.5">
@@ -108,6 +112,13 @@ function TrackStep({ tracks, track, onSelectTrack, onContinue }: NewAssessmentVi
         </h1>
         <p className="text-sm text-muted-foreground">Cada avaliação certifica uma trilha.</p>
       </header>
+      {rules.length > 0 && (
+        <Alert role="note">
+          <Clock aria-hidden />
+          <AlertTitle>Prazo para fazer outra avaliação</AlertTitle>
+          <AlertDescription>{rules.join(" ")}</AlertDescription>
+        </Alert>
+      )}
       <fieldset className="flex flex-col gap-3">
         <legend className="sr-only">Trilha</legend>
         {tracks.map((option) => {
@@ -160,7 +171,7 @@ function TrackStep({ tracks, track, onSelectTrack, onContinue }: NewAssessmentVi
   );
 }
 
-function BeforeStartStep({ track, generating, notice, camera, onBack, onGenerate }: NewAssessmentViewProps) {
+function BeforeStartStep({ waitDays, track, generating, notice, camera, onBack, onGenerate }: NewAssessmentViewProps) {
   const cameraStatus = camera?.status ?? "granted";
   const cameraReady = cameraStatus === "granted";
   return (
@@ -207,10 +218,14 @@ function BeforeStartStep({ track, generating, notice, camera, onBack, onGenerate
           </dd>
         </div>
         <div className="grid gap-2 py-5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-6">
-          <dt className="font-semibold">Se você não passar</dt>
+          <dt className="font-semibold">Depois da avaliação</dt>
           <dd className="text-pretty text-muted-foreground">
-            Esta trilha e as outras só reabrem depois de um período de espera, para você estudar. Abandonar
-            ou deixar o tempo acabar conta como não passar. O resultado mostra o motivo e as datas.
+            {waitRules(waitDays).map((rule) => (
+              <span key={rule} className="block font-medium text-foreground">
+                {rule}
+              </span>
+            ))}
+            Abandonar ou deixar o tempo acabar conta como não passar. O resultado mostra o motivo.
           </dd>
         </div>
         <div className="grid gap-2 py-5 sm:grid-cols-[12rem_minmax(0,1fr)] sm:gap-6">

@@ -625,6 +625,7 @@ async def test_the_overview_lists_the_current_assessment_the_history_and_each_tr
     overview = (await client.get(ASSESSMENTS)).json()
 
     assert overview["current"]["id"] == second
+    assert overview["wait_days"] == {"same_track": 7, "other_tracks": 7}
     assert overview["current"]["deadline"] == "2027-01-12T13:00:00Z"
     assert [(item["id"], item["status"], item["has_report"]) for item in overview["history"]] == [
         (first, "abandoned", False)
