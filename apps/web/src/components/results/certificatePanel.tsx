@@ -40,7 +40,7 @@ export function CertificatePanel({ assessmentId, origin }: CertificatePanelProps
   const request = () => issue.mutate({ assessmentId });
 
   if (outcome?.kind === "certificate") {
-    return <IssuedPanel assessmentId={assessmentId} origin={origin} issued={outcome.certificate} message={outcome.message} />;
+    return <IssuedPanel origin={origin} issued={outcome.certificate} message={outcome.message} />;
   }
 
   return (
@@ -88,10 +88,10 @@ export function SavedCertificate({ assessmentId, origin }: CertificatePanelProps
       </div>
     );
   }
-  return <IssuedPanel assessmentId={assessmentId} origin={origin} issued={query.data} message={ISSUE_MESSAGES.existing} />;
+  return <IssuedPanel origin={origin} issued={query.data} message={ISSUE_MESSAGES.existing} />;
 }
 
-function IssuedPanel({ assessmentId, origin, issued, message }: CertificatePanelProps & {
+function IssuedPanel({ origin, issued, message }: Pick<CertificatePanelProps, "origin"> & {
   issued: IssuedCertificate;
   message: string;
 }) {
@@ -107,13 +107,14 @@ function IssuedPanel({ assessmentId, origin, issued, message }: CertificatePanel
             {COPY.certificateIssued}
           </h2>
           <p className="text-sm text-muted-foreground">{message}</p>
-          {origin ? <CertificateBlock assessmentId={assessmentId} issued={issued} origin={origin} /> : null}
+          {origin ? <CertificateBlock issued={issued} origin={origin} /> : null}
         </div>
         {origin ? (
           <div className="flex flex-col gap-2 sm:max-w-56">
             <PrintCertificateButton className="h-11 self-start sm:h-9" />
             <p className="text-xs text-muted-foreground">
-              Desative os cabeçalhos e rodapés na impressão para ocultar o endereço do relatório.
+              Para baixar o certificado, escolha “Salvar como PDF” na janela de impressão. Desative os cabeçalhos e
+              rodapés para ocultar o endereço do relatório.
             </p>
           </div>
         ) : null}

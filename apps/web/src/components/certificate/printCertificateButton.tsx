@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
  */
 export function PrintCertificateButton({ className }: { className?: string }) {
   return (
-    <Button type="button" variant="outline" className={cn("print:hidden", className)} onClick={() => window.print()}>
+    <Button type="button" className={cn("print:hidden", className)} onClick={() => window.print()}>
       <Printer aria-hidden="true" />
       {CERTIFICATE_DOCUMENT_COPY.print}
     </Button>

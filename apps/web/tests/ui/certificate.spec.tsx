@@ -11,7 +11,7 @@ import { apiError, renderApp, type Script } from "./support/renderApp";
 const ID = "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c";
 const HASH = "a".repeat(64);
 const ORIGIN = "https://attest.example";
-const ISSUED: CertificateIssueOutcome = {
+const ISSUED = {
   status: "issued",
   certificate: {
     certificateHash: HASH,
@@ -21,7 +21,7 @@ const ISSUED: CertificateIssueOutcome = {
       issuedAt: "2026-12-13T12:00:00Z",
     },
   },
-};
+} satisfies CertificateIssueOutcome;
 
 async function request(script: Script, origin: string | null = ORIGIN) {
   const app = renderApp(<CertificatePanel assessmentId={ID} origin={origin} />, script);
@@ -99,8 +99,18 @@ describe("issuing a certificate (BR-008)", () => {
   });
 });
 
-it("hands LinkedIn only the public URL and credential metadata", async () => {
-  await request({ "certificate.issueCertificate": () => ISSUED });
+it.each([
+  ["data_engineer", "Data Engineer"],
+  ["ai_engineer", "AI Engineer"],
+  ["full_stack_engineer", "Full Stack Engineer"],
+] as const)("hands LinkedIn only the public URL and credential metadata (%s)", async (track, name) => {
+  const { certificateHash, certificate } = ISSUED.certificate;
+  await request({
+    "certificate.issueCertificate": () => ({
+      status: "issued",
+      certificate: { certificateHash, certificate: { ...certificate, track } },
+    }),
+  });
   const share = await screen.findByRole("link", { name: "Compartilhar no LinkedIn" });
   const profile = screen.getByRole("link", { name: /Adicionar a Licenças/ });
   const url = ORIGIN + "/verify/" + HASH;
@@ -108,27 +118,22 @@ it("hands LinkedIn only the public URL and credential metadata", async () => {
   const link = new URL(profile.getAttribute("href")!);
   expect(link.origin + link.pathname).toBe("https://www.linkedin.com/profile/add");
   expect(Object.fromEntries(link.searchParams)).toEqual({
-    startTask: "CERTIFICATION_NAME", organizationName: "attest.ai", name: "Data Engineer",
+    startTask: "CERTIFICATION_NAME", organizationName: "attest.ai", name,
     issueYear: "2026", issueMonth: "12", certId: HASH, certUrl: url,
   });
   for (const anchor of [share, profile]) expect(anchor.getAttribute("rel")).toContain("noreferrer");
 });
 
-it("opens an existing sheet without an issue request and recovers after a failed download", async () => {
+it("opens an existing certificate and prints it without an issue request", async () => {
   const { user, sentTo } = renderApp(<SavedCertificate origin={ORIGIN} assessmentId={ID} />, {
     "certificate.getMine": () => ISSUED.certificate,
   });
-  const button = await screen.findByRole("button", { name: "Baixar PDF" });
-  const fetchPdf = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 503 }));
+  const print = vi.spyOn(window, "print").mockImplementation(() => {});
   try {
-    await user.click(button);
-    expect(await screen.findByText(/Não foi possível baixar o PDF/)).toBeTruthy();
-    expect(fetchPdf).toHaveBeenCalledWith("/api/certificate-pdf", expect.objectContaining({
-      method: "POST", body: JSON.stringify({ assessmentId: ID, certificateHash: HASH }),
-    }));
-    expect(button.hasAttribute("disabled")).toBe(false);
+    await user.click(await screen.findByRole("button", { name: "Imprimir ou salvar em PDF" }));
+    expect(print).toHaveBeenCalledOnce();
     expect(sentTo("certificate.issueCertificate")).toEqual([]);
   } finally {
-    fetchPdf.mockRestore();
+    print.mockRestore();
   }
 });
