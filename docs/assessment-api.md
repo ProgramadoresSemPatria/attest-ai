@@ -45,8 +45,9 @@ fix this page in the same change.
 | `passed`, `not_passed` | The grade is stored with `ended_at`. Feedback can still be written. | final |
 | `abandoned` | The candidate left; counts as not passed. | final |
 
-A finished assessment (`passed`, `not_passed`, `abandoned`) starts the 30-day wait on its track
-(`ASSESSMENT_WAIT_DAYS`, BR-014).
+A finished assessment (`passed`, `not_passed`, `abandoned`) starts the 7-day wait on its track
+(`ASSESSMENT_WAIT_DAYS`, BR-014). One that did not pass (`not_passed`, `abandoned`) also starts a 7-day wait
+on every other track (`ASSESSMENT_OTHER_TRACKS_WAIT_DAYS`). Both answer 409 `ASSESSMENT_WAITING_PERIOD`.
 
 ## Shapes
 
@@ -54,6 +55,8 @@ A finished assessment (`passed`, `not_passed`, `abandoned`) starts the 30-day wa
 AssessmentOut {
   id, track: "data_engineer" | "ai_engineer" | "full_stack_engineer", status (above),
   started_at, deadline | null, ended_at | null,
+  not_passed_reasons: ("time_over" | "nothing_answered" | "few_solved_parts" | "low_reasoning" | "low_final_score")[],
+                                 // empty unless status is not_passed; the first two come alone, with no report
   scenario | null,
   parts: Part[],                 // in order; never the expected solution, hidden data or prepared questions
   submission: SubmissionOut | null,
@@ -80,7 +83,8 @@ AccountAssessmentsOut {
   current: SummaryOut | null,    // the one not finished, if any
   history: SummaryOut[],         // newest first
   tracks: [{track, availability: "open" | "unavailable" | "in_progress" | "waiting",
-            opens_at | null, assessment_id | null}]
+            opens_at | null, assessment_id | null}],
+  wait_days: {same_track, other_tracks}   // BR-014 in days: after any outcome; only after not passing
 }
 SummaryOut { id, track, status, started_at, deadline | null, ended_at | null, has_report }
 ExecuteOut { visible_pass, error | null, rows: (string|number|boolean|null)[][] | null, truncated }
@@ -104,7 +108,7 @@ assessment may have none yet: issue is on request, and asks for the name first.
 | `POST /api/v1/assessment/{id}/report` | none | 200 `ReportOut` | 409 `interview_not_finished`; 409 `report_missing` (no grade will come: abandoned, or nothing answered); 409 `step_running`; 503 (still pending) |
 | `POST /api/v1/assessment/{id}/feedback` | none | 200 `FeedbackOut` | 409 `report_missing`; 409 `finished`; 409 `step_running`; 503 |
 | `POST /api/v1/assessment/{id}/abandon` | none | 200 `AssessmentOut` (`status: "abandoned"`) | 409 `ASSESSMENT_FINISHED` |
-| `POST /api/v1/certificate/generate` | `{assessmentId}` | 201 issued, 200 the same certificate again | 404; 409 `CERTIFICATE_NOT_ELIGIBLE` + `reason` (`not_finished`, `not_passed`, `interview_not_finished`, `report_missing`); 409 `CANDIDATE_NAME_REQUIRED`; 409 `CANDIDATE_NAME_NOT_CERTIFIABLE` + `rule` |
+| `POST /api/v1/certificate/generate` | `{assessmentId}` | 201 issued, 200 the same certificate again (`{certificateHash, certificate: {candidateName, track, issuedAt}}`, no scores, BR-009) | 404; 409 `CERTIFICATE_NOT_ELIGIBLE` + `reason` (`not_finished`, `not_passed`, `interview_not_finished`, `report_missing`); 409 `CANDIDATE_NAME_REQUIRED`; 409 `CANDIDATE_NAME_NOT_CERTIFIABLE` + `rule` |
 | `GET /api/v1/account/certificates?limit=&cursor=` | none (`limit` 1 to 50, default 20; `cursor` the previous page's `nextCursor`) | 200 `{items, nextCursor}`: the account's own certificates, newest first (issue time, then hash); each `{integrity: "valid", certificateHash, assessmentId, track, issuedAt}` when its stored record recomputes to its hash, else `{integrity: "invalid", certificateHash, assessmentId}`; `nextCursor` null on the last page; none issued is `items: []` | 422 `VALIDATION_ERROR` + `fields` (`limit` out of range; `cursor` malformed or not from this account's list, one answer for both); 503 without a database; 500 on a storage failure: never an empty list |
 
 The 409s shown only by their reason are all `ASSESSMENT_STEP_CONFLICT`. Every route above can also answer
@@ -147,7 +151,7 @@ what is stored.
 Every assessment procedure in `apps/web/src/server/api/routers/assessment/` reads this contract: `getOverview`
 (the account's list), `startAssessment`
 (generate), `getChallenge` (the assessment's `parts` mapped by `kind`), `runPart` (execute), `submitSolution`
-(every part's code, blank included; no telemetry sent yet, BR-005), `getInterview`, `answerQuestion` (the
+(every part's code, blank included, and the browser's telemetry, dropped when malformed, BR-005), `getInterview`, `answerQuestion` (the
 screen's `number` sent as `turn`), `askQuestion`, `getResults`, `requestReport`, `requestFeedback` and
 `abandonAssessment`. Each parses its answer strictly (`apps/web/src/schemas/assessmentJourney.ts` and
 `assessmentResults.ts`) and hands the browser camelCase. `getOverview` reads `GET /assessment` into the

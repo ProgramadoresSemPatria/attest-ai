@@ -485,7 +485,7 @@ Before starting:
 
 - "Você terá 60 minutos, contados a partir de agora, para resolver o desafio e responder à entrevista."
 - "Enquanto você resolve, registramos quando você cola texto (e o trecho colado), quando troca de aba e o tempo gasto. Isso não reprova ninguém: serve para a entrevista perguntar sobre o que você colou."
-- "Resolva sem assistentes de IA, sem busca na web e sem abrir outras abas. A única consulta permitida é a documentação que a própria prova oferecer. A entrevista vai perguntar sobre as decisões do seu código." (BR-005)
+- "Resolva sem assistentes de IA, sem busca na web e sem abrir outras abas. A única consulta permitida é a documentação aberta dentro da prova. A entrevista vai perguntar sobre as decisões do seu código." (BR-005)
 - Button "Gerar desafio".
 
 Report:

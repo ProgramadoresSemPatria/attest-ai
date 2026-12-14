@@ -7,7 +7,7 @@ import {
 } from "@/schemas/certificateVerification";
 
 /**
- * Display helpers for a certificate's public summary (BR-009). The contract (fields, tracks, score and
+ * Display helpers for a certificate's public summary (BR-009). The contract (fields, tracks and
  * timestamp rules) is the BFF's, in `@/schemas/certificateVerification`: nothing here redefines it.
  */
 
@@ -20,12 +20,15 @@ export const TRACK_LABELS = {
 
 export const SCORE_MAX = 100;
 
-/** The three scores, in the order every screen shows them, with their pt-BR labels. */
+/** The three report scores, in the order the candidate's results page shows them (BR-007). */
 export const SCORE_LABELS = [
   { key: "technicalScore", label: "Competência técnica" },
   { key: "reasoningScore", label: "Raciocínio" },
   { key: "independenceScore", label: "Independence Score" },
-] as const satisfies ReadonlyArray<{ key: keyof CertificateSummary; label: string }>;
+] as const satisfies ReadonlyArray<{
+  key: "technicalScore" | "reasoningScore" | "independenceScore";
+  label: string;
+}>;
 
 const UNAVAILABLE = { status: "unavailable" } as const satisfies CertificateVerificationResult;
 
@@ -46,7 +49,7 @@ export function formatIssueDate(issuedAt: string): string {
 /**
  * The page's own fail-closed allowlist, applied to whatever `verify` answers (the BFF already validated it;
  * this guards the page against a wrong `verify` or a future change). Keeps the status, and for a valid
- * certificate only the six BR-009 fields, picked one by one and checked with the BFF's schema. A name of
+ * certificate only the three BR-009 fields, picked one by one and checked with the BFF's schema. A name of
  * only spaces is refused too: the page would show an empty name. Anything else is "unavailable".
  */
 export function toViewResult(answer: unknown): CertificateVerificationResult {
@@ -59,23 +62,17 @@ export function toViewResult(answer: unknown): CertificateVerificationResult {
 }
 
 /**
- * Only the six BR-009 fields of `value`, picked one by one and checked with the BFF's schema, or null when
- * any is missing or out of contract (a score outside 0 to 100, a name of only spaces). Whatever else the
- * object carries (salt, assessment id, feedback) is never read.
+ * Only the three BR-009 fields of `value` (name, track, issue time — never scores), picked one by one and
+ * checked with the BFF's schema, or null when any is missing or out of contract. Whatever else the object
+ * carries (scores, salt, assessment id, feedback) is never read.
  */
 export function toCertificateSummary(value: unknown): CertificateSummary | null {
   if (typeof value !== "object" || value === null) return null;
-  const { candidateName, track, issuedAt, technicalScore, reasoningScore, independenceScore } = value as Record<
-    keyof CertificateSummary,
-    unknown
-  >;
+  const { candidateName, track, issuedAt } = value as Record<keyof CertificateSummary, unknown>;
   const parsed = CertificateSummarySchema.safeParse({
     candidateName,
     track,
     issuedAt,
-    technicalScore,
-    reasoningScore,
-    independenceScore,
   });
   if (!parsed.success || parsed.data.candidateName.trim() === "") return null;
   return parsed.data;

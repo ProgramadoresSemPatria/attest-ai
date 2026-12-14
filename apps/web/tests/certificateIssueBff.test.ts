@@ -22,9 +22,6 @@ const CERTIFICATE = {
     candidateName: "Ana Exemplo",
     track: "data_engineer",
     issuedAt: "2026-12-11T10:00:00Z",
-    technicalScore: 81,
-    reasoningScore: 74,
-    independenceScore: 90,
   },
 };
 
@@ -279,13 +276,9 @@ describe("certificate.issueCertificate", () => {
       certificate: { ...CERTIFICATE.certificate, email: "someone@example.test" },
     })],
     ["an upper-case hash", (body: Record<string, unknown>) => ({ ...body, certificateHash: HASH.toUpperCase() })],
-    ["a score over 100", (body: Record<string, unknown>) => ({
+    ["a score in the issue summary (BR-009)", (body: Record<string, unknown>) => ({
       ...body,
-      certificate: { ...CERTIFICATE.certificate, technicalScore: 101 },
-    })],
-    ["a fractional score", (body: Record<string, unknown>) => ({
-      ...body,
-      certificate: { ...CERTIFICATE.certificate, reasoningScore: 70.5 },
+      certificate: { ...CERTIFICATE.certificate, technicalScore: 81 },
     })],
     ["an unknown track", (body: Record<string, unknown>) => ({
       ...body,

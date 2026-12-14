@@ -32,9 +32,11 @@ describe("PrivacyPolicyView", () => {
 
   it("explains challenge telemetry neutrally and what is never public on the verification page (BR-005, BR-009)", () => {
     assert.match(text, /telemetria/);
+    // The documentation sites and the editor's CDN are third parties the browser contacts directly.
+    assert.match(text, /página oficial do DuckDB, do Python ou do TypeScript/);
     assert.match(text, /não bloqueia o envio nem reprova ninguém por conta própria/);
     assert.match(text, /não aparecer em mecanismos de busca/);
-    assert.match(text, /jamais exibe seu e-mail, seu código, as execuções, a telemetria, a entrevista ou o feedback/);
+    assert.match(text, /jamais exibe seu e-mail, suas notas, seu código, as execuções, a telemetria, a entrevista ou o feedback/);
   });
 
   it("explains session cookies and browser drafts in plain language and avoids forbidden CONTEXT.md terms", () => {
@@ -51,5 +53,12 @@ describe("PrivacyPolicyView", () => {
 
   it("warns that the contact repository is public, so a data request carries no personal data", () => {
     assert.match(text, /O repositório é público: ao abrir a solicitação, não inclua seu e-mail, seu nome/);
+  });
+
+  it("states why the camera is requested and that video is never recorded, photographed, sent or stored (BR-021)", () => {
+    assert.match(text, /câmera/i);
+    assert.match(text, /sem áudio/i);
+    assert.match(text, /nunca é gravada/i);
+    assert.match(text, /enviada/i);
   });
 });

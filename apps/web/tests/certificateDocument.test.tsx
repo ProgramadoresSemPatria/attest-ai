@@ -24,9 +24,6 @@ const SUMMARY: CertificateSummary = {
   candidateName: "Ana Souza",
   track: "data_engineer",
   issuedAt: "2026-12-08T14:03:07Z",
-  technicalScore: 88,
-  reasoningScore: 80,
-  independenceScore: 76,
 };
 
 // What the issue answer, the database row or the report may carry next to the summary: never rendered.
@@ -38,6 +35,9 @@ const PRIVATE = {
   hiddenTests: "SENTINEL-HIDDEN-TESTS",
   providerResponse: "SENTINEL-PROVIDER-gemini",
   email: "sentinel@example.invalid",
+  technicalScore: 88,
+  reasoningScore: 80,
+  independenceScore: 76,
 };
 
 function render(certificate: object = SUMMARY, props: { certificateId?: string; headingLevel?: 1 | 2 } = {}): string {
@@ -81,8 +81,9 @@ describe("CertificateDocument", () => {
   });
 
   it("presents the credential first and keeps the instructions and disclaimer", () => {
+    const rendered = text(render());
     assert.equal(
-      text(render()),
+      rendered,
       [
         text(renderToStaticMarkup(<WordmarkText />)),
         COPY.title,
@@ -99,6 +100,9 @@ describe("CertificateDocument", () => {
         URL_FOR_ID,
       ].join(" "),
     );
+    for (const forbidden of ["Competência técnica", "Raciocínio", "Independence Score", "Pontuações"]) {
+      assert.ok(!rendered.includes(forbidden), forbidden);
+    }
   });
 
   it("draws a QR Code that decodes to exactly the verification URL, and links to it", () => {
@@ -108,9 +112,9 @@ describe("CertificateDocument", () => {
     assert.equal(markup.match(/<a /g)?.length, 1, "one link, to the verification page only");
   });
 
-  it("never renders what the object carries beyond the six fields", () => {
+  it("never renders what the object carries beyond the three public fields (scores included, BR-009)", () => {
     const markup = render({ ...SUMMARY, ...PRIVATE });
-    for (const value of Object.values(PRIVATE)) assert.ok(!markup.includes(value), value);
+    for (const value of Object.values(PRIVATE)) assert.ok(!markup.includes(String(value)), String(value));
     assert.equal(markup, render(SUMMARY));
   });
 
@@ -147,10 +151,6 @@ describe("CertificateDocument", () => {
   });
 
   for (const [field, value] of [
-    ["technicalScore", 101],
-    ["reasoningScore", -1],
-    ["independenceScore", 50.5],
-    ["technicalScore", "88"],
     ["track", "devops_engineer"],
     ["candidateName", "   "],
     ["candidateName", ""],
@@ -185,7 +185,7 @@ describe("CertificateDocument", () => {
       ["ai_engineer", "AI Engineer"],
       ["full_stack_engineer", "Full Stack Engineer"],
     ] as const) {
-      assert.match(render({ ...SUMMARY, track }), new RegExp(`<p class="certificate-track" translate="no" lang="en">${label}</p>`));
+      assert.match(render({ ...SUMMARY, track }), new RegExp(`<dd class="certificate-track" translate="no" lang="en">${label}</dd>`));
     }
   });
 

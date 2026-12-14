@@ -65,6 +65,7 @@ describe("results procedures against a running FastAPI", { skip: fixture ? false
       "createdAt",
       "feedback",
       "interviewFinished",
+      "notPassedReasons",
       "report",
       "status",
       "track",
@@ -74,6 +75,7 @@ describe("results procedures against a running FastAPI", { skip: fixture ? false
     assert.equal(before.interviewFinished, true);
     assert.equal(before.report, null);
     assert.equal(before.feedback, null);
+    assert.deepEqual(before.notPassedReasons, []);
     assert.equal(needsReport(before), true);
   });
 

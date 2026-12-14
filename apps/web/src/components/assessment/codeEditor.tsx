@@ -89,6 +89,11 @@ type CodeEditorProps = {
    * them. Other languages ignore it.
    */
   workspace?: { folder: string; files: SourceFile[] };
+  /**
+   * Text pasted into the editor, as it landed (BR-005). Taken once, when the editor mounts: it must not depend
+   * on a later render.
+   */
+  onPaste?: (text: string) => void;
 };
 
 /** The candidate's code for one part. Monaco loads in the browser; until then its space is held by a skeleton. */
@@ -99,6 +104,7 @@ export function CodeEditor({
   readOnly = false,
   ariaLabel = "Editor de código",
   workspace,
+  onPaste,
 }: CodeEditorProps) {
   const files = language === "typescript" ? workspace : undefined;
   return (
@@ -113,7 +119,15 @@ export function CodeEditor({
         defineTheme(monaco);
         if (files) addPartFiles(monaco, files.folder, files.files);
       }}
-      onMount={applyMonoFont}
+      onMount={(editor, monaco: MonacoApi) => {
+        applyMonoFont(editor, monaco);
+        if (onPaste) {
+          editor.onDidPaste(({ range }) => {
+            const model = editor.getModel();
+            if (model) onPaste(model.getValueInRange(range));
+          });
+        }
+      }}
       loading={<Skeleton className="size-full rounded-none" />}
       options={{
         ariaLabel,

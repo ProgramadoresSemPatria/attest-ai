@@ -1,10 +1,12 @@
 """BR-015: four grounded parts, no answer key, no code; invalid output is refused, never shown."""
 
+import dataclasses
 import json
 
 import pytest
 from pydantic import ValidationError
 
+from src.application.dto.evaluation import EvaluationEvidence, TestOutcome
 from src.application.services.feedback import (
     CandidateFeedback,
     FeedbackProposal,
@@ -43,11 +45,12 @@ def proposal(**overrides: object) -> dict[str, object]:
     return body | overrides
 
 
-async def review(body: dict[str, object] | str) -> CandidateFeedback:
+async def review(body: dict[str, object] | str, case: EvaluationEvidence | None = None) -> CandidateFeedback:
+    case = case or evidence()
     reply = body if isinstance(body, str) else json.dumps(body)
-    prompt = feedback_prompt(evidence(), SCORES)
+    prompt = feedback_prompt(case, SCORES)
     parsed = await parse_structured(ScriptedTextModel(reply), prompt.system, prompt.user, FeedbackProposal)
-    return accept_feedback(parsed, evidence(), ANSWER_KEY)
+    return accept_feedback(parsed, case, ANSWER_KEY)
 
 
 async def test_valid_feedback_has_the_four_parts() -> None:
@@ -66,10 +69,32 @@ async def test_a_missing_part_is_refused(part: str) -> None:
         await review(body)
 
 
-@pytest.mark.parametrize("part", ["strengths", "mistakes", "improvements", "recommendations"])
+@pytest.mark.parametrize("part", ["strengths", "recommendations"])
 async def test_an_empty_part_is_refused(part: str) -> None:
     with pytest.raises(ValidationError):
         await review(proposal(**{part: []}))
+
+
+async def test_a_perfect_assessment_gets_feedback_with_no_mistake_or_improvement() -> None:
+    perfect = dataclasses.replace(evidence(), tests=TestOutcome(passed=5, total=5))
+
+    feedback = await review(proposal(mistakes=[], improvements=[]), perfect)
+
+    assert (feedback.mistakes, feedback.improvements) == ((), ())
+    assert feedback.strengths
+    assert feedback.recommendations
+
+
+@pytest.mark.parametrize("part", ["mistakes", "improvements"])
+async def test_with_a_failed_hidden_test_neither_part_may_be_empty(part: str) -> None:
+    with pytest.raises(EvaluationRejected) as refused:
+        await review(proposal(**{part: []}))
+    assert (refused.value.part, refused.value.rule) == (f"feedback.{part}", EvaluationRule.MISSING_ENTRY)
+    assert EvaluationRule.MISSING_ENTRY.regenerable
+
+
+def test_the_feedback_is_asked_for_in_portuguese() -> None:
+    assert "Brazilian Portuguese" in feedback_prompt(evidence(), SCORES).system
 
 
 @pytest.mark.parametrize("blank", ["", "   ", "\n\t"])

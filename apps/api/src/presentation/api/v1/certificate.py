@@ -9,7 +9,7 @@ no assessment store wired it answers 503, never a certificate built from guesses
 
 `GET /certificate/{hash}` is public: no login, the recruiter has no account.
 
-- valid: 200, `{"status": "valid", "certificate": {...the six BR-009 fields...}}`
+- valid: 200, `{"status": "valid", "certificate": {...the three BR-009 fields, no scores...}}`
 - invalid: 200, `{"status": "invalid"}`, with no certificate data
 - unknown, or not 64 lowercase hex characters: 404 `NOT_FOUND`, as if it never existed (ADR 0004)
 
@@ -137,7 +137,7 @@ def _error(code: ErrorCode, **extra: object) -> JSONResponse:
 
 
 def _issued(certificate: StoredCertificate) -> IssuedCertificateResponse:
-    """The hash and the BR-009 fields, copied one by one from the stored record: no salt, no assessment id."""
+    """The hash and the BR-009 fields, copied one by one from the stored record: no scores, salt or id."""
     record = certificate.record
     return IssuedCertificateResponse(
         certificate_hash=certificate.certificate_hash,
@@ -145,20 +145,14 @@ def _issued(certificate: StoredCertificate) -> IssuedCertificateResponse:
             candidate_name=record.candidate_name,
             track=record.track,
             issued_at=record.issued_at,
-            technical_score=record.technical_score,
-            reasoning_score=record.reasoning_score,
-            independence_score=record.independence_score,
         ),
     )
 
 
 def _summary(summary: PublicCertificateSummary) -> CertificateSummaryResponse:
-    """The BR-009 fields, copied one by one."""
+    """The BR-009 fields, copied one by one (no scores)."""
     return CertificateSummaryResponse(
         candidate_name=summary.candidate_name,
         track=summary.track,
         issued_at=summary.issued_at,
-        technical_score=summary.technical_score,
-        reasoning_score=summary.reasoning_score,
-        independence_score=summary.independence_score,
     )

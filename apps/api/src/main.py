@@ -186,6 +186,7 @@ def build_assessments(
     return AssessmentUseCases(
         SqlAssessmentRepository(create_session_factory(engine)),
         wait=timedelta(days=settings.assessment_wait_days),
+        other_tracks_wait=timedelta(days=settings.assessment_other_tracks_wait_days),
         challenge_minutes=settings.challenge_minutes,
         open_tracks=open_tracks(settings),
         evaluation=evaluation,

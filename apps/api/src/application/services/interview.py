@@ -16,6 +16,7 @@ from src.application.dto.evaluation import AnswerKey, EvaluationEvidence, ModelP
 from src.application.services.evaluation_content import (
     CANDIDATE_CONTENT_RULE,
     INTERVIEW_MAX_TURNS,
+    PORTUGUESE_RULE,
     Quote,
     StrictSchema,
     answer_key_runs,
@@ -77,13 +78,15 @@ on a given line, or what happens on an edge case. Never a generic question about
 answer was vague, you may go deeper into it with a new question; never repeat an earlier one. At most \
 {MAX_QUESTION_CHARS} characters.
 
+{PORTUGUESE_RULE}
+
 Cite the lines the question is about: `line_start` and `line_end` as numbered in \
 `candidate_content.submitted_code_lines`, and in `snippet` an exact piece of those lines, at least 3 \
 characters long.
 
 If `server_facts.must_cover_pasted_snippet` is true, cite the lines of one of \
 `candidate_content.telemetry.pasted_snippets` that is still in the submitted code. Never accuse the \
-candidate: a paste may come from allowed documentation or web search.
+candidate: a paste may come from the documentation opened inside the assessment.
 
 Never state or hint at the expected solution, a hidden test, an expected result or a score, and never write \
 a code block.

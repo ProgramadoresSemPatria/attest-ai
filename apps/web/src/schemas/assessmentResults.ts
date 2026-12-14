@@ -21,6 +21,15 @@ export const ResultsStatusSchema = z.enum([
   "abandoned",
 ]);
 
+/** Why FastAPI ended it as not passed (its `NotPassedReason`): decided there, only shown here (BR-007, BR-015). */
+export const NotPassedReasonSchema = z.enum([
+  "time_over",
+  "nothing_answered",
+  "few_solved_parts",
+  "low_reasoning",
+  "low_final_score",
+]);
+
 /** The stored grade (BR-007): the three scores, the weighted final score and FastAPI's pass, as stored. */
 export const ReportScoresSchema = z.strictObject({
   technicalScore: ScoreSchema,
@@ -72,6 +81,7 @@ export const AssessmentViewAnswerSchema = z.object({
   status: ResultsStatusSchema,
   started_at: Timestamp,
   ended_at: Timestamp.nullable(),
+  not_passed_reasons: z.array(NotPassedReasonSchema),
   interview_finished: z.boolean(),
   report: ReportAnswerSchema.nullable(),
   feedback: FeedbackSchema.nullable(),
@@ -83,6 +93,7 @@ export const AssessmentResultsSchema = z.strictObject({
   track: TrackSchema,
   status: ResultsStatusSchema,
   createdAt: Timestamp,
+  notPassedReasons: z.array(NotPassedReasonSchema),
   interviewFinished: z.boolean(),
   report: ReportScoresSchema.nullable(),
   feedback: FeedbackSchema.nullable(),
@@ -108,6 +119,7 @@ export type FeedbackOutcome =
   | { status: "conflict"; reason: FeedbackConflict };
 
 export type ResultsStatus = z.infer<typeof ResultsStatusSchema>;
+export type NotPassedReason = z.infer<typeof NotPassedReasonSchema>;
 export type ReportScores = z.infer<typeof ReportScoresSchema>;
 export type FeedbackPoint = z.infer<typeof FeedbackPointSchema>;
 export type Feedback = z.infer<typeof FeedbackSchema>;

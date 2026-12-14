@@ -141,7 +141,10 @@ async def app(db_engine: AsyncEngine, redis_server: FakeServer, outbox: Outbox) 
         attempts=attempts,
     )
     assessments = AssessmentUseCases(
-        SqlAssessmentRepository(create_session_factory(engine)), wait=timedelta(days=30), challenge_minutes=60
+        SqlAssessmentRepository(create_session_factory(engine)),
+        wait=timedelta(days=7),
+        other_tracks_wait=timedelta(days=7),
+        challenge_minutes=60,
     )
     yield create_app(make_settings(), auth=auth, attempts=attempts, assessments=assessments)
     await redis.aclose()

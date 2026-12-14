@@ -4,12 +4,41 @@ import pytest
 
 from src.domain.entities.report import PartResult
 from src.domain.exceptions.report import InvalidScoreInput
-from src.domain.policies.score import grade, is_solved
+from src.domain.policies.score import grade, is_solved, not_passed_reasons
+from src.domain.value_objects.not_passed_reason import NotPassedReason
 from src.domain.value_objects.track import Track
 
 PASS = PartResult(hidden_passed=4, hidden_total=4)
 FAIL = PartResult(hidden_passed=0, hidden_total=4)
 ALMOST = PartResult(hidden_passed=3, hidden_total=4)
+
+
+@pytest.mark.parametrize(
+    ("parts", "reasoning", "independence", "reasons"),
+    [
+        ([PASS, PASS, PASS], 100, 100, ()),
+        ([PASS, FAIL, FAIL], 100, 100, (NotPassedReason.FEW_SOLVED_PARTS,)),
+        ([PASS, PASS, PASS], 59, 100, (NotPassedReason.LOW_REASONING,)),
+        ([PASS, PASS, FAIL], 74, 74, (NotPassedReason.LOW_FINAL_SCORE,)),  # 69.8
+        (
+            [FAIL, FAIL, FAIL],
+            0,
+            0,
+            (
+                NotPassedReason.FEW_SOLVED_PARTS,
+                NotPassedReason.LOW_REASONING,
+                NotPassedReason.LOW_FINAL_SCORE,
+            ),
+        ),
+    ],
+)
+def test_br007_a_grade_names_every_pass_rule_it_missed(
+    parts: list[PartResult], reasoning: int, independence: int, reasons: tuple[NotPassedReason, ...]
+) -> None:
+    report = grade(Track.FULL_STACK_ENGINEER, parts, reasoning=reasoning, independence=independence)
+
+    assert not_passed_reasons(Track.FULL_STACK_ENGINEER, parts, report) == reasons
+    assert report.passed is (not reasons)
 
 
 def test_full_stack_parts_1_and_2_with_75_and_75_pass() -> None:

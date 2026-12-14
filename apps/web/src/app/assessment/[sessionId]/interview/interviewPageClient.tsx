@@ -5,6 +5,8 @@ import { redirect, useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { CameraPreview } from "@/components/assessment/cameraPreview";
+import { ExamIntegrityGate } from "@/components/assessment/examIntegrityGate";
 import { InterviewQuestionForm } from "@/components/assessment/interviewQuestionForm";
 import { InterviewSkeleton } from "@/components/assessment/interviewSkeleton";
 import { AppHeader } from "@/components/header/appHeader";
@@ -14,6 +16,7 @@ import { ROUTES } from "@/constants/routes";
 import { TRACK_LABELS } from "@/constants/tracks";
 import { useAnswerQuestion } from "@/hooks/useAnswerQuestion";
 import { useAskQuestion } from "@/hooks/useAskQuestion";
+import { useExamIntegrity } from "@/hooks/useExamIntegrity";
 import { useInterview } from "@/hooks/useInterview";
 
 const UNAVAILABLE =
@@ -34,6 +37,7 @@ export function InterviewPageClient({ sessionId }: InterviewPageClientProps) {
   const router = useRouter();
   const answering = useAnswerQuestion();
   const asking = useAskQuestion();
+  const integrity = useExamIntegrity(interview.data?.status === "question");
   const resultsUrl = `${ROUTES.RESULTS}/${sessionId}`;
 
   // No session: same as the other pages.
@@ -69,7 +73,7 @@ export function InterviewPageClient({ sessionId }: InterviewPageClientProps) {
   const { track } = interview.data;
   const header = (
     <AppHeader>
-      <p className="text-sm text-muted-foreground">{TRACK_LABELS[track]} · Entrevista</p>
+      <p className="truncate text-sm text-muted-foreground">{TRACK_LABELS[track]} · Entrevista</p>
     </AppHeader>
   );
 
@@ -134,9 +138,20 @@ export function InterviewPageClient({ sessionId }: InterviewPageClientProps) {
   }
 
   return (
-    <>
+    <ExamIntegrityGate
+      stage="interview"
+      blocked={integrity.blocked}
+      reason={integrity.reason}
+      fullscreenSupported={integrity.fullscreenSupported}
+      pending={integrity.pending}
+      error={integrity.error}
+      onEnter={integrity.enter}
+    >
       {header}
       <main className="mx-auto flex w-full max-w-180 flex-col gap-6 px-4 py-8">
+        <div className="flex items-center justify-end">
+          <CameraPreview stream={integrity.cameraStream} />
+        </div>
         <InterviewQuestionForm
           key={question.number}
           question={question}
@@ -151,6 +166,6 @@ export function InterviewPageClient({ sessionId }: InterviewPageClientProps) {
           </Alert>
         )}
       </main>
-    </>
+    </ExamIntegrityGate>
   );
 }

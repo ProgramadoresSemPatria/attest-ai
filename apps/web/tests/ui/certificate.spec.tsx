@@ -19,9 +19,6 @@ const ISSUED: CertificateIssueOutcome = {
       candidateName: "Synthetic Candidate",
       track: "data_engineer",
       issuedAt: "2026-12-13T12:00:00Z",
-      technicalScore: 90,
-      reasoningScore: 80,
-      independenceScore: 70,
     },
   },
 };

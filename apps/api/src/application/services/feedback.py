@@ -17,6 +17,7 @@ from pydantic import Field, StringConstraints
 from src.application.dto.evaluation import AnswerKey, EvaluationEvidence, ModelPrompt
 from src.application.services.evaluation_content import (
     CANDIDATE_CONTENT_RULE,
+    PORTUGUESE_RULE,
     Quote,
     StrictSchema,
     answer_key_runs,
@@ -41,12 +42,15 @@ class FeedbackPoint(StrictSchema):
 
 
 Points = Annotated[tuple[FeedbackPoint, ...], Field(min_length=1, max_length=5)]
+# Empty when there is nothing to say, as after a perfect assessment: requiring an entry left it with no
+# feedback at all, or with an invented mistake. `accept_feedback` refuses it empty when a hidden test failed.
+PointsOrNone = Annotated[tuple[FeedbackPoint, ...], Field(max_length=5)]
 
 
 class FeedbackProposal(StrictSchema):
     strengths: Points
-    mistakes: Points
-    improvements: Points
+    mistakes: PointsOrNone
+    improvements: PointsOrNone
     recommendations: Annotated[tuple[Text, ...], Field(min_length=1, max_length=5)]
 
 
@@ -67,6 +71,8 @@ FEEDBACK_SYSTEM_PROMPT = f"""You write private feedback for a candidate whose at
 
 {CANDIDATE_CONTENT_RULE}
 
+{PORTUGUESE_RULE}
+
 Write four parts, each with 1 to 5 entries, in plain prose:
 - strengths: what the candidate did well.
 - mistakes: what went wrong.
@@ -74,6 +80,9 @@ Write four parts, each with 1 to 5 entries, in plain prose:
 - recommendations: topics to study next.
 Each strength, mistake and improvement has an `evidence` quote copied verbatim from \
 `candidate_content.submitted_code` or from an interview `answer`, that the entry is about.
+When `server_facts` shows every hidden test passed and nothing went wrong in the code or the answers, \
+`mistakes`, `improvements` or both may be an empty list: never invent a problem to fill them. Otherwise \
+neither is empty.
 Stay consistent with the scores in `server_facts`.
 
 Never write code, a query, a code block or a corrected version of the candidate's code. Never state the \
@@ -107,6 +116,8 @@ def accept_feedback(
         ("mistakes", proposal.mistakes),
         ("improvements", proposal.improvements),
     ):
+        if not points and evidence.tests.passed < evidence.tests.total:
+            raise EvaluationRejected(f"feedback.{part}", EvaluationRule.MISSING_ENTRY)
         require_grounded(f"feedback.{part}", tuple(point.evidence for point in points), sources)
         for point in points:
             _require_clean(f"feedback.{part}", point.text, secret_runs)

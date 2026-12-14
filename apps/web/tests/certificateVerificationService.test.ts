@@ -14,9 +14,6 @@ const SUMMARY = {
   candidateName: "Maria Silva",
   track: "data_engineer",
   issuedAt: "2026-12-12T14:03:07Z",
-  technicalScore: 87,
-  reasoningScore: 74,
-  independenceScore: 91,
 } as const;
 const VALID = { status: "valid", certificate: SUMMARY };
 
@@ -71,7 +68,7 @@ afterEach(() => {
 });
 
 describe("verifyCertificate: supported answers", () => {
-  it("maps a valid answer to its six public fields, unchanged", async () => {
+  it("maps a valid answer to its three public fields (no scores, BR-009), unchanged", async () => {
     answer(json(VALID));
 
     assert.deepEqual(await verifyCertificate(ID), { status: "valid", certificate: SUMMARY });
@@ -80,13 +77,11 @@ describe("verifyCertificate: supported answers", () => {
     assert.equal(at(requests(), 0).init.method, "GET");
   });
 
-  it("accepts each track and the score bounds", async () => {
+  it("accepts each track", async () => {
     for (const track of ["data_engineer", "ai_engineer", "full_stack_engineer"]) {
-      for (const score of [0, 100]) {
-        const certificate = { ...SUMMARY, track, technicalScore: score, reasoningScore: score, independenceScore: score };
-        answer(json({ status: "valid", certificate }));
-        assert.deepEqual(await verifyCertificate(ID), { status: "valid", certificate });
-      }
+      const certificate = { ...SUMMARY, track };
+      answer(json({ status: "valid", certificate }));
+      assert.deepEqual(await verifyCertificate(ID), { status: "valid", certificate });
     }
   });
 
@@ -175,13 +170,10 @@ describe("verifyCertificate: unexpected bodies never produce a verdict", () => {
   ];
 
   const summaries: Array<[string, Record<string, unknown>]> = [
-    ["a missing field", Object.fromEntries(Object.entries(SUMMARY).filter(([key]) => key !== "reasoningScore"))],
-    ["a negative score", { ...SUMMARY, technicalScore: -1 }],
-    ["a score above 100", { ...SUMMARY, reasoningScore: 101 }],
-    ["a fractional score", { ...SUMMARY, independenceScore: 87.5 }],
-    ["a score as a string", { ...SUMMARY, technicalScore: "87" }],
-    ["a null score", { ...SUMMARY, technicalScore: null }],
-    ["a boolean score", { ...SUMMARY, technicalScore: true }],
+    ["a missing field", Object.fromEntries(Object.entries(SUMMARY).filter(([key]) => key !== "track"))],
+    ["a technicalScore leaked by upstream (BR-009)", { ...SUMMARY, technicalScore: 87 }],
+    ["a reasoningScore leaked by upstream (BR-009)", { ...SUMMARY, reasoningScore: 74 }],
+    ["an independenceScore leaked by upstream (BR-009)", { ...SUMMARY, independenceScore: 91 }],
     ["an unknown track", { ...SUMMARY, track: "devops_engineer" }],
     ["a track in another case", { ...SUMMARY, track: "Data_Engineer" }],
     ["an empty track", { ...SUMMARY, track: "" }],

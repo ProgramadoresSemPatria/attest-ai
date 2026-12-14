@@ -277,6 +277,26 @@ describe("assessment.submitSolution", () => {
     assert.deepEqual(JSON.parse(call.body ?? "null"), { assessment_id: ID, parts: SOLUTIONS });
   });
 
+  it("sends the browser's telemetry in FastAPI's names (BR-005)", async () => {
+    script = [{ status: 200, body: step() }];
+    const telemetry = { pasteCount: 2, pastedSnippets: ["SELECT 1;"], tabSwitches: 3, timeSpentSeconds: 600 };
+    await api().assessment.submitSolution({ sessionId: ID, solutions: SOLUTIONS, telemetry });
+    assert.deepEqual(JSON.parse(at(calls, 0).body ?? "null"), {
+      assessment_id: ID,
+      parts: SOLUTIONS,
+      telemetry: { paste_count: 2, pasted_snippets: ["SELECT 1;"], tab_switches: 3, time_spent_seconds: 600 },
+    });
+  });
+
+  it("drops malformed telemetry and still sends the solutions: it never blocks a submission (BR-005)", async () => {
+    script = [{ status: 200, body: step() }];
+    const telemetry = { pasteCount: -1, pastedSnippets: "SELECT 1;", tabSwitches: 3 } as never;
+    assert.deepEqual(await api().assessment.submitSolution({ sessionId: ID, solutions: SOLUTIONS, telemetry }), {
+      status: "submitted",
+    });
+    assert.deepEqual(JSON.parse(at(calls, 0).body ?? "null"), { assessment_id: ID, parts: SOLUTIONS });
+  });
+
   it("sends a blank part as it is: FastAPI counts it unanswered", async () => {
     script = [{ status: 200, body: step() }];
     assert.deepEqual(await submit(["SELECT 1;", "  \n"]), { status: "submitted" });

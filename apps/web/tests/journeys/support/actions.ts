@@ -57,13 +57,24 @@ export async function emailedCode(email: string, subject: string): Promise<strin
   return code;
 }
 
+/** Enters the guarded challenge or interview screen with a real click (BR-021). */
+export async function enterExam(page: Page) {
+  const enter = page.getByRole("button", { name: "Entrar na prova" });
+  await expect(enter).toBeVisible();
+  await enter.click();
+  await expect(enter).toBeHidden();
+}
+
 /** From the dashboard to a generated Data Engineer challenge; returns its path. */
 export async function startAssessment(page: Page): Promise<string> {
   await page.getByRole("link", { name: "Iniciar avaliação" }).click();
   await page.getByRole("radio", { name: /Data Engineer/ }).check();
   await page.getByRole("button", { name: "Continuar" }).click();
-  await page.getByRole("button", { name: "Gerar desafio" }).click();
+  const generate = page.getByRole("button", { name: "Gerar desafio" });
+  await expect(generate).toBeEnabled();
+  await generate.click();
   await expect(page).toHaveURL(/\/assessment\/[0-9a-f-]{36}$/);
+  await enterExam(page);
   await expect(page.getByText(stack.scenario).first()).toBeVisible();
   return new URL(page.url()).pathname;
 }

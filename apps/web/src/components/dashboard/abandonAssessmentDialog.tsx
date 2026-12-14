@@ -15,18 +15,20 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import type { WaitDays } from "@/schemas/dashboard";
+import { abandonWait } from "@/utils/waitDays";
 
 type AbandonAssessmentDialogProps = {
-  trackLabel: string;
+  waitDays: WaitDays;
   pending: boolean;
   onConfirm: () => void;
 };
 
 /**
  * "Abandonar" asks once (BR-014). "Continuar avaliação" is the safe default. The waiting period's length is
- * the server's (D-11), so the text names it without a number.
+ * the server's (D-11).
  */
-export function AbandonAssessmentDialog({ trackLabel, pending, onConfirm }: AbandonAssessmentDialogProps) {
+export function AbandonAssessmentDialog({ waitDays, pending, onConfirm }: AbandonAssessmentDialogProps) {
   const [open, setOpen] = useState(false);
 
   function handleConfirm() {
@@ -53,8 +55,7 @@ export function AbandonAssessmentDialog({ trackLabel, pending, onConfirm }: Aban
         <AlertDialogHeader>
           <AlertDialogTitle>Abandonar a avaliação?</AlertDialogTitle>
           <AlertDialogDescription>
-            Ela conta como não aprovada e nenhum certificado será emitido. Uma nova avaliação de {trackLabel} só
-            abre depois do período de espera.
+            Ela conta como não aprovada e nenhum certificado será emitido. {abandonWait(waitDays)}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

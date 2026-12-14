@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { toast } from "sonner";
 
 import { ChallengeDocumentation } from "@/components/assessment/challengeDocumentation";
@@ -15,12 +15,17 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { ROUTES } from "@/constants/routes";
 import { cn } from "@/lib/utils";
+import { useChallengeTelemetry } from "@/hooks/useChallengeTelemetry";
 import { useDrafts } from "@/hooks/useDrafts";
 import { useSubmitSolution } from "@/hooks/useSubmitSolution";
 import type { ChallengePart, OpenChallenge } from "@/schemas/assessment";
 import { getErrorMessage } from "@/utils/errorMessage";
 
-type ChallengeWorkspaceProps = { challenge: OpenChallenge };
+type ChallengeWorkspaceProps = {
+  challenge: OpenChallenge;
+  /** Shown in the bar above the parts, on every screen size (the camera preview, BR-021). */
+  toolbarAction?: ReactNode;
+};
 
 const isBlank = (code: string) => code.trim() === "";
 
@@ -43,10 +48,12 @@ const LANGUAGE_LABELS = { sql: "SQL", typescript: "TypeScript", python: "Python"
  * takes the statement's place beside the editor. It loads only once asked for, and then stays mounted for every
  * part, so moving between parts keeps the page it was on.
  */
-export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
+export function ChallengeWorkspace({ challenge, toolbarAction }: ChallengeWorkspaceProps) {
   const { id: sessionId, track, scenario, parts } = challenge;
   // Each part's code, kept in this browser too: moving between parts or reloading keeps it (BR-020).
   const { codes, setCode, clear } = useDrafts(sessionId, parts);
+  // Pastes, the page left and the time, sent with the solutions (BR-005).
+  const telemetry = useChallengeTelemetry(sessionId);
   const [active, setActive] = useState(String(parts[0]?.number ?? 1));
   // On a phone, one section of the part at a time; wider screens show them all and ignore it.
   const [view, setView] = useState<ChallengeView>("brief");
@@ -75,11 +82,14 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
 
   function handleSubmit() {
     submission.mutate(
-      { sessionId, solutions: codes },
+      { sessionId, solutions: codes, telemetry: telemetry.snapshot() },
       {
         onSuccess: ({ status }) => {
-          // Taken: the drafts are not needed any more, and must not stay on a shared computer.
-          if (status !== "running") clear();
+          // Taken: the drafts and the telemetry are not needed any more, and must not stay on a shared computer.
+          if (status !== "running") {
+            clear();
+            telemetry.clear();
+          }
           if (status === "finished") router.push(`${ROUTES.RESULTS}/${sessionId}`);
           if (status === "already_submitted") toast.info("Uma solução já tinha sido enviada. A entrevista segue com ela.");
           if (status === "submitted" || status === "already_submitted") {
@@ -109,7 +119,14 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
           onValueChange={(value) => setActive(String(value))}
           className={cn("flex flex-1 flex-col gap-0 lg:min-h-0", view === "docs" && "max-md:flex-none")}
         >
-          <ChallengePartsBar track={track} parts={parts} codes={codes} docsOpen={docsOpen} onToggleDocs={toggleDocs} />
+          <ChallengePartsBar
+            track={track}
+            parts={parts}
+            codes={codes}
+            docsOpen={docsOpen}
+            onToggleDocs={toggleDocs}
+            action={toolbarAction}
+          />
           <div className="border-b border-border px-4 py-2 md:hidden">
             <ChallengeViewSwitch
               view={view}
@@ -148,6 +165,7 @@ export function ChallengeWorkspace({ challenge }: ChallengeWorkspaceProps) {
                     language={part.kind}
                     value={codes[index] ?? ""}
                     onChange={(code) => setCode(index, code)}
+                    onPaste={telemetry.recordPaste}
                     readOnly={sending}
                     workspace={
                       part.kind === "sql" ? undefined : { folder: `${sessionId}/part-${part.number}`, files: part.files }

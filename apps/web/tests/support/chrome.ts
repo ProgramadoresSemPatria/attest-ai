@@ -58,6 +58,8 @@ export class Chrome {
         "--disable-component-update",
         "--disable-sync",
         "--disable-extensions",
+        "--use-fake-device-for-media-stream",
+        "--use-fake-ui-for-media-stream",
         "about:blank",
       ],
       { stdio: "ignore" },
@@ -172,11 +174,12 @@ export class Page {
     return { response: await response, loaded };
   }
 
-  async evaluate<T>(expression: string): Promise<T> {
+  async evaluate<T>(expression: string, options: { userGesture?: boolean } = {}): Promise<T> {
     const { result, exceptionDetails } = (await this.send("Runtime.evaluate", {
       expression,
       returnByValue: true,
       awaitPromise: true,
+      userGesture: options.userGesture ?? false,
     })) as { result: { value: T }; exceptionDetails?: unknown };
     if (exceptionDetails) throw new Error(`evaluation failed: ${JSON.stringify(exceptionDetails)}`);
     return result.value;

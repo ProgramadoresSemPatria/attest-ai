@@ -32,17 +32,22 @@ def check_start(
     *,
     now: datetime,
     wait: timedelta,
+    other_tracks_wait: timedelta,
     open_tracks: frozenset[Track] = AVAILABLE_TRACKS,
 ) -> None:
-    """Refuse a track not in `open_tracks`, a second assessment in progress, or the same track before the
-    wait."""
+    """Refuse a track not in `open_tracks`, a second assessment in progress, the same track before `wait`, or
+    another track before `other_tracks_wait` when the last one did not pass (abandoned included)."""
     if track not in open_tracks:
         raise AppError(ErrorCode.CHALLENGE_TRACK_UNAVAILABLE)
     opens_at = now
     for past in history:
         if not past.status.is_finished:
             raise AppError(ErrorCode.ASSESSMENT_IN_PROGRESS, {"assessment_id": str(past.id)})
-        if past.track is track and past.ended_at is not None:
+        if past.ended_at is None:
+            continue
+        if past.track is track:
             opens_at = max(opens_at, past.ended_at + wait)
+        elif past.status is not AssessmentStatus.PASSED:
+            opens_at = max(opens_at, past.ended_at + other_tracks_wait)
     if opens_at > now:
         raise AppError(ErrorCode.ASSESSMENT_WAITING_PERIOD, {"opens_at": opens_at.isoformat()})

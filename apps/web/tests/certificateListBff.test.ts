@@ -209,7 +209,6 @@ describe("issued document reads", () => {
   it("reads later owner pages and verifies anonymously, without issuance", async () => {
     const certificate = {
       candidateName: "João Silva", track: VALID.track, issuedAt: VALID.issuedAt,
-      technicalScore: 90, reasoningScore: 82, independenceScore: 75,
     };
     script.push(
       { status: 200, body: { items: [INVALID], nextCursor: HASH_B } },
@@ -221,6 +220,18 @@ describe("issued document reads", () => {
     assert.ok(calls.every(call => call.method === "GET"));
     assert.equal(calls[2]?.headers.has("cookie"), false);
     assert.equal(calls[2]?.url, API + "/api/v1/certificate/" + HASH_A);
+  });
+
+  it("refuses a verification response that carries private scores before download", async () => {
+    const certificate = {
+      candidateName: "João Silva", track: VALID.track, issuedAt: VALID.issuedAt,
+      technicalScore: 90, reasoningScore: 82, independenceScore: 75,
+    };
+    script.push(
+      { status: 200, body: { items: [VALID], nextCursor: null } },
+      { status: 200, body: { status: "valid", certificate } },
+    );
+    await rejectsWith(getMine(), "SERVICE_UNAVAILABLE");
   });
 
   it("denies missing sessions, other accounts, invalid records and failed verification", async () => {

@@ -16,7 +16,7 @@ export function AppHeader({ children, actions = <AccountMenu /> }: AppHeaderProp
     <header className="border-b border-border">
       <div className="mx-auto flex h-14 w-full max-w-280 items-center gap-4 px-4">
         <Wordmark className="text-base" />
-        <div className="flex flex-1 items-center justify-center gap-3">{children}</div>
+        <div className="flex min-w-0 flex-1 items-center justify-center gap-3">{children}</div>
         {actions}
       </div>
     </header>

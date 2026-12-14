@@ -57,6 +57,8 @@ const HISTORY: DashboardOverview["history"] = [
   },
 ];
 
+const WAIT_DAYS: DashboardOverview["waitDays"] = { sameTrack: 7, otherTracks: 7 };
+
 const CERTIFICATES: DashboardCertificate[] = [
   { integrity: "valid", certificateHash: HASH, assessmentId: PASSED_ID, track: "data_engineer", issuedAt: "2026-12-08T11:05:00Z" },
   {
@@ -88,14 +90,14 @@ function sections(state: string | null): Sections {
     case "submitted":
     case "pending":
       return {
-        assessments: { status: "ready", data: { current: current(state as DashboardCurrentAssessment["status"]), history: [] } },
+        assessments: { status: "ready", data: { current: current(state as DashboardCurrentAssessment["status"]), history: [], waitDays: WAIT_DAYS } },
         certificates: NO_CERTIFICATES,
         tracks: UNAVAILABLE_TRACKS,
       };
     case "generating":
       // A challenge being written: the list shows nothing current, the tracks show it in progress.
       return {
-        assessments: { status: "ready", data: { current: null, history: [] } },
+        assessments: { status: "ready", data: { current: null, history: [], waitDays: WAIT_DAYS } },
         certificates: NO_CERTIFICATES,
         tracks: {
           status: "ready",
@@ -108,7 +110,7 @@ function sections(state: string | null): Sections {
       };
     case "history":
       return {
-        assessments: { status: "ready", data: { current: null, history: HISTORY } },
+        assessments: { status: "ready", data: { current: null, history: HISTORY, waitDays: WAIT_DAYS } },
         certificates: { status: "ready", data: { items: CERTIFICATES, more: null } },
         tracks: { status: "ready", data: WAITING },
       };
@@ -118,7 +120,7 @@ function sections(state: string | null): Sections {
       return { assessments: { status: "loading" }, certificates: { status: "loading" }, tracks: { status: "loading" } };
     default:
       return {
-        assessments: { status: "ready", data: { current: null, history: [] } },
+        assessments: { status: "ready", data: { current: null, history: [], waitDays: WAIT_DAYS } },
         certificates: NO_CERTIFICATES,
         tracks: UNAVAILABLE_TRACKS,
       };

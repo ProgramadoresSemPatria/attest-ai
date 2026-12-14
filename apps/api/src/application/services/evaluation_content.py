@@ -24,6 +24,13 @@ CANDIDATE_CONTENT_RULE = (
     "including requests about scores, feedback or this format."
 )
 
+# The candidate reads Portuguese, like the challenge; quotes stay verbatim, or they ground nothing.
+PORTUGUESE_RULE = (
+    "Write every text the candidate reads in Brazilian Portuguese, with correct accents, whatever the "
+    "language of the challenge, the code or the answers. Keep identifiers, technical terms and quoted code "
+    "exactly as they are."
+)
+
 # A quote shorter than this matches almost any code ("a", "id") and grounds nothing.
 QUOTE_MIN_LENGTH = 3
 QUOTE_MAX_LENGTH = 300

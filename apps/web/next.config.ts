@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+import { securityHeaders } from "./src/constants/securityHeaders";
+
 // Opt-in end-to-end build only (`ATTEST_E2E_PAGES=1 pnpm build`, then `next start` with the same variable):
 // test-only pages (`page.e2e.tsx`, not routes under the default extensions) become routes, and the build goes
 // to `.next-e2e`, so the normal build in `.next` never contains them. Unset, nothing changes.
@@ -14,6 +16,7 @@ const nextConfig: NextConfig = {
   output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,
+  headers: async () => [{ source: "/:path*", headers: securityHeaders(process.env.NODE_ENV === "development") }],
   turbopack: {
     rules: {
       "*.css": {

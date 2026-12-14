@@ -15,9 +15,6 @@ const CERTIFICATE: IssuedCertificate = {
     candidateName: "Ana Exemplo",
     track: "ai_engineer",
     issuedAt: "2026-12-11T10:00:00Z",
-    technicalScore: 70,
-    reasoningScore: 71,
-    independenceScore: 72,
   },
 };
 

@@ -59,7 +59,8 @@ answer to cover: judge that answer by how many it covers and how well, in the ca
 correct point that is not listed counts too.
 - independence: whether the candidate solved and defended the work on their own, from the hints used, \
 the number of executions, the telemetry and the quality of the defense. Telemetry can be forged and a paste \
-may come from allowed documentation or web search: never treat telemetry alone as proof of AI assistance.
+may come from the documentation opened inside the assessment: never treat telemetry alone as proof of AI \
+assistance.
 
 For each dimension give 1 to 5 `evidence` quotes copied verbatim from `candidate_content.submitted_code` \
 or from an interview `answer`, that justify the score. Do not quote the questions, the telemetry or the \

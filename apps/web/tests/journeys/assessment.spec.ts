@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { expectNoSidewaysScroll, logIn, openEditor, startAssessment, writeCode } from "./support/actions";
+import { enterExam, expectNoSidewaysScroll, logIn, openEditor, startAssessment, writeCode } from "./support/actions";
 import { stack } from "./support/stack";
 
 test("an assessment goes from its start to a certificate anyone can check (BR-004, BR-006 to BR-009)", async ({
@@ -28,6 +28,7 @@ test("an assessment goes from its start to a certificate anyone can check (BR-00
   });
 
   await test.step("answer the interview", async () => {
+    await enterExam(page);
     for (const [index, question] of stack.questions.entries()) {
       await expect(page.getByRole("heading", { name: question })).toBeVisible();
       await expect(page.getByText(`Pergunta ${index + 1} de ${stack.questions.length}`)).toBeVisible();
@@ -62,9 +63,18 @@ test("an assessment goes from its start to a certificate anyone can check (BR-00
     await expect(recruiter.getByRole("heading", { name: "Certificado válido" })).toBeVisible();
     await expect(recruiter.getByText(stack.candidateName)).toBeVisible();
     await expect(recruiter.getByText("Data Engineer")).toBeVisible();
-    // Only the summary: nothing of the account, the code or the interview (BR-009).
+    // Only the summary: nothing of the account, scores, code or interview (BR-009).
     const shown = await recruiter.locator("body").innerText();
-    for (const hidden of [stack.accounts.candidate, "shop_orders", ...stack.answers]) expect(shown).not.toContain(hidden);
+    for (const hidden of [
+      stack.accounts.candidate,
+      "shop_orders",
+      "Competência técnica",
+      "Raciocínio",
+      "Independence Score",
+      ...stack.answers,
+    ]) {
+      expect(shown).not.toContain(hidden);
+    }
     await expectNoSidewaysScroll(recruiter);
     await recruiter.context().close();
   });

@@ -11,7 +11,7 @@ import type { Account } from "@/schemas/auth";
 import { replaceSession } from "@/utils/sessionCache";
 
 const SESSION_KEY = [["auth", "getSession"], { type: "query" }];
-const ACCOUNT: Account = { id: "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c", email: "candidate@example.com", emailVerified: true };
+const ACCOUNT: Account = { id: "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c", email: "candidate@example.com", emailVerified: true, hasPassword: true };
 
 /** A session check in flight whose answer the test releases: null, the answer from before the login. */
 function sessionCheckInFlight(queryClient: QueryClient): { answerNoSession: () => Promise<void> } {

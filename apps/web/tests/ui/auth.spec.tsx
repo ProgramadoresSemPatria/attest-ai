@@ -2,6 +2,7 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { ChangePasswordPageClient } from "@/app/changePassword/changePasswordPageClient";
 import { ForgotPasswordPageClient } from "@/app/forgotPassword/forgotPasswordPageClient";
 import { LoginPageClient } from "@/app/login/loginPageClient";
 import { ResetPasswordPageClient } from "@/app/resetPassword/resetPasswordPageClient";
@@ -15,7 +16,7 @@ import { apiError, held, renderApp, type Script } from "./support/renderApp";
 
 const EMAIL = "candidate@example.com";
 const PASSWORD = "Synthetic-1";
-const ACCOUNT: Account = { id: "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c", email: EMAIL, emailVerified: true };
+const ACCOUNT: Account = { id: "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c", email: EMAIL, emailVerified: true, hasPassword: true };
 
 const SESSION_KEY = [["auth", "getSession"], { type: "query" }];
 
@@ -241,5 +242,43 @@ describe("password recovery (BR-013)", () => {
     });
     expect(await screen.findByText(/^Código inválido ou expirado\./)).toBeTruthy();
     expect(router.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("changing the password while logged in (BR-022)", () => {
+  async function change(script: Script) {
+    const app = renderApp(<ChangePasswordPageClient />, { "auth.getSession": () => ACCOUNT, ...script });
+    await app.user.type(await screen.findByLabelText("Senha atual"), "Old-pass-1");
+    await app.user.type(screen.getByLabelText("Nova senha"), PASSWORD);
+    await app.user.click(screen.getByRole("button", { name: "Salvar nova senha" }));
+    return app;
+  }
+
+  it("sends both passwords and goes home, still logged in", async () => {
+    const { sentTo, queryClient } = await change({ "auth.changePassword": () => ACCOUNT });
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
+    expect(sentTo("auth.changePassword")).toEqual([{ currentPassword: "Old-pass-1", newPassword: PASSWORD }]);
+    expect(queryClient.getQueryData(SESSION_KEY)).toEqual(ACCOUNT);
+  });
+
+  it("stays on the page with a wrong current password", async () => {
+    await change({
+      "auth.changePassword": () => {
+        throw apiError(400, "CURRENT_PASSWORD_INCORRECT");
+      },
+    });
+    expect(await screen.findByText("A senha atual está incorreta.")).toBeTruthy();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("tells an account without a password how to create one, with no form", async () => {
+    renderApp(<ChangePasswordPageClient />, { "auth.getSession": () => ({ ...ACCOUNT, hasPassword: false }) });
+    expect(await screen.findByRole("heading", { name: "Sua conta ainda não tem senha" })).toBeTruthy();
+    expect(screen.queryByLabelText("Senha atual")).toBeNull();
+  });
+
+  it("sends a visitor with no session to the login", async () => {
+    renderApp(<ChangePasswordPageClient />, LOGGED_OUT);
+    await waitFor(() => expect(redirect).toHaveBeenCalledWith("/login"));
   });
 });

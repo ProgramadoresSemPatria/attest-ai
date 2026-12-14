@@ -41,6 +41,7 @@ function answer(overrides: Record<string, unknown> = {}) {
       { track: "ai_engineer", availability: "unavailable", opens_at: null, assessment_id: null },
       { track: "full_stack_engineer", availability: "open", opens_at: null, assessment_id: null },
     ],
+    wait_days: { same_track: 7, other_tracks: 3 },
     ...overrides,
   };
 }
@@ -114,6 +115,7 @@ describe("assessment.getOverview", () => {
         { track: "ai_engineer", availability: "unavailable" },
         { track: "full_stack_engineer", availability: "open" },
       ],
+      waitDays: { sameTrack: 7, otherTracks: 3 },
     });
     const call = at(calls, 0);
     assert.equal(call.method, "GET");
@@ -151,6 +153,8 @@ describe("assessment.getOverview", () => {
     ["a history entry with no end", { history: [{ ...ENDED, ended_at: null }] }],
     ["a waiting track with no date", { tracks: [{ track: "data_engineer", availability: "waiting", opens_at: null, assessment_id: null }] }],
     ["an unknown availability", { tracks: [{ track: "data_engineer", availability: "soon", opens_at: null, assessment_id: null }] }],
+    ["no waits", { wait_days: undefined }],
+    ["a negative wait", { wait_days: { same_track: -1, other_tracks: 7 } }],
     ["a score on a summary", { history: [{ ...ENDED, final_score: 90 }] }],
     ["a certificate on a summary", { history: [{ ...ENDED, certificate_hash: "a".repeat(64) }] }],
   ];
@@ -175,12 +179,14 @@ describe("assessment.getOverview", () => {
 describe("isPreparing", () => {
   it("is true only while no assessment is listed and a track is held by one in progress", () => {
     const tracks = [{ track: "data_engineer" as const, availability: "in_progress" as const }];
-    assert.equal(isPreparing({ current: null, history: [], tracks }), true);
-    assert.equal(isPreparing({ current: null, history: [], tracks: [{ track: "data_engineer", availability: "open" }] }), false);
+    const waitDays = { sameTrack: 7, otherTracks: 7 };
+    assert.equal(isPreparing({ current: null, history: [], waitDays, tracks }), true);
+    assert.equal(isPreparing({ current: null, history: [], waitDays, tracks: [{ track: "data_engineer", availability: "open" }] }), false);
     assert.equal(
       isPreparing({
         current: { assessmentId: ID, track: "data_engineer", status: "in_progress", startedAt: "2026-12-12T10:00:00Z", deadline: null },
         history: [],
+        waitDays,
         tracks,
       }),
       false,

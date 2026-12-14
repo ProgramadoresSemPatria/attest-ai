@@ -14,8 +14,10 @@ from src.application.dto.evaluation import TelemetryEvidence, TestOutcome
 from src.application.services.feedback import CandidateFeedback
 from src.domain.entities.report import PartResult, Report
 from src.domain.policies.interview_length import questions_for
+from src.domain.policies.score import not_passed_reasons
 from src.domain.value_objects.assessment_status import AssessmentStatus
 from src.domain.value_objects.code_citation import CodeCitation
+from src.domain.value_objects.not_passed_reason import NotPassedReason
 from src.domain.value_objects.track import Track
 
 
@@ -123,6 +125,17 @@ class StoredAssessment:
     def open_turn(self) -> StoredTurn | None:
         """The question waiting for its answer, if any."""
         return next((turn for turn in self.turns if turn.answer is None), None)
+
+    @property
+    def not_passed_reasons(self) -> tuple[NotPassedReason, ...]:
+        """Why it ended as not passed, from what is stored (BR-015); empty for any other status."""
+        if self.status is not AssessmentStatus.NOT_PASSED:
+            return ()
+        if self.submission is None:
+            return (NotPassedReason.TIME_OVER,)
+        if self.report is None:
+            return (NotPassedReason.NOTHING_ANSWERED,)
+        return not_passed_reasons(self.track, [part.result for part in self.submission.parts], self.report)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

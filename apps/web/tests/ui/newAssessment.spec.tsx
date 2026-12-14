@@ -6,13 +6,15 @@ import { NewAssessmentPageClient } from "@/app/assessment/new/newAssessmentPageC
 import type { AssessmentOverview } from "@/schemas/assessmentOverview";
 
 import { redirect, router } from "./support/navigation";
+import { mockExamBrowser } from "./support/examBrowser";
 import { apiError, renderApp, type Script } from "./support/renderApp";
 
 const ID = "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c";
-const ACCOUNT = { id: ID, email: "candidate@example.com", emailVerified: true };
+const ACCOUNT = { id: ID, email: "candidate@example.com", emailVerified: true, hasPassword: true };
 const OVERVIEW: AssessmentOverview = {
   current: null,
   history: [],
+  waitDays: { sameTrack: 7, otherTracks: 7 },
   tracks: [
     { track: "data_engineer", availability: "open" },
     { track: "ai_engineer", availability: "unavailable" },
@@ -29,9 +31,12 @@ function openPage(script: Script = {}) {
 }
 
 async function start(script: Script) {
+  mockExamBrowser();
   const app = openPage(script);
   await app.user.click(await screen.findByRole("button", { name: "Continuar" }));
-  await app.user.click(screen.getByRole("button", { name: "Gerar desafio" }));
+  const generate = await screen.findByRole<HTMLButtonElement>("button", { name: "Gerar desafio" });
+  await waitFor(() => expect(generate.disabled).toBe(false));
+  await app.user.click(generate);
   return app;
 }
 
