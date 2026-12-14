@@ -214,7 +214,12 @@ describe("CertificateDocument", () => {
 
   it("scopes landscape printing to an issued sheet and hides private results", () => {
     const css = readFileSync(new URL("../src/app/certificate.css", import.meta.url), "utf8");
-    assert.match(css, /@page certificate\s*{\s*size: landscape/);
+    // Firefox keeps a system printer in portrait and would cut a landscape sheet: no forced size there.
+    assert.match(css, /@supports not \(-moz-appearance: none\) {\s*@page certificate\s*{\s*size: landscape/);
+    assert.equal(css.match(/size: landscape/g)?.length, 1);
+    // Chrome matches `portrait` while it prints in landscape: that height stays Firefox's alone.
+    assert.match(css, /@supports \(-moz-appearance: none\) {\s*@media print and \(orientation: portrait\)/);
+    assert.equal(css.match(/orientation: portrait/g)?.length, 1);
     assert.match(css, /body:has\(\[data-slot="certificate-document"\]\) \[data-results-report\]\s*{\s*display: none/);
     assert.match(css, /print-color-adjust: exact/);
     assert.match(css, /\[data-sonner-toaster\]\s*{\s*display: none/);

@@ -128,10 +128,17 @@
   .certificate-verification svg { grid-area: 6 / 1; justify-self: center; margin-top: 0.5rem; }
 }
 
-/* Keep landscape sizing local to the issued sheet. */
+/* Keep the page setup local to the issued sheet. */
 @page certificate {
-  size: landscape;
   margin: 9mm;
+}
+
+/* Landscape, except in Firefox: it lays the sheet out in landscape but leaves a system printer such as
+   "Microsoft Print to PDF" in portrait, which cuts the right side off. There the sheet takes the page it gets. */
+@supports not (-moz-appearance: none) {
+  @page certificate {
+    size: landscape;
+  }
 }
 
 @media print {
@@ -163,4 +170,12 @@
   .certificate-verification { padding-top: 5mm; font-size: 10pt; }
   .certificate-verification :is(dd, a, .certificate-limits) { font-size: 9pt; }
   .certificate-verification svg { width: 36mm; }
+}
+
+/* Firefox on a portrait page: fill its height, down to Letter's. Not elsewhere: Chrome answers `portrait` from
+   the default paper even when the sheet prints in landscape, and the sheet would take a second page. */
+@supports (-moz-appearance: none) {
+  @media print and (orientation: portrait) {
+    .certificate-sheet { min-height: 255mm; }
+  }
 }
