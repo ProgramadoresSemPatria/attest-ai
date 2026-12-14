@@ -13,7 +13,7 @@ attest.ai checks two things: that the code works, and that the candidate can exp
 ## How it works
 
 1. **Pick a track:** Data Engineer (SQL), AI Engineer (Python) or Full Stack Engineer (TypeScript).
-2. **Solve the challenge.** Each assessment gets its own scenario, names and data. The candidate has 60 minutes and the track's documentation beside the editor; AI assistants and web search are not allowed.
+2. **Solve the challenge.** Each assessment gets its own scenario, names and data. The candidate has 60 minutes, in fullscreen with the camera on. The only reference allowed is the track's official documentation, opened inside the assessment: beside the editor on wide screens, a tab on phones. No AI assistants, web search or other tabs.
 3. **Defend it.** An AI asks 2 or 3 questions about the code that was submitted.
 4. **Get the report:** three private scores and written feedback.
 5. **Get the certificate,** if the assessment passed. Its link and QR Code open a public page that shows the name, the track and the date, never the scores.
@@ -25,6 +25,11 @@ attest.ai checks two things: that the code works, and that the candidate can exp
 | Independence | 25% | The AI, citing the candidate's code or answers |
 
 Passing takes a final score of 70, a reasoning score of 60 and a minimum number of solved parts. After an assessment ends, the same track opens again in 7 days.
+
+### What the browser checks
+
+- **Camera and fullscreen.** Starting an assessment needs a camera, and the challenge and the interview open in fullscreen. The camera is only a local preview: no frame is recorded or leaves the browser. Leaving fullscreen or the tab covers the assessment until the candidate returns, and the time keeps running. Browsers without fullscreen, such as the iPhone's, keep only the camera and the tab check.
+- **Telemetry.** The browser records each paste into the editor, with the pasted text, each time the candidate leaves the page, and the time spent, and sends them with the submission. The interview uses them to ask about what was pasted.
 
 ## Architecture
 
@@ -139,7 +144,7 @@ cp .env.example .env             # already points to the local API
 pnpm dev                         # http://localhost:3000
 ```
 
-Open http://localhost:3000 and create an account. Without an e-mail provider, the verification code is printed in the API's terminal.
+Open http://localhost:3000 and create an account. Without an e-mail provider, the verification code is printed in the API's terminal. Starting an assessment needs a camera and the browser's permission to use it; `localhost` is allowed, and any other address needs HTTPS.
 
 ## Environment variables
 
@@ -204,6 +209,7 @@ Pushing a version tag on a commit of `main` deploys to Railway: CI runs again, t
 
 ## Known limits
 
-- The browser's telemetry can be forged, so it guides the interview and never fails a candidate on its own.
+- The browser's checks and telemetry can be bypassed or forged, and they cannot see another device. They guide the interview and never fail a candidate on their own.
+- The code editor (Monaco) loads from a public CDN, so the challenge screen needs internet access.
 - A valid certificate proves that its record was not changed. It is not yet signed by attest.ai (D-10 in the PRD).
 - Account deletion and certificate removal are not built.
