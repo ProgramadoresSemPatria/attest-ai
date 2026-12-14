@@ -140,6 +140,8 @@ class AssessmentUseCases:
             current=next((item for item in summaries if not item.status.is_finished), None),
             history=tuple(item for item in summaries if item.status.is_finished),
             tracks=tuple(tracks),
+            wait=self._wait,
+            other_tracks_wait=self._other_tracks_wait,
         )
 
     async def abandon(self, account_id: UUID, assessment_id: UUID) -> StoredAssessment:
@@ -484,6 +486,8 @@ class AccountAssessments:
     current: AssessmentSummary | None
     history: tuple[AssessmentSummary, ...]
     tracks: tuple[TrackAvailability, ...]
+    wait: timedelta
+    other_tracks_wait: timedelta
 
 
 def _availability(track: Track, refused: AppError) -> TrackAvailability:

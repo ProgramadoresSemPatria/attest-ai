@@ -36,10 +36,16 @@ class ResetPasswordRequest(ApiModel):
     new_password: Password
 
 
+class ChangePasswordRequest(ApiModel):
+    current_password: Password
+    new_password: Password
+
+
 class AccountResponse(ApiModel):
     id: UUID
     email: str
     email_verified: bool
+    has_password: bool  # false for an account created through a provider (BR-022)
 
 
 class MessageResponse(ApiModel):

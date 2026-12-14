@@ -16,7 +16,9 @@ import {
   type DashboardCurrentAssessment,
   type DashboardOverview,
   type TrackAvailability,
+  type WaitDays,
 } from "@/schemas/dashboard";
+import { abandonWait } from "@/utils/waitDays";
 import { TRACKS } from "@/constants/tracks";
 import { doneStages, formatTimeLeft, greeting, resumePath } from "@/utils/dashboard";
 import { describeStartFailure } from "@/utils/startAssessment";
@@ -43,6 +45,7 @@ const PASSED: DashboardOverview["history"][number] = {
   endedAt: "2026-12-08T11:00:00Z",
   hasReport: true,
 };
+const WAIT_DAYS: WaitDays = { sameTrack: 7, otherTracks: 7 };
 const ALL_OPEN: TrackAvailability[] = TRACKS.map((track) => ({ track, availability: "open" }));
 const CERTIFICATE: DashboardCertificate = {
   integrity: "valid",
@@ -61,7 +64,7 @@ function dashboard(overrides: Partial<DashboardViewProps> = {}): string {
   return renderToStaticMarkup(
     <DashboardView
       heading="Olá, Ana"
-      assessments={{ status: "ready", data: { current: null, history: [] } }}
+      assessments={{ status: "ready", data: { current: null, history: [], waitDays: WAIT_DAYS } }}
       certificates={certificateList([])}
       tracks={{ status: "unavailable" }}
       origin={ORIGIN}
@@ -82,6 +85,7 @@ function newAssessment(overrides: Partial<NewAssessmentViewProps> = {}): string 
         { track: "ai_engineer", availability: "unavailable" },
         { track: "full_stack_engineer", availability: "unavailable" },
       ]}
+      waitDays={WAIT_DAYS}
       track="data_engineer"
       generating={false}
       notice={null}
@@ -124,7 +128,7 @@ describe("dashboard sections", () => {
 });
 
 describe("dashboard with an assessment in progress", () => {
-  const html = dashboard({ assessments: { status: "ready", data: { current: CURRENT, history: [] } } });
+  const html = dashboard({ assessments: { status: "ready", data: { current: CURRENT, history: [], waitDays: WAIT_DAYS } } });
 
   it("turns 'Iniciar avaliação' off and makes 'Retomar' the way back to the stored status", () => {
     assert.match(html, /<button[^>]*disabled=""[^>]*>Iniciar avaliação/);
@@ -162,19 +166,19 @@ describe("dashboard with an assessment in progress", () => {
   it("says a challenge being prepared, which the list never shows, blocks a start without a broken link", () => {
     const tracks: TrackAvailability[] = TRACKS.map((track) => ({ track, availability: "in_progress" }));
     const html = dashboard({
-      assessments: { status: "ready", data: { current: null, history: [] } },
+      assessments: { status: "ready", data: { current: null, history: [], waitDays: WAIT_DAYS } },
       tracks: { status: "ready", data: tracks },
     });
     assert.match(html, /Seu desafio está sendo preparado\. Atualize a página/);
     assert.doesNotMatch(html, /href="\/assessment\/new"/);
     assert.doesNotMatch(html, />Retomar</);
-    const unknownTracks = dashboard({ assessments: { status: "ready", data: { current: null, history: [] } } });
+    const unknownTracks = dashboard({ assessments: { status: "ready", data: { current: null, history: [], waitDays: WAIT_DAYS } } });
     assert.doesNotMatch(unknownTracks, /sendo preparado/, "said only when the server's tracks say so");
   });
 
   it("says a pending assessment is being validated and still lets it be abandoned", () => {
     const pending = dashboard({
-      assessments: { status: "ready", data: { current: { ...CURRENT, status: "pending" }, history: [] } },
+      assessments: { status: "ready", data: { current: { ...CURRENT, status: "pending" }, history: [], waitDays: WAIT_DAYS } },
     });
     assert.match(pending, /Sua avaliação está sendo validada\./);
     assert.match(pending, new RegExp(`href="/results/${ID}"[^>]*>Retomar`));
@@ -183,7 +187,7 @@ describe("dashboard with an assessment in progress", () => {
 
   it("says an abandon that found the assessment already ended abandoned nothing", () => {
     const ended = dashboard({
-      assessments: { status: "ready", data: { current: CURRENT, history: [] } },
+      assessments: { status: "ready", data: { current: CURRENT, history: [], waitDays: WAIT_DAYS } },
       abandon: { pending: false, failed: false, ended: true, onConfirm: () => {} },
     });
     assert.match(ended, /Essa avaliação já terminou: nada foi abandonado\./);
@@ -218,6 +222,7 @@ describe("dashboard with history and certificates", () => {
           { ...PASSED, assessmentId: ID, status: "abandoned", hasReport: false },
           { ...PASSED, assessmentId: "11111111-2222-4333-8444-555555555555", status: "not_passed" },
         ],
+        waitDays: WAIT_DAYS,
       },
     },
     certificates: certificateList([CERTIFICATE]),
@@ -225,7 +230,7 @@ describe("dashboard with history and certificates", () => {
 
   it("offers to issue the certificate of a pass that has none yet, linking to its results page", () => {
     const html = dashboard({
-      assessments: { status: "ready", data: { current: null, history: [PASSED] } },
+      assessments: { status: "ready", data: { current: null, history: [PASSED], waitDays: WAIT_DAYS } },
       certificates: certificateList([INVALID]),
     });
     assert.match(html, /Certificado ainda não emitido/);
@@ -234,7 +239,7 @@ describe("dashboard with history and certificates", () => {
   });
 
   it("claims no missing certificate until every certificate page is loaded", () => {
-    const history = { status: "ready" as const, data: { current: null, history: [PASSED] } };
+    const history = { status: "ready" as const, data: { current: null, history: [PASSED], waitDays: WAIT_DAYS } };
     for (const certificates of [
       certificateList([INVALID], { pending: false, load: () => {} }),
       { status: "unavailable" as const },
@@ -248,7 +253,7 @@ describe("dashboard with history and certificates", () => {
 
   it("links the report of a pass whose certificate is listed", () => {
     const html = dashboard({
-      assessments: { status: "ready", data: { current: null, history: [PASSED] } },
+      assessments: { status: "ready", data: { current: null, history: [PASSED], waitDays: WAIT_DAYS } },
       certificates: certificateList([CERTIFICATE], { pending: false, load: () => {} }),
     });
     assert.match(html, new RegExp(`href="/results/${OTHER}"[^>]*>Ver relatório`));
@@ -295,11 +300,11 @@ describe("dashboard with history and certificates", () => {
 
 describe("dashboard view types", () => {
   it("accept main's statuses and Agent 1's final shape, and refuse anything else", () => {
-    assert.ok(DashboardOverviewSchema.safeParse({ current: CURRENT, history: [PASSED] }).success);
+    assert.ok(DashboardOverviewSchema.safeParse({ current: CURRENT, history: [PASSED], waitDays: WAIT_DAYS }).success);
     assert.ok(DashboardCertificateSchema.safeParse(CERTIFICATE).success);
     assert.ok(DashboardCertificateSchema.safeParse(INVALID).success);
-    assert.ok(!DashboardOverviewSchema.safeParse({ current: { ...CURRENT, status: "passed" }, history: [] }).success);
-    assert.ok(!DashboardOverviewSchema.safeParse({ current: null, history: [{ ...PASSED, status: "pending" }] }).success);
+    assert.ok(!DashboardOverviewSchema.safeParse({ current: { ...CURRENT, status: "passed" }, history: [], waitDays: WAIT_DAYS }).success);
+    assert.ok(!DashboardOverviewSchema.safeParse({ current: null, history: [{ ...PASSED, status: "pending" }], waitDays: WAIT_DAYS }).success);
     assert.ok(!DashboardCertificateSchema.safeParse({ ...CERTIFICATE, certificateHash: HASH.toUpperCase() }).success);
     assert.ok(!DashboardCertificateSchema.safeParse({ ...CERTIFICATE, issuedAt: "2026-12-08T11:05:00.123Z" }).success);
     assert.ok(!DashboardCertificateSchema.safeParse({ ...CERTIFICATE, issuedAt: "2026-12-08T08:05:00-03:00" }).success);
@@ -361,6 +366,25 @@ describe("start an assessment", () => {
     assert.equal(newAssessment({ tracks: ALL_OPEN }).match(/\sdisabled=""/g), null);
   });
 
+  it("states BR-014's waits on both steps, as the server is configured, and nothing once they are off", () => {
+    for (const step of [1, 2] as const) {
+      const html = newAssessment({ step, waitDays: { sameTrack: 7, otherTracks: 1 } });
+      assert.match(html, /Você só pode refazer a mesma trilha 7 dias depois de terminar, passando ou não\./);
+      assert.match(html, /Se não passar, as outras trilhas só abrem depois de 1 dia\./);
+      const off = newAssessment({ step, waitDays: { sameTrack: 0, otherTracks: 0 } });
+      assert.doesNotMatch(off, /Prazo para|refazer|outras trilhas| dias/);
+    }
+  });
+
+  it("says what abandoning closes, by the same waits", () => {
+    assert.equal(abandonWait(WAIT_DAYS), "Esta trilha e as outras só abrem de novo depois de 7 dias.");
+    assert.equal(
+      abandonWait({ sameTrack: 7, otherTracks: 3 }),
+      "Esta trilha só abre de novo depois de 7 dias. As outras trilhas só abrem depois de 3 dias.",
+    );
+    assert.equal(abandonWait({ sameTrack: 0, otherTracks: 0 }), null);
+  });
+
   it("shows the pending generation and locks both buttons", () => {
     const html = newAssessment({ step: 2, generating: true });
     assert.match(html, /Gerando seu desafio\. Isso leva alguns segundos\./);
@@ -411,11 +435,11 @@ describe("start failures", () => {
 });
 
 describe("the overview read as the dashboard's sections", () => {
-  const OVERVIEW: AssessmentOverview = { current: CURRENT, history: [PASSED], tracks: ALL_OPEN };
+  const OVERVIEW: AssessmentOverview = { current: CURRENT, history: [PASSED], waitDays: WAIT_DAYS, tracks: ALL_OPEN };
 
   it("splits a read overview into the assessments and the tracks", () => {
     const sections = overviewSections({ data: OVERVIEW, isError: false, refetch: () => {} });
-    assert.deepEqual(sections.assessments, { status: "ready", data: { current: CURRENT, history: [PASSED] } });
+    assert.deepEqual(sections.assessments, { status: "ready", data: { current: CURRENT, history: [PASSED], waitDays: WAIT_DAYS } });
     assert.deepEqual(sections.tracks, { status: "ready", data: ALL_OPEN });
   });
 

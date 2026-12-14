@@ -8,6 +8,7 @@ class ErrorCode(StrEnum):
     INVALID_CREDENTIALS = "INVALID_CREDENTIALS"
     EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED"
     UNAUTHENTICATED = "UNAUTHENTICATED"
+    CURRENT_PASSWORD_INCORRECT = "CURRENT_PASSWORD_INCORRECT"  # noqa: S105 (an error code)
     INVALID_CODE = "INVALID_CODE"
     WEAK_PASSWORD = "WEAK_PASSWORD"  # noqa: S105 (an error code, not a password)
     TOO_MANY_ATTEMPTS = "TOO_MANY_ATTEMPTS"
@@ -44,6 +45,10 @@ ERROR_CATALOG: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.UNAUTHENTICATED: ErrorInfo(HTTPStatus.UNAUTHORIZED, "Log in to continue."),
     ErrorCode.EMAIL_NOT_VERIFIED: ErrorInfo(
         HTTPStatus.FORBIDDEN, "Confirm your e-mail with the code we sent before logging in."
+    ),
+    # 400, not 401: the session is fine, and the web renews or drops it on a 401.
+    ErrorCode.CURRENT_PASSWORD_INCORRECT: ErrorInfo(
+        HTTPStatus.BAD_REQUEST, "The current password is incorrect."
     ),
     ErrorCode.INVALID_CODE: ErrorInfo(HTTPStatus.BAD_REQUEST, "Invalid or expired code."),
     ErrorCode.WEAK_PASSWORD: ErrorInfo(

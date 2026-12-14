@@ -1,4 +1,5 @@
 import { router } from "../../trpc";
+import { changePassword } from "./changePassword";
 import { forgotPassword } from "./forgotPassword";
 import { getProviders } from "./getProviders";
 import { getSession } from "./getSession";
@@ -20,4 +21,5 @@ export const authRouter = router({
   logout,
   forgotPassword,
   resetPassword,
+  changePassword,
 });

@@ -10,10 +10,11 @@ import { mockExamBrowser } from "./support/examBrowser";
 import { apiError, renderApp, type Script } from "./support/renderApp";
 
 const ID = "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c";
-const ACCOUNT = { id: ID, email: "candidate@example.com", emailVerified: true };
+const ACCOUNT = { id: ID, email: "candidate@example.com", emailVerified: true, hasPassword: true };
 const OVERVIEW: AssessmentOverview = {
   current: null,
   history: [],
+  waitDays: { sameTrack: 7, otherTracks: 7 },
   tracks: [
     { track: "data_engineer", availability: "open" },
     { track: "ai_engineer", availability: "unavailable" },

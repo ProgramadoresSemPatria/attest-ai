@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import { homeView } from "@/utils/homeView";
 
-const ACCOUNT = { id: "account-1", email: "ana@example.com", emailVerified: true };
+const ACCOUNT = { id: "account-1", email: "ana@example.com", emailVerified: true, hasPassword: true };
 
 describe("homeView", () => {
   it("shows the dashboard to an account, whatever the cookie said (a login just now has no cookie hint)", () => {

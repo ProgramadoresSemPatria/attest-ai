@@ -86,6 +86,7 @@ export function NewAssessmentPageClient() {
       <NewAssessmentView
         step={step}
         tracks={tracks}
+        waitDays={overview.data.waitDays}
         track={track}
         generating={generating}
         notice={notice}

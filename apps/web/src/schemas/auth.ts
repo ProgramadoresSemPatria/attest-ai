@@ -25,10 +25,14 @@ export const ResetPasswordInputSchema = z.object({
   newPassword: PasswordSchema,
 });
 
+export const ChangePasswordInputSchema = z.object({ currentPassword: PasswordSchema, newPassword: PasswordSchema });
+
 export const AccountSchema = z.object({
   id: z.uuid(),
   email: z.string(),
   emailVerified: z.boolean(),
+  /** False for an account created through Google or GitHub that never set one (BR-022). */
+  hasPassword: z.boolean(),
 });
 
 export const MessageSchema = z.object({ message: z.string() });
@@ -44,6 +48,7 @@ export type CredentialsInput = z.infer<typeof CredentialsInputSchema>;
 export type EmailInput = z.infer<typeof EmailInputSchema>;
 export type VerifyEmailInput = z.infer<typeof VerifyEmailInputSchema>;
 export type ResetPasswordInput = z.infer<typeof ResetPasswordInputSchema>;
+export type ChangePasswordInput = z.infer<typeof ChangePasswordInputSchema>;
 export type Account = z.infer<typeof AccountSchema>;
 export type Message = z.infer<typeof MessageSchema>;
 export type IdentityProvider = z.infer<typeof IdentityProviderSchema>;
@@ -66,9 +71,12 @@ export const ResetPasswordValuesSchema = z.object({
   code: CodeSchema,
   newPassword: NewPasswordSchema,
 });
+/** The current password is only required, as on login. */
+export const ChangePasswordValuesSchema = z.object({ currentPassword: PasswordSchema, newPassword: NewPasswordSchema });
 
 export type LoginValues = z.infer<typeof LoginValuesSchema>;
 export type SignupValues = z.infer<typeof SignupValuesSchema>;
 export type ForgotPasswordValues = z.infer<typeof ForgotPasswordValuesSchema>;
 export type VerifyEmailValues = z.infer<typeof VerifyEmailValuesSchema>;
+export type ChangePasswordValues = z.infer<typeof ChangePasswordValuesSchema>;
 export type ResetPasswordValues = z.infer<typeof ResetPasswordValuesSchema>;

@@ -29,6 +29,7 @@ export const AccountAssessmentsAnswerSchema = z.strictObject({
   current: SummaryAnswerSchema.nullable(),
   history: z.array(SummaryAnswerSchema),
   tracks: z.array(TrackAnswerSchema),
+  wait_days: z.strictObject({ same_track: z.int().min(0), other_tracks: z.int().min(0) }),
 });
 
 /** What the dashboard reads: its overview (`dashboard.ts`) and each track's availability. */

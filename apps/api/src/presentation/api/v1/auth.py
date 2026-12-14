@@ -21,6 +21,7 @@ from src.presentation.dependencies.auth import (
 )
 from src.presentation.schemas.auth import (
     AccountResponse,
+    ChangePasswordRequest,
     CredentialsRequest,
     EmailRequest,
     MessageResponse,
@@ -67,7 +68,12 @@ def _clear_session(response: Response, settings: Settings) -> None:
 
 
 def _account(account: Account) -> AccountResponse:
-    return AccountResponse(id=account.id, email=account.email, email_verified=account.is_verified)
+    return AccountResponse(
+        id=account.id,
+        email=account.email,
+        email_verified=account.is_verified,
+        has_password=account.password_hash is not None,
+    )
 
 
 @router.post("/sign-up", status_code=status.HTTP_202_ACCEPTED, summary="Create an account (BR-011)")
@@ -135,6 +141,19 @@ async def reset_password(
     await auth.reset_password(body.email, body.code, body.new_password)
     _clear_session(response, settings)
     return MessageResponse(message="Password changed. Log in with the new password.")
+
+
+@router.post("/change-password", summary="Change the password while logged in (BR-022)")
+async def change_password(
+    body: ChangePasswordRequest,
+    account: CurrentAccountDep,
+    response: Response,
+    auth: AuthDep,
+    settings: SettingsDep,
+) -> AccountResponse:
+    account, tokens = await auth.change_password(account, body.current_password, body.new_password)
+    _set_session(response, settings, tokens)
+    return _account(account)
 
 
 # Login with Google or GitHub (BR-016, ADR 0007). The browser reaches these through the web's /api/v1 proxy,

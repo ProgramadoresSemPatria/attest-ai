@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, CircleUser, LogOut } from "lucide-react";
+import { ChevronDown, CircleUser, KeyRound, LogOut } from "lucide-react";
+import Link from "next/link";
 import { toast } from "sonner";
 
 import { buttonVariants } from "@/components/ui/button";
@@ -14,12 +15,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ROUTES } from "@/constants/routes";
 import { useLogout } from "@/hooks/useLogout";
 import { useSession } from "@/hooks/useSession";
 import { cn } from "@/lib/utils";
 import { getErrorMessage } from "@/utils/errorMessage";
 
-/** The account e-mail and "Sair". Logging out clears the session, and each page decides what to show then. */
+/** The account e-mail, "Trocar senha" (BR-022) and "Sair". Logging out clears the session, and each page decides what to show then. */
 export function AccountMenu() {
   const session = useSession();
   const logout = useLogout();
@@ -49,6 +51,10 @@ export function AccountMenu() {
           <p className="px-1.5 pb-1.5 text-sm font-medium wrap-anywhere">{account.email}</p>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
+        <DropdownMenuItem render={<Link href={ROUTES.CHANGE_PASSWORD} />}>
+          <KeyRound aria-hidden />
+          Trocar senha
+        </DropdownMenuItem>
         <DropdownMenuItem variant="destructive" onClick={handleLogout} disabled={logout.isPending}>
           <LogOut aria-hidden />
           Sair

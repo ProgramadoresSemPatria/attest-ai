@@ -83,7 +83,8 @@ AccountAssessmentsOut {
   current: SummaryOut | null,    // the one not finished, if any
   history: SummaryOut[],         // newest first
   tracks: [{track, availability: "open" | "unavailable" | "in_progress" | "waiting",
-            opens_at | null, assessment_id | null}]
+            opens_at | null, assessment_id | null}],
+  wait_days: {same_track, other_tracks}   // BR-014 in days: after any outcome; only after not passing
 }
 SummaryOut { id, track, status, started_at, deadline | null, ended_at | null, has_report }
 ExecuteOut { visible_pass, error | null, rows: (string|number|boolean|null)[][] | null, truncated }
