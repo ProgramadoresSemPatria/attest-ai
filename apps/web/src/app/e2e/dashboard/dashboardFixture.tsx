@@ -129,7 +129,7 @@ function sections(state: string | null): Sections {
 
 /** `?state=empty|generating|in_progress|submitted|pending|history|failed|loading`. */
 export function DashboardFixture() {
-  const state = useSearchParams().get("state");
+  const state = useSearchParams()?.get("state") ?? null;
   return (
     <>
       <AppHeader />

@@ -1,9 +1,9 @@
 // The certificate block of a passed assessment (BR-008): issued only on request, and the name asked for when the
 // server refuses for lack of one.
 import { screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { CertificatePanel } from "@/components/results/certificatePanel";
+import { CertificatePanel, SavedCertificate } from "@/components/results/certificatePanel";
 import type { CertificateIssueOutcome } from "@/schemas/certificateIssue";
 
 import { apiError, renderApp, type Script } from "./support/renderApp";
@@ -11,7 +11,7 @@ import { apiError, renderApp, type Script } from "./support/renderApp";
 const ID = "3f2b8c1e-6a4d-4e2b-9c7f-1d2e3f4a5b6c";
 const HASH = "a".repeat(64);
 const ORIGIN = "https://attest.example";
-const ISSUED: CertificateIssueOutcome = {
+const ISSUED = {
   status: "issued",
   certificate: {
     certificateHash: HASH,
@@ -21,7 +21,7 @@ const ISSUED: CertificateIssueOutcome = {
       issuedAt: "2026-12-13T12:00:00Z",
     },
   },
-};
+} satisfies CertificateIssueOutcome;
 
 async function request(script: Script, origin: string | null = ORIGIN) {
   const app = renderApp(<CertificatePanel assessmentId={ID} origin={origin} />, script);
@@ -36,6 +36,20 @@ describe("issuing a certificate (BR-008)", () => {
     expect(await screen.findByRole("heading", { name: "Certificado emitido" })).toBeTruthy();
     expect(screen.getAllByRole("link").map((link) => link.getAttribute("href"))).toContain(`${ORIGIN}/verify/${HASH}`);
     expect(sentTo("certificate.issueCertificate")).toEqual([{ assessmentId: ID }]);
+  });
+
+  it("prints the issued sheet without asking for another certificate", async () => {
+    const print = vi.spyOn(window, "print").mockImplementation(() => {});
+    try {
+      const { user, sentTo } = await request({ "certificate.issueCertificate": () => ISSUED });
+      const button = await screen.findByRole("button", { name: "Imprimir ou salvar em PDF" });
+      await user.click(button);
+      await user.click(button);
+      expect(print).toHaveBeenCalledTimes(2);
+      expect(sentTo("certificate.issueCertificate")).toEqual([{ assessmentId: ID }]);
+    } finally {
+      print.mockRestore();
+    }
   });
 
   it("asks for the name when there is none, then asks for the certificate again", async () => {
@@ -83,4 +97,43 @@ describe("issuing a certificate (BR-008)", () => {
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(screen.queryAllByRole("link")).toEqual([]);
   });
+});
+
+it.each([
+  ["data_engineer", "Data Engineer"],
+  ["ai_engineer", "AI Engineer"],
+  ["full_stack_engineer", "Full Stack Engineer"],
+] as const)("hands LinkedIn only the public URL and credential metadata (%s)", async (track, name) => {
+  const { certificateHash, certificate } = ISSUED.certificate;
+  await request({
+    "certificate.issueCertificate": () => ({
+      status: "issued",
+      certificate: { certificateHash, certificate: { ...certificate, track } },
+    }),
+  });
+  const share = await screen.findByRole("link", { name: "Compartilhar no LinkedIn" });
+  const profile = screen.getByRole("link", { name: /Adicionar a Licenças/ });
+  const url = ORIGIN + "/verify/" + HASH;
+  expect(share.getAttribute("href")).toBe("https://www.linkedin.com/sharing/share-offsite/?url=" + encodeURIComponent(url));
+  const link = new URL(profile.getAttribute("href")!);
+  expect(link.origin + link.pathname).toBe("https://www.linkedin.com/profile/add");
+  expect(Object.fromEntries(link.searchParams)).toEqual({
+    startTask: "CERTIFICATION_NAME", organizationName: "attest.ai", name,
+    issueYear: "2026", issueMonth: "12", certId: HASH, certUrl: url,
+  });
+  for (const anchor of [share, profile]) expect(anchor.getAttribute("rel")).toContain("noreferrer");
+});
+
+it("opens an existing certificate and prints it without an issue request", async () => {
+  const { user, sentTo } = renderApp(<SavedCertificate origin={ORIGIN} assessmentId={ID} />, {
+    "certificate.getMine": () => ISSUED.certificate,
+  });
+  const print = vi.spyOn(window, "print").mockImplementation(() => {});
+  try {
+    await user.click(await screen.findByRole("button", { name: "Imprimir ou salvar em PDF" }));
+    expect(print).toHaveBeenCalledOnce();
+    expect(sentTo("certificate.issueCertificate")).toEqual([]);
+  } finally {
+    print.mockRestore();
+  }
 });

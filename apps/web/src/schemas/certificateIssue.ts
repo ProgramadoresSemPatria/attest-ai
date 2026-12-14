@@ -7,9 +7,9 @@ import { isCertificateId } from "@/utils/certificateVerification";
 // FastAPI `POST /api/v1/certificate/generate` (BR-008, ADR 0004): the logged-in candidate's certificate for one
 // of their assessments. FastAPI decides ownership, eligibility and every score; nothing here derives them.
 //
-// The certificate is the same six-field summary the public verification page shows, parsed by the same
+// The certificate is the same three-field summary the public verification page shows, parsed by the same
 // schema (`CertificateSummarySchema`), so an issued certificate and its verification never disagree on what
-// a valid name, track, issue time or score is, and the certificate sheet renders either one.
+// constitutes a valid name, track or issue time, and the certificate sheet renders either one.
 
 export const IssueCertificateInputSchema = z.object({ assessmentId: z.uuid() });
 

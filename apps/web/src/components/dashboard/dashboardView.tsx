@@ -335,6 +335,10 @@ function CertificateCard({
         </Badge>
         <h3 className="text-xl font-semibold tracking-tight">{trackLabel}</h3>
         <p className="text-sm text-muted-foreground">Emitido em {formatIssueDate(certificate.issuedAt)}</p>
+        <Link className="w-fit py-2 text-sm underline underline-offset-4" prefetch={false}
+          href={`${ROUTES.RESULTS}/${certificate.assessmentId}?certificate=1`}>
+          Abrir certificado
+        </Link>
         {url && (
           <>
             <a

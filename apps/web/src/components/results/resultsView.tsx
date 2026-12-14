@@ -52,8 +52,8 @@ export function ResultsView({
   const endedWithoutPass = results.status === "not_passed" || results.status === "abandoned";
   const interviewOpen = OPEN_STATUSES.has(results.status) && !results.interviewFinished;
   return (
-    <main aria-labelledby={RESULTS_TITLE_ID} className="mx-auto flex w-full max-w-180 flex-1 flex-col gap-8 px-4 py-8">
-      <div data-results-report className="flex flex-col gap-8">
+    <main aria-labelledby={RESULTS_TITLE_ID} className="mx-auto flex w-full max-w-180 flex-1 flex-col gap-8 px-4 py-8 has-[[data-slot=certificate-document]]:max-w-272">
+      <div data-results-report className="mx-auto flex w-full max-w-172 flex-col gap-8">
         <header className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex flex-col gap-1">
             <h1 id={RESULTS_TITLE_ID} className="text-lg font-medium text-balance">

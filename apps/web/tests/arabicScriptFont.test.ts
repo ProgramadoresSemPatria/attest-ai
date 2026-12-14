@@ -3,10 +3,10 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
-// The Arabic-script fallback for the candidate's name (src/app/layout.tsx). next/font needs literal
+// The Arabic-script fallback for the candidate's name (src/app/plex.ts). next/font needs literal
 // arguments, so its unicode-range is read from the source here rather than imported.
 const read = (path: string) => readFileSync(new URL(path, import.meta.url));
-const layout = read("../src/app/layout.tsx").toString("utf8");
+const layout = read("../src/app/plex.ts").toString("utf8");
 const css = read("../src/app/globals.css").toString("utf8");
 
 const [, range = ""] = /prop: "unicode-range",\s*value: "([^"]+)"/.exec(layout) ?? [];
@@ -22,7 +22,7 @@ describe("Arabic-script font for names", () => {
   });
 
   it("covers Arabic and Persian letters, presentation forms and ZWNJ", () => {
-    assert.ok(intervals.length > 0, "a unicode-range in layout.tsx");
+    assert.ok(intervals.length > 0, "a unicode-range in plex.ts");
     for (const char of "مريم الحسيني پچژگکی" .replace(/ /g, "") + "‌ﻻﮊ") assert.ok(covers(char), char);
   });
 

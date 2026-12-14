@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { renderToStaticMarkup } from "react-dom/server";
@@ -78,7 +79,7 @@ describe("valid certificate", () => {
     const visible = text(markup);
     assert.match(visible, /Certificado válido/);
     assert.match(visible, /Ana Souza/);
-    assert.match(visible, /Trilha Data Engineer/);
+    assert.match(visible, /trilha de Data Engineer/);
     assert.match(visible, /Emitido em 08\/12\/2026 \(UTC\)/);
     assert.match(visible, new RegExp(`Identificador ${ID}`));
     assert.match(markup, /data-slot="certificate-document"/);
@@ -105,7 +106,7 @@ describe("valid certificate", () => {
     const visible = text(html);
     assert.match(visible, /Certificado válido/);
     assert.match(visible, /Ana Souza/);
-    assert.match(visible, /Trilha Data Engineer/);
+    assert.match(visible, /trilha de Data Engineer/);
     assert.match(visible, /Emitido em 08\/12\/2026/);
     assert.match(visible, new RegExp(ID));
     assert.match(html, /data-slot="certificate-document"/);
@@ -123,7 +124,7 @@ describe("valid certificate", () => {
     const labels = { data_engineer: "Data Engineer", ai_engineer: "AI Engineer", full_stack_engineer: "Full Stack Engineer" };
     for (const [track, label] of Object.entries(labels)) {
       const rendered = view({ status: "valid", certificate: { ...SUMMARY, track: track as CertificateSummary["track"] } });
-      assert.match(text(rendered), new RegExp(`Trilha ${label}`));
+      assert.match(text(rendered), new RegExp(`trilha de ${label}`));
     }
   });
 
@@ -141,7 +142,7 @@ describe("valid certificate", () => {
 
 describe("candidate name", () => {
   it("is isolated with <bdi> and never translated", () => {
-    assert.match(view({ status: "valid", certificate: SUMMARY }), /<p class="[^"]*font-serif[^"]*" translate="no"><bdi>Ana Souza<\/bdi><\/p>/);
+    assert.match(view({ status: "valid", certificate: SUMMARY }), /<p class="[^"]*certificate-name[^"]*" translate="no"><bdi>Ana Souza<\/bdi><\/p>/);
   });
 
   it("keeps right-to-left and mixed names, and bidi controls, inside the isolate", () => {
@@ -149,7 +150,7 @@ describe("candidate name", () => {
       const markup = view({ status: "valid", certificate: { ...SUMMARY, candidateName } });
       assert.ok(markup.includes(`<bdi>${candidateName}</bdi>`), candidateName);
       // The text after the name is still in its own element, in order: the name cannot reorder it.
-      assert.ok(markup.indexOf("</bdi>") < markup.indexOf("Trilha"));
+      assert.ok(markup.indexOf("</bdi>") < markup.indexOf("trilha de"));
     }
   });
 
@@ -228,9 +229,13 @@ describe("accessibility", () => {
   });
 
   it("wraps long names cleanly on the certificate sheet", () => {
-    const markup = view(at(all, 0));
-    assert.match(markup, /max-w-3xl/);
-    assert.match(markup, /\[overflow-wrap:anywhere\]/);
+    const name = "W".repeat(120);
+    const markup = view({ status: "valid", certificate: { ...SUMMARY, candidateName: name } });
+    assert.ok(markup.includes(`<bdi>${name}</bdi>`));
+    assert.match(markup, /class="certificate-recipient" data-length="long"/);
+    const css = readFileSync(new URL("../src/app/certificate.css", import.meta.url), "utf8");
+    assert.match(css, /\.certificate-sheet\s*\{[^}]*max-width: 65rem/);
+    assert.match(css, /\.certificate-name,\s*\.certificate-track\s*\{[^}]*overflow-wrap: anywhere/);
   });
 });
 
@@ -242,7 +247,7 @@ describe("CertificateVerificationResult (with an injected verify)", () => {
       return { status: "valid", certificate: SUMMARY };
     });
     assert.deepEqual(seen, [ID]);
-    assert.match(text(markup), /Certificado válido Ana Souza/);
+    assert.match(text(markup), /Certificado válido Certificado de avaliação técnica Certificamos que Ana Souza/);
   });
 
   it("maps each agreed status to its state", async () => {

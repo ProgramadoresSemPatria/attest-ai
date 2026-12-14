@@ -1,5 +1,13 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
+import { redirect } from "next/navigation";
+
+import { ISSUE_MESSAGES } from "@/constants/certificateIssue";
+import { ROUTES } from "@/constants/routes";
+import { httpStatus } from "@/utils/assessmentResults";
+import type { IssuedCertificate } from "@/schemas/certificateIssue";
+import { useTRPC } from "@/trpc/client";
 import { CandidateNameForm } from "@/components/account/candidateNameForm";
 import { CertificateDocumentView } from "@/components/certificate/certificateDocumentView";
 import { PrintCertificateButton } from "@/components/certificate/printCertificateButton";
@@ -9,7 +17,6 @@ import { Button } from "@/components/ui/button";
 import { RESULTS_COPY as COPY } from "@/constants/assessmentResults";
 import { useIssueCertificate } from "@/hooks/useIssueCertificate";
 import { describeIssueOutcome } from "@/utils/certificateIssue";
-import { certificateVerificationUrl } from "@/utils/certificateVerification";
 import { getErrorMessage } from "@/utils/errorMessage";
 
 type CertificatePanelProps = {
@@ -33,38 +40,14 @@ export function CertificatePanel({ assessmentId, origin }: CertificatePanelProps
   const request = () => issue.mutate({ assessmentId });
 
   if (outcome?.kind === "certificate") {
-    const { certificateHash, certificate } = outcome.certificate;
-    return (
-      <section aria-labelledby="results-certificate-title" className="flex flex-col gap-4">
-        <div
-          data-results-report
-          className="flex flex-col gap-4 rounded-lg border border-border p-4 sm:flex-row sm:items-start sm:justify-between"
-        >
-          <div className="flex min-w-0 flex-col gap-2">
-            <h2 id="results-certificate-title" className="text-base font-medium">
-              {COPY.certificateIssued}
-            </h2>
-            <p className="text-sm text-muted-foreground">{outcome.message}</p>
-            {origin ? <CertificateBlock verificationUrl={certificateVerificationUrl(origin, certificateHash)} /> : null}
-          </div>
-          {origin ? <PrintCertificateButton className="h-11 self-start sm:h-9" /> : null}
-        </div>
-        {origin ? (
-          <CertificateDocumentView certificateId={certificateHash} certificate={certificate} origin={origin} />
-        ) : (
-          <p role="alert" className="text-sm">
-            {COPY.originMissing}
-          </p>
-        )}
-      </section>
-    );
+    return <IssuedPanel origin={origin} issued={outcome.certificate} message={outcome.message} />;
   }
 
   return (
     <section
       data-results-report
       aria-labelledby="results-certificate-title"
-      className="flex flex-col gap-4 rounded-lg border border-border p-4"
+      className="mx-auto flex w-full max-w-172 flex-col gap-4 rounded-lg border border-border p-4"
     >
       <h2 id="results-certificate-title" className="text-base font-medium">
         {COPY.certificate}
@@ -87,6 +70,61 @@ export function CertificatePanel({ assessmentId, origin }: CertificatePanelProps
             {issue.isPending ? COPY.issuing : COPY.issue}
           </Button>
         </div>
+      )}
+    </section>
+  );
+}
+
+export function SavedCertificate({ assessmentId, origin }: CertificatePanelProps) {
+  const trpc = useTRPC();
+  const query = useQuery(trpc.certificate.getMine.queryOptions({ assessmentId }, { retry: false, gcTime: 0 }));
+  if (query.isPending) return <p role="status">Carregando certificado…</p>;
+  if (query.isError) {
+    if (httpStatus(query.error) === 401) redirect(ROUTES.LOGIN);
+    return (
+      <div role="alert">
+        Não foi possível abrir o certificado.
+        <Button onClick={() => void query.refetch()} disabled={query.isFetching}>{COPY.retry}</Button>
+      </div>
+    );
+  }
+  return <IssuedPanel origin={origin} issued={query.data} message={ISSUE_MESSAGES.existing} />;
+}
+
+function IssuedPanel({ origin, issued, message }: Pick<CertificatePanelProps, "origin"> & {
+  issued: IssuedCertificate;
+  message: string;
+}) {
+  const { certificateHash, certificate } = issued;
+  return (
+    <section aria-labelledby="results-certificate-title" className="flex flex-col gap-4">
+      <div
+        data-results-report
+        className="mx-auto flex w-full max-w-172 flex-col gap-4 rounded-lg border border-border p-4 sm:flex-row sm:items-start sm:justify-between"
+      >
+        <div className="flex min-w-0 flex-col gap-2">
+          <h2 id="results-certificate-title" className="text-base font-medium">
+            {COPY.certificateIssued}
+          </h2>
+          <p className="text-sm text-muted-foreground">{message}</p>
+          {origin ? <CertificateBlock issued={issued} origin={origin} /> : null}
+        </div>
+        {origin ? (
+          <div className="flex flex-col gap-2 sm:max-w-56">
+            <PrintCertificateButton className="h-11 self-start sm:h-9" />
+            <p className="text-xs text-muted-foreground">
+              Para baixar o certificado, escolha “Salvar como PDF” na janela de impressão. Desative os cabeçalhos e
+              rodapés para ocultar o endereço do relatório.
+            </p>
+          </div>
+        ) : null}
+      </div>
+      {origin ? (
+        <CertificateDocumentView certificateId={certificateHash} certificate={certificate} origin={origin} />
+      ) : (
+        <p role="alert" className="text-sm">
+          {COPY.originMissing}
+        </p>
       )}
     </section>
   );

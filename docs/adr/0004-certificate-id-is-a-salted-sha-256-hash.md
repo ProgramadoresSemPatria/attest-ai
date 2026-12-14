@@ -105,6 +105,7 @@ Product owner decision on 2026-12-13 (BR-009): assessment scores are private to 
 
 ### Consequences of the amendment
 
+- The candidate saves the sheet as PDF from the browser's print dialog: the same three public fields and identifier, read after the web server checks ownership and verifies the stored record. Reopening or printing never issues a certificate or changes its hash.
 - The recruiter sees the certificate model (valid status, candidate name, track, issue date, identifier and QR Code) without scores.
 - The candidate sees their three scores and final score only when logged in on their results page.
 - Zero migrations and zero invalidation of issued certificates.

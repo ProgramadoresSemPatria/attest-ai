@@ -10,7 +10,7 @@ import { ERROR_MESSAGES, type ErrorCode, GENERIC_ERROR_MESSAGE } from "@/constan
  * (BR-016). An unknown code shows the generic message, never the raw value.
  */
 export function ProviderLoginError() {
-  const code = useSearchParams().get("error");
+  const code = useSearchParams()?.get("error") ?? null;
   if (!code) return null;
   const message = Object.hasOwn(ERROR_MESSAGES, code)
     ? ERROR_MESSAGES[code as ErrorCode]

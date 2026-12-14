@@ -200,3 +200,50 @@ describe("certificate.listMine", () => {
     );
   });
 });
+
+describe("issued document reads", () => {
+  const getMine = (cookie = SESSION) => appRouter.createCaller({
+    forwardHeaders: new Headers({ cookie }), setCookies: [],
+  }).certificate.getMine({ assessmentId: ASSESSMENT_A });
+
+  it("reads later owner pages and verifies anonymously, without issuance", async () => {
+    const certificate = {
+      candidateName: "João Silva", track: VALID.track, issuedAt: VALID.issuedAt,
+    };
+    script.push(
+      { status: 200, body: { items: [INVALID], nextCursor: HASH_B } },
+      { status: 200, body: { items: [VALID], nextCursor: null } },
+      { status: 200, body: { status: "valid", certificate } },
+    );
+    assert.deepEqual(await getMine(), { certificateHash: HASH_A, certificate });
+    assert.equal(calls.length, 3);
+    assert.ok(calls.every(call => call.method === "GET"));
+    assert.equal(calls[2]?.headers.has("cookie"), false);
+    assert.equal(calls[2]?.url, API + "/api/v1/certificate/" + HASH_A);
+  });
+
+  it("refuses a verification response that carries private scores before download", async () => {
+    const certificate = {
+      candidateName: "João Silva", track: VALID.track, issuedAt: VALID.issuedAt,
+      technicalScore: 90, reasoningScore: 82, independenceScore: 75,
+    };
+    script.push(
+      { status: 200, body: { items: [VALID], nextCursor: null } },
+      { status: 200, body: { status: "valid", certificate } },
+    );
+    await rejectsWith(getMine(), "SERVICE_UNAVAILABLE");
+  });
+
+  it("denies missing sessions, other accounts, invalid records and failed verification", async () => {
+    await rejectsWith(getMine(""), "UNAUTHORIZED");
+    assert.equal(calls.length, 0);
+    for (const items of [[], [INVALID], [{ ...INVALID, assessmentId: ASSESSMENT_A }]]) {
+      script.push({ status: 200, body: { items, nextCursor: null } });
+      await rejectsWith(getMine(), "NOT_FOUND");
+    }
+    assert.equal(calls.length, 3);
+    script.push({ status: 200, body: { items: [VALID], nextCursor: null } },
+      { status: 200, body: { status: "invalid" } });
+    await rejectsWith(getMine(), "NOT_FOUND");
+  });
+});

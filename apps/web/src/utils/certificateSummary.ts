@@ -7,7 +7,7 @@ import {
 } from "@/schemas/certificateVerification";
 
 /**
- * Display helpers for a certificate's public summary (BR-009). The contract (fields, tracks, score and
+ * Display helpers for a certificate's public summary (BR-009). The contract (fields, tracks and
  * timestamp rules) is the BFF's, in `@/schemas/certificateVerification`: nothing here redefines it.
  */
 
@@ -49,7 +49,7 @@ export function formatIssueDate(issuedAt: string): string {
 /**
  * The page's own fail-closed allowlist, applied to whatever `verify` answers (the BFF already validated it;
  * this guards the page against a wrong `verify` or a future change). Keeps the status, and for a valid
- * certificate only the six BR-009 fields, picked one by one and checked with the BFF's schema. A name of
+ * certificate only the three BR-009 fields, picked one by one and checked with the BFF's schema. A name of
  * only spaces is refused too: the page would show an empty name. Anything else is "unavailable".
  */
 export function toViewResult(answer: unknown): CertificateVerificationResult {
