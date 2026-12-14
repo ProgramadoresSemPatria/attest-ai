@@ -12,6 +12,8 @@ RUN pnpm build
 
 FROM ${NODE_IMAGE}
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
+RUN apt-get update && apt-get install -y --no-install-recommends chromium fonts-noto-cjk && apt-get clean
+ENV CERTIFICATE_CHROMIUM_PATH=/usr/bin/chromium
 WORKDIR /srv
 COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static

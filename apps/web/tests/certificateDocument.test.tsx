@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { CertificateDocument } from "@/components/certificate/certificateDocument";
 import { CERTIFICATE_QR_CODE_LABEL } from "@/components/certificate/certificateQrCode";
+import { WordmarkText } from "@/components/header/wordmark";
 import { PrintCertificateButton } from "@/components/certificate/printCertificateButton";
 import { CERTIFICATE_DOCUMENT_COPY as COPY } from "@/constants/certificateDocument";
 import type { CertificateSummary } from "@/schemas/certificateVerification";
@@ -75,20 +76,21 @@ describe("CertificateDocument", () => {
     }
   });
 
-  it("shows the identity, the six summary fields, the identifier and the link, in that order", () => {
+  it("uses the site wordmark without a second link", () => {
+    assert.ok(render().includes(renderToStaticMarkup(<WordmarkText />)));
+  });
+
+  it("presents the credential first and keeps the instructions and disclaimer", () => {
     assert.equal(
       text(render()),
       [
-        "attest.ai",
+        text(renderToStaticMarkup(<WordmarkText />)),
         COPY.title,
+        COPY.introduction,
         "Ana Souza",
         COPY.statement,
-        `${COPY.track} Data Engineer`,
+        "Data Engineer",
         `${COPY.issuedAt} 08/12/2026 (UTC)`,
-        `${COPY.scores} (de 0 a 100)`,
-        "Competência técnica 88 de 100",
-        "Raciocínio 80 de 100",
-        "Independence Score 76 de 100",
         COPY.verification,
         COPY.howToVerify,
         `${COPY.identifier} ${ID}`,
@@ -126,7 +128,7 @@ describe("CertificateDocument", () => {
   ] as const) {
     it(`keeps the name exact and isolated in <bdi> (${why})`, () => {
       const markup = render({ ...SUMMARY, candidateName: name });
-      assert.match(markup, new RegExp(`<p class="[^"]*font-serif[^"]*" translate="no"><bdi>${name}</bdi></p>`, "u"));
+      assert.match(markup, new RegExp(`<p class="[^"]*certificate-name[^"]*" translate="no"><bdi>${name}</bdi></p>`, "u"));
       assert.equal(markup.match(/<bdi>/g)?.length, 1);
     });
   }
@@ -137,19 +139,11 @@ describe("CertificateDocument", () => {
     assert.match(markup, /<bdi>&lt;img src=x onerror=&quot;alert\(1\)&quot;&gt;<\/bdi>/);
   });
 
-  it("draws 0 and 100 at the bar's ends, with the number as text", () => {
-    const markup = render({ ...SUMMARY, technicalScore: 0, reasoningScore: 100, independenceScore: 50 });
-    assert.deepEqual(
-      [...markup.matchAll(/style="width:([^"]+)"/g)].map(([, width]) => width),
-      ["0%", "100%", "50%"],
-    );
-    assert.match(text(markup), /Competência técnica 0 de 100 Raciocínio 100 de 100 Independence Score 50 de 100/);
-  });
-
-  it("keeps the bars out of the accessibility tree and labels every score", () => {
+  it("validates the full contract but exposes no scores, even to assistive technology", () => {
     const markup = render();
-    assert.equal(markup.match(/<span aria-hidden="true"/g)?.length, 3);
-    for (const { label } of SCORE_LABELS) assert.match(markup, new RegExp(`<dt[^>]*>${label}</dt>`));
+    assert.equal(render({ ...SUMMARY, technicalScore: 0, reasoningScore: 100, independenceScore: 50 }), markup);
+    for (const { label } of SCORE_LABELS) assert.ok(!markup.includes(label));
+    assert.doesNotMatch(markup, /progressbar|certificate-bar|pontuaç|nota final/i);
   });
 
   for (const [field, value] of [
@@ -191,20 +185,20 @@ describe("CertificateDocument", () => {
       ["ai_engineer", "AI Engineer"],
       ["full_stack_engineer", "Full Stack Engineer"],
     ] as const) {
-      assert.match(render({ ...SUMMARY, track }), new RegExp(`<dd class="[^"]*" translate="no">${label}</dd>`));
+      assert.match(render({ ...SUMMARY, track }), new RegExp(`<p class="certificate-track" translate="no" lang="en">${label}</p>`));
     }
   });
 
-  it("is an article labelled by its own heading, h2 with h3 sections by default", () => {
+  it("is an article labelled by its own heading, h2 with an h3 verification section by default", () => {
     const markup = render();
     const [, labelledBy] = /<article data-slot="certificate-document" aria-labelledby="([^"]+)"/.exec(markup) ?? [];
     assert.ok(labelledBy);
     assert.match(markup, new RegExp(`<h2 id="${labelledBy}"[^>]*>${COPY.title}</h2>`));
-    assert.deepEqual(markup.match(/<h\d/g), ["<h2", "<h3", "<h3"]);
+    assert.deepEqual(markup.match(/<h\d/g), ["<h2", "<h3"]);
   });
 
-  it("takes h1 with h2 sections when it is the page's main content", () => {
-    assert.deepEqual(render(SUMMARY, { headingLevel: 1 }).match(/<h\d/g), ["<h1", "<h2", "<h2"]);
+  it("takes h1 with an h2 verification section when it is the page's main content", () => {
+    assert.deepEqual(render(SUMMARY, { headingLevel: 1 }).match(/<h\d/g), ["<h1", "<h2"]);
   });
 
   it("refuses a malformed id before drawing anything", () => {
@@ -218,14 +212,12 @@ describe("CertificateDocument", () => {
     assert.throws(() => render(), /PUBLIC_ORIGIN is missing or invalid/);
   });
 
-  it("prints dark on white: the sheet re-maps its colour tokens in a print stylesheet", () => {
-    const css = readFileSync(new URL("../src/app/globals.css", import.meta.url), "utf8");
-    const [, block] = /@media print\s*{\s*\[data-slot="certificate-document"\]\s*{([^}]+)}/.exec(css) ?? [];
-    assert.ok(block, "a print block scoped to the sheet");
-    for (const token of ["--card: #ffffff", "--card-foreground: #15181e", "--foreground: #15181e", "--muted-foreground:"]) {
-      assert.ok(block.includes(token), token);
-    }
-    assert.match(block, /print-color-adjust: exact/);
+  it("scopes landscape printing to an issued sheet and hides private results", () => {
+    const css = readFileSync(new URL("../src/app/certificate.css", import.meta.url), "utf8");
+    assert.match(css, /@page certificate\s*{\s*size: landscape/);
+    assert.match(css, /body:has\(\[data-slot="certificate-document"\]\) \[data-results-report\]\s*{\s*display: none/);
+    assert.match(css, /print-color-adjust: exact/);
+    assert.match(css, /\[data-sonner-toaster\]\s*{\s*display: none/);
   });
 });
 

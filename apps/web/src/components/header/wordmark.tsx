@@ -9,11 +9,20 @@ export function Wordmark({ className }: { className?: string }) {
     <Link
       href={ROUTES.HOME}
       className={cn(
-        "font-semibold tracking-tight focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+        "focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
         className,
       )}
     >
-      attest<span className="text-link">.</span>ai
+      <WordmarkText />
     </Link>
+  );
+}
+
+/** The same mark on paper, without a second link to the private results site's origin. */
+export function WordmarkText() {
+  return (
+    <span className="font-semibold tracking-tight" translate="no">
+      attest<span className="text-link">.</span>ai
+    </span>
   );
 }

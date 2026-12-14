@@ -2,7 +2,7 @@ import { CertificateListInputSchema, CertificatePageSchema } from "@/schemas/cer
 import { callApi } from "@/server/utils/fastapi/client";
 import { API_PREFIX } from "@/server/utils/fastapi/config";
 
-import { protectedProcedure } from "../../trpc";
+import { type Context, protectedProcedure } from "../../trpc";
 
 /**
  * One page of the logged-in candidate's own certificates, newest first (ADR 0004, BR-008). FastAPI reads
@@ -14,6 +14,10 @@ import { protectedProcedure } from "../../trpc";
  * (504), and an answer outside the contract (502).
  */
 export const listMine = protectedProcedure.input(CertificateListInputSchema).query(({ ctx, input }) => {
+  return readPage(ctx, input);
+});
+
+export function readPage(ctx: Context, input: { limit?: number; cursor?: string | null }) {
   const query = new URLSearchParams();
   if (input.limit !== undefined) query.set("limit", String(input.limit));
   if (input.cursor) query.set("cursor", input.cursor);
@@ -23,4 +27,4 @@ export const listMine = protectedProcedure.input(CertificateListInputSchema).que
     path: `${API_PREFIX}/account/certificates${search}`,
     schema: CertificatePageSchema,
   });
-});
+}

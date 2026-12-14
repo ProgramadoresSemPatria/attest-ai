@@ -7,6 +7,10 @@ const E2E_PAGES = process.env.ATTEST_E2E_PAGES === "1";
 
 const nextConfig: NextConfig = {
   ...(E2E_PAGES ? { pageExtensions: ["tsx", "ts", "jsx", "js", "e2e.tsx"], distDir: ".next-e2e" } : {}),
+  bundlePagesRouterDependencies: true,
+  // Playwright reads its registry dynamically, outside Next's static trace.
+  outputFileTracingIncludes: { "/api/certificate-pdf": ["./node_modules/playwright-core/browsers.json"] },
+  serverExternalPackages: ["playwright-core"],
   output: "standalone",
   cacheComponents: true,
   partialPrefetching: true,

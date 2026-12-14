@@ -1,0 +1,156 @@
+/* The document keeps its own paper and ink inside the dark results page. */
+.certificate-sheet {
+  --ink: #14263b;
+  --link: #395fb1;
+  --bronze: #805d36;
+  color-scheme: light;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 65rem;
+  margin-inline: auto;
+  padding: clamp(1.5rem, 5%, 3.25rem) clamp(1.25rem, 6%, 4rem);
+  background: #f5f1e8;
+  color: #414750;
+  line-height: 1.45;
+}
+
+.certificate-heading,
+.certificate-recipient {
+  text-align: center;
+}
+
+.certificate-heading {
+  color: var(--ink);
+  font-size: clamp(1.5rem, 3.1cqw, 1.875rem);
+}
+
+.certificate-heading :is(h1, h2) {
+  margin-top: clamp(1.5rem, 4.5cqw, 2.75rem);
+  color: var(--bronze);
+  font-size: clamp(0.8rem, 1.65cqw, 1rem);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 500;
+}
+
+.certificate-recipient {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: clamp(2rem, 5cqw, 3rem) clamp(2.5rem, 6cqw, 4rem);
+  font-size: clamp(1rem, 2cqw, 1.125rem);
+  text-wrap: balance;
+}
+
+.certificate-name,
+.certificate-track {
+  line-height: 1.2;
+  font-weight: 500;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.certificate-name {
+  font-family: var(--font-plex-arabic), var(--font-plex-sans), sans-serif;
+  font-size: clamp(1.9rem, 5.2cqw, 3rem);
+  margin-block: 0.65rem 1.65rem;
+  white-space: pre-wrap;
+}
+
+.certificate-recipient[data-length="medium"] .certificate-name {
+  font-size: clamp(1.6rem, 4cqw, 2.3rem);
+}
+
+.certificate-recipient[data-length="long"] .certificate-name {
+  font-size: clamp(1.35rem, 3cqw, 1.8rem);
+}
+
+.certificate-track {
+  margin-top: 0.65rem;
+  font-size: clamp(1.55rem, 4cqw, 2.375rem);
+}
+
+.certificate-date {
+  margin-top: 2.25rem;
+  font-size: 0.94rem;
+}
+
+.certificate-verification {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.4rem 4cqw;
+  align-items: start;
+  padding-top: 1.5rem;
+  border-top: 1px solid #bba98d;
+  font-size: 0.84rem;
+}
+
+.certificate-verification > * { grid-column: 1; }
+.certificate-verification :is(h2, h3) { color: var(--ink); font-weight: 600; }
+.certificate-verification dl { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
+.certificate-verification dt { font-weight: 500; }
+.certificate-verification dd { overflow-wrap: anywhere; }
+.certificate-verification :is(dd, a) { color: var(--ink); font-size: 0.77rem; }
+.certificate-limits { grid-row: 5; font-size: 0.79rem; text-wrap: pretty; }
+
+/* Keep the existing QR and its visible URL together semantically. */
+.certificate-verification figure { display: contents; }
+.certificate-verification svg {
+  grid-column: 2;
+  grid-row: 1 / 6;
+  width: 8.75rem;
+  height: auto;
+  align-self: center;
+}
+.certificate-verification figcaption {
+  grid-column: 1;
+  grid-row: 4;
+  max-width: none;
+  text-align: left;
+}
+
+@container (width < 40rem) {
+  .certificate-verification { grid-template-columns: minmax(0, 1fr); gap: 0.7rem; }
+  .certificate-verification dl { gap: 0.2rem; }
+  .certificate-verification svg { grid-area: 6 / 1; justify-self: center; margin-top: 0.5rem; }
+}
+
+/* Keep landscape sizing local to the issued sheet. */
+@page certificate {
+  size: landscape;
+  margin: 9mm;
+}
+
+@media print {
+  html:has(.certificate-sheet) { background: white; color-scheme: light; }
+  body:has([data-slot="certificate-document"]) {
+    page: certificate;
+    background: white;
+    display: block;
+    min-height: auto;
+  }
+  body:has([data-slot="certificate-document"]) [data-results-report] { display: none; }
+  body:has(.certificate-sheet) [data-sonner-toaster] { display: none !important; }
+  main:has(.certificate-sheet) { padding: 0; margin: 0; max-width: none; display: block; }
+  .certificate-sheet {
+    max-width: none;
+    min-height: 190mm;
+    padding: 10mm 14mm;
+    break-inside: avoid;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .certificate-heading :is(h1, h2) { margin-top: 8mm; }
+  .certificate-recipient { padding-block: 6mm 9mm; }
+  .certificate-name { font-size: 30pt; margin-block: 2mm 5mm; }
+  .certificate-recipient[data-length="medium"] .certificate-name { font-size: 22pt; }
+  .certificate-recipient[data-length="long"] .certificate-name { font-size: 16pt; }
+  .certificate-track { font-size: 25pt; }
+  .certificate-date { margin-top: 7mm; }
+  .certificate-verification { padding-top: 5mm; font-size: 10pt; }
+  .certificate-verification :is(dd, a, .certificate-limits) { font-size: 9pt; }
+  .certificate-verification svg { width: 36mm; }
+}

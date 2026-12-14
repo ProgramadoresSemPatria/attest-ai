@@ -19,9 +19,8 @@ type CertificateDocumentProps = {
 
 /**
  * The certificate as a document: the sheet a candidate keeps, prints or saves as PDF from the browser
- * (ADR 0004, BR-008, BR-009). Server component, no client code. Dark on screen like the rest of the app;
- * printed, it re-maps its own colour tokens to dark ink on white (`globals.css`), the QR Code's link
- * included, and keeps itself on one page. The rest of the page is the caller's: mark it `print:hidden`.
+ * (ADR 0004, BR-008, BR-009). Server component, no client code. The sheet uses the same paper and ink on
+ * screen and when printed. The caller hides the private report with data-results-report.
  *
  * Fails closed: throws, rendering nothing, on a malformed id, on a summary outside the contract (a score
  * outside 0 to 100, an unknown track, a name of only spaces) and when `PUBLIC_ORIGIN` is missing. Render it
